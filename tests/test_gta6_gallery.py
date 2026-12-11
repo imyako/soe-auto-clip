@@ -7,6 +7,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 import soe_twitch_auto_ingest as backend
+from soe_app import repair_legacy_clip_manifest_paths
 
 
 class GTA6FocusTests(unittest.TestCase):
@@ -39,6 +40,29 @@ class ReferenceFeedCleanupTests(unittest.TestCase):
                 backend.update_youtube_reference_feed([])
             remaining = json.loads(reference_file.read_text(encoding="utf-8"))
             self.assertEqual([item["id"] for item in remaining], ["youtube:new-vi"])
+
+
+class LegacyClipMigrationTests(unittest.TestCase):
+    def test_old_absolute_manifest_paths_are_rewritten_after_move(self) -> None:
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            legacy = root / "appdata" / "clips"
+            clips = root / "Videos" / "clips"
+            old_batch = legacy / "GTA6_creator"
+            new_batch = clips / "GTA6_creator"
+            old_batch.mkdir(parents=True)
+            new_batch.mkdir(parents=True)
+            old_video = old_batch / "finished.mp4"
+            new_video = new_batch / "finished.mp4"
+            new_video.write_bytes(b"video-data")
+            (new_batch / "selected_clips.json").write_text(
+                json.dumps([{"clip_id": "migrated-123", "file": str(old_video)}]),
+                encoding="utf-8",
+            )
+            repaired = repair_legacy_clip_manifest_paths(legacy, clips)
+            manifest = json.loads((new_batch / "selected_clips.json").read_text(encoding="utf-8"))
+            self.assertEqual(repaired, 1)
+            self.assertEqual(Path(manifest[0]["file"]), new_video.resolve())
 
 
 class ClipGalleryTests(unittest.TestCase):
