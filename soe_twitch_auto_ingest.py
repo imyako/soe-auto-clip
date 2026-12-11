@@ -416,11 +416,19 @@ def youtube_trend(entry: dict[str, Any]) -> tuple[float, float]:
     return round(score, 1), round(velocity, 1)
 
 
+def yt_dlp_command() -> list[str]:
+    """Use the bundled yt-dlp executable in packaged builds, Python module in source mode."""
+    bundled = TOOLS_ROOT / "yt-dlp.exe"
+    if bundled.is_file():
+        return [str(bundled)]
+    return [sys.executable, "-m", "yt_dlp"]
+
+
 def search_youtube(query: str) -> list[dict[str, Any]]:
     """Search public YouTube metadata with yt-dlp; no account cookies are used."""
     search_url = f"ytsearch{YT_RESULTS_PER_QUERY}:{query}"
-    command = [
-        sys.executable, "-m", "yt_dlp", "--skip-download", "--dump-single-json",
+    command = yt_dlp_command() + [
+        "--skip-download", "--dump-single-json",
         "--no-warnings", "--quiet", "--ignore-errors", "--no-progress",
         "--no-playlist", "--socket-timeout", "20", search_url
     ]
@@ -513,8 +521,8 @@ def download_youtube_video(item: dict[str, Any]) -> Path:
     existing = [p for p in existing if p.is_file() and not p.name.endswith((".part", ".ytdl"))]
     if existing and existing[0].stat().st_size > 100_000:
         return existing[0]
-    command = [
-        sys.executable, "-m", "yt_dlp", "--no-warnings", "--quiet", "--no-progress",
+    command = yt_dlp_command() + [
+        "--no-warnings", "--quiet", "--no-progress",
         "--no-playlist", "--socket-timeout", "20", "--retries", "1", "--fragment-retries", "1",
         "--format", "bv*[height<=1080]+ba/b[height<=1080]/best",
         "--merge-output-format", "mp4", "--max-filesize", "1G",
