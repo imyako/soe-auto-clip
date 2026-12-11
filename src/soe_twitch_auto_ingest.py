@@ -463,7 +463,7 @@ def yt_dlp_command() -> list[str]:
     if getattr(sys, "frozen", False):
         raise RuntimeError(
             f"SOE's bundled yt-dlp tool is missing or not executable in {TOOLS_ROOT}. "
-            "Close SOE and reinstall the latest matching macOS build."
+            "Close SOE and reinstall the latest matching desktop build."
         )
     return [sys.executable, "-m", "yt_dlp"]
 
@@ -471,7 +471,7 @@ def yt_dlp_command() -> list[str]:
 def search_youtube_with_diagnostics(
     query: str, sort_by: str = "relevance"
 ) -> tuple[list[dict[str, Any]], dict[str, int | str | None]]:
-    """Search YouTube and retain enough diagnostics to explain an empty result."""
+    """Search YouTube without suppressing extractor errors and explain empty results."""
     if sort_by not in {"relevance", "date"}:
         raise ValueError("YouTube search sort must be relevance or date.")
     prefix = "ytsearchdate" if sort_by == "date" else "ytsearch"
@@ -537,7 +537,6 @@ def search_youtube_with_diagnostics(
             duration = float(entry.get("duration") or 0)
         except (TypeError, ValueError):
             duration = 0.0
-        # SOE is looking for short clips and compact highlight videos, not full-day VODs.
         if duration < 8 or duration > YT_MAX_SOURCE_SECONDS:
             duration_filtered += 1
             continue
@@ -548,13 +547,17 @@ def search_youtube_with_diagnostics(
             title_filtered += 1
             continue
         url = str(entry.get("webpage_url") or f"https://www.youtube.com/watch?v={video_id}")
+        try:
+            views = max(0, int(entry.get("view_count") or 0))
+        except (TypeError, ValueError):
+            views = 0
         found.append({
             "id": f"youtube:{video_id}", "platform": "YouTube", "external_id": video_id,
             "title": title, "creator": str(entry.get("channel") or entry.get("uploader") or "YouTube creator"),
             "description": str(entry.get("description") or "")[:1000],
             "url": url, "embed_url": f"https://www.youtube-nocookie.com/embed/{video_id}?rel=0",
             "thumbnail": str(entry.get("thumbnail") or f"https://img.youtube.com/vi/{video_id}/hqdefault.jpg"),
-            "views": int(entry.get("view_count") or 0), "likes": entry.get("like_count"),
+            "views": views, "likes": entry.get("like_count"),
             "comments": entry.get("comment_count"),
             "published_at": published.isoformat() if published else None,
             "views_per_hour": velocity, "trend_score": score, "duration": duration,
@@ -575,7 +578,6 @@ def search_youtube_with_diagnostics(
 def search_youtube(query: str, sort_by: str = "relevance") -> list[dict[str, Any]]:
     """Search public YouTube metadata with yt-dlp; no account cookies are used."""
     return search_youtube_with_diagnostics(query, sort_by=sort_by)[0]
-
 
 def discovery_rank_score(item: dict[str, Any]) -> float:
     """Rank observed discovery evidence, not predicted future virality."""
@@ -621,7 +623,7 @@ def merge_discovery_result(by_id: dict[str, dict[str, Any]], item: dict[str, Any
 
 
 def discover_youtube_videos() -> list[dict[str, Any]]:
-    """Search a broad portfolio with both recent and relevance-ranked queries."""
+    """Search a broad portfolio and retain exact diagnostic counts for every query."""
     by_id: dict[str, dict[str, Any]] = {}
     errors: list[str] = []
     search_totals = {
@@ -631,7 +633,10 @@ def discover_youtube_videos() -> list[dict[str, Any]]:
     recent_indexes = {0, 1, 3, 4, 8}
     for index, query in enumerate(YT_DISCOVERY_QUERIES):
         sort_by = "date" if index in recent_indexes else "relevance"
-        set_state(status="searching", message=f"YouTube search {index + 1}/{len(YT_DISCOVERY_QUERIES)} ({sort_by}): {query}")
+        set_state(
+            status="searching",
+            message=f"YouTube search {index + 1}/{len(YT_DISCOVERY_QUERIES)} ({sort_by}): {query}"
+        )
         try:
             results, diagnostics = search_youtube_with_diagnostics(query, sort_by=sort_by)
             search_totals["queries"] += 1
@@ -642,34 +647,34 @@ def discover_youtube_videos() -> list[dict[str, Any]]:
             for item in results:
                 merge_discovery_result(by_id, item, query)
         except Exception as exc:
-            errors.append(f"YouTube {sort_by} search '{query}': {str(exc)[:220]}")
+            errors.append(f"YouTube {sort_by} search '{query}': {str(exc)[:260]}")
+
     ordered = sorted(
         by_id.values(),
         key=lambda row: (row.get("trend_score") or 0, row.get("views_per_hour") or 0,
                          row.get("query_coverage") or 0, row.get("views") or 0),
         reverse=True,
     )
-    # Diversify the results rather than allowing one creator to fill the entire page.
     creator_counts: dict[str, int] = {}
-    diversified = []
+    diversified: list[dict[str, Any]] = []
     for item in ordered:
         creator = str(item.get("creator") or "unknown").casefold()
         if creator_counts.get(creator, 0) >= 3:
             continue
         creator_counts[creator] = creator_counts.get(creator, 0) + 1
         diversified.append(item)
+
     if not diversified:
         if search_totals["entries_seen"] == 0:
             errors.append(
-                f"YouTube discovery returned no search entries across "
-                f"{search_totals['queries']} successful query/queries. "
-                "Check the bundled Deno runtime, yt-dlp version, and internet access. "
-                "SOE no longer treats a silent empty response as a successful scan."
+                f"YouTube discovery returned no search entries across {search_totals['queries']} "
+                "successful query/queries. Check the bundled Deno runtime, yt-dlp version, "
+                "network access, or the detailed extractor errors below."
             )
         else:
             errors.append(
-                f"YouTube returned {search_totals['entries_seen']} search entries, but none "
-                f"passed SOE's GTA VI and 8-second-to-20-minute filters "
+                f"YouTube returned {search_totals['entries_seen']} search entries, but none passed "
+                f"SOE's GTA VI and 8-second-to-20-minute filters "
                 f"(invalid IDs: {search_totals['invalid_id']}; "
                 f"duration rejected: {search_totals['duration_filtered']}; "
                 f"title rejected: {search_totals['title_filtered']})."
@@ -679,7 +684,6 @@ def discover_youtube_videos() -> list[dict[str, Any]]:
         if errors:
             STATE["errors"] = (STATE.get("errors") or []) + errors[:12]
     return diversified
-
 
 def update_youtube_reference_feed(videos: list[dict[str, Any]]) -> None:
     existing = load_json(REFERENCE_FILE, [])
@@ -946,8 +950,8 @@ def scan_and_process() -> None:
         with LOCK: errors.extend([x for x in (STATE.get("errors") or []) if x not in errors])
         if not youtube_videos and errors:
             raise RuntimeError(
-                "SOE found no eligible GTA 6 candidates. Discovery diagnostics: "
-                + errors[0][:650]
+                "SOE could not complete YouTube discovery. Check the setup status and "
+                "error details below. First issue: " + errors[0][:420]
             )
         update_youtube_reference_feed(youtube_videos)
         total_found = len(youtube_videos)
@@ -1424,6 +1428,7 @@ class Handler(BaseHTTPRequestHandler):
                         version_result = subprocess.run(
                             [str(candidate), "--version"], capture_output=True,
                             text=True, encoding="utf-8", errors="replace", timeout=10,
+                            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0) if os.name == "nt" else 0,
                             check=False,
                         )
                         if version_result.returncode == 0:
@@ -1443,7 +1448,7 @@ class Handler(BaseHTTPRequestHandler):
                 "tools": tools_status,
                 "core": engine_status(),
                 "first_run_note": (
-                    "SOE is a self-contained desktop app. Deno is bundled for current YouTube challenge solving. "
+                    "SOE is self-contained. Deno is bundled for current YouTube challenge solving. "
                     "The Whisper speech model downloads automatically when the first clip is edited."
                 ),
             })

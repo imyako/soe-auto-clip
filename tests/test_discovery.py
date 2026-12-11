@@ -52,7 +52,7 @@ class DiscoveryTests(unittest.TestCase):
                 with self.assertRaisesRegex(RuntimeError, 'Deno JavaScript runtime'):
                     backend.youtube_runtime_args()
 
-    def test_youtube_command_failures_are_not_silently_ignored(self):
+    def test_youtube_extractor_failures_are_not_silently_ignored(self):
         failed = subprocess.CompletedProcess(
             ['yt-dlp'], 1, '', '[youtube:search] JavaScript challenge solver failed'
         )
@@ -84,6 +84,25 @@ class DiscoveryTests(unittest.TestCase):
         self.assertEqual(diagnostics['title_filtered'], 1)
         self.assertEqual(diagnostics['invalid_id'], 1)
         self.assertEqual(diagnostics['accepted'], 1)
+
+    def test_all_empty_searches_leave_a_visible_diagnostic(self):
+        prior = dict(backend.STATE)
+        empty = {
+            'entries_seen': 0, 'invalid_id': 0, 'duration_filtered': 0,
+            'title_filtered': 0, 'accepted': 0, 'warning': None,
+        }
+        try:
+            backend.STATE['errors'] = []
+            with (
+                patch.object(backend, 'search_youtube_with_diagnostics', return_value=([], empty)),
+                patch.object(backend, 'set_state'),
+            ):
+                self.assertEqual(backend.discover_youtube_videos(), [])
+            self.assertEqual(backend.STATE['youtube_discovery_diagnostics']['queries'], len(backend.YT_DISCOVERY_QUERIES))
+            self.assertTrue(any('returned no search entries' in error for error in backend.STATE['errors']))
+        finally:
+            backend.STATE.clear()
+            backend.STATE.update(prior)
 
 
 if __name__ == '__main__':

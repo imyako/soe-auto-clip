@@ -164,6 +164,86 @@ def probe_media(path: str | Path) -> dict[str, Any]:
 
 
 
+def _python_audio_profile(media_path: Path) -> dict[str, Any]:
+    """Dependency-free PCM16 WAV fallback matching the Rust profiler."""
+    import math
+    import wave
+
+    with wave.open(str(media_path), "rb") as wav:
+        channels = wav.getnchannels()
+        sample_width = wav.getsampwidth()
+        sample_rate = wav.getframerate()
+        frames = wav.getnframes()
+        raw = wav.readframes(frames)
+    if sample_width != 2:
+        raise ValueError("Audio profiling currently supports 16-bit PCM WAV data.")
+    if channels <= 0 or sample_rate <= 0:
+        raise ValueError("Audio file has invalid channel or sample-rate metadata.")
+
+    bytes_per_frame = channels * sample_width
+    frame_count = len(raw) // bytes_per_frame
+    frames_per_window = max(1, sample_rate)
+    rms_values: list[float] = []
+    peak_values: list[float] = []
+
+    for frame_start in range(0, frame_count, frames_per_window):
+        frame_end = min(frame_count, frame_start + frames_per_window)
+        square_sum = 0.0
+        peak = 0
+        sample_count = 0
+        for frame_index in range(frame_start, frame_end):
+            channel_sum = 0
+            for channel in range(channels):
+                offset = frame_index * bytes_per_frame + channel * 2
+                channel_sum += int.from_bytes(raw[offset:offset + 2], "little", signed=True)
+            mono_sample = int(channel_sum / channels)
+            square_sum += float(mono_sample * mono_sample)
+            peak = max(peak, abs(mono_sample))
+            sample_count += 1
+        if sample_count:
+            rms_values.append(math.sqrt(square_sum / sample_count))
+            peak_values.append(float(peak))
+
+    ordered = sorted(rms_values)
+    if ordered:
+        position = 0.9 * (len(ordered) - 1)
+        lower = int(math.floor(position))
+        upper = int(math.ceil(position))
+        fraction = position - lower
+        p90 = ordered[lower] * (1.0 - fraction) + ordered[upper] * fraction
+    else:
+        p90 = 0.0
+    return {"rms": rms_values, "peak": peak_values, "p90": p90}
+
+
+def audio_profile(path: str | Path) -> dict[str, Any]:
+    """Compute one-second WAV RMS/peak windows in Rust, with a NumPy fallback."""
+    media_path = Path(path).expanduser()
+    if not media_path.is_file():
+        raise FileNotFoundError(f"Audio file not found: {media_path}")
+    executable = _engine_executable()
+    if executable is not None:
+        try:
+            result = subprocess.run(
+                [str(executable), "audio-profile", str(media_path)],
+                check=True, capture_output=True, text=True,
+                encoding="utf-8", errors="replace", timeout=60,
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0) if os.name == "nt" else 0,
+            )
+            details = json.loads(result.stdout)
+            if (
+                isinstance(details, dict)
+                and isinstance(details.get("rms"), list)
+                and isinstance(details.get("peak"), list)
+                and len(details["rms"]) == len(details["peak"])
+                and isinstance(details.get("p90"), (int, float))
+            ):
+                return details
+        except (OSError, subprocess.SubprocessError, json.JSONDecodeError, TypeError, ValueError):
+            pass
+    return _python_audio_profile(media_path)
+
+
 _HOOK_TERMS = (
     "wait", "what", "bro", "look", "listen", "no way", "oh my god",
     "are you serious", "that's crazy", "thats crazy", "insane", "unbelievable",
