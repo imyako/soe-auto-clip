@@ -1410,9 +1410,10 @@ def find_output_clip(clip_id: str) -> dict[str, Any] | None:
 
 
 def process_live_capture_clip(
-    video_path: Path, channel: str, clip_id: str, source_url: str, source_title: str
+    video_path: Path, channel: str, clip_id: str, source_url: str, source_title: str,
+    reaction_context: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """Send a completed live capture through SOE's existing clip editor and review queue."""
+    """Send a speech-confirmed live reaction through SOE's editor and review queue."""
     from soe_clip_factory import process_twitch_clip
 
     processed = process_twitch_clip(
@@ -1422,6 +1423,7 @@ def process_live_capture_clip(
         source_url,
         source_title,
         source_platform="Twitch",
+        reaction_context=reaction_context or {},
     )
     if not processed:
         raise RuntimeError(f"SOE could not finish editing live moment {clip_id}. Check the clip diagnostics.")
