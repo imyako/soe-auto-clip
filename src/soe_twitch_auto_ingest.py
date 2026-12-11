@@ -127,7 +127,6 @@ configure_process_control(cancel_checker=cancel_requested, process_observer=obse
 
 
 def run_cancellable(args: list[str], timeout: int) -> subprocess.CompletedProcess:
-def run_cancellable(args: list[str], timeout: int) -> subprocess.CompletedProcess:
     global ACTIVE_PROCESS
     raise_if_cancelled()
     process_options = (
