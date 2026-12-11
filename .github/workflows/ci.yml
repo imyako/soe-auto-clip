@@ -42,6 +42,7 @@ jobs:
           python -m pip install -r requirements.txt
           python -m pip check
           python - <<'PY'
+          import cv2
           import ctranslate2
           import faster_whisper
           import google_auth_oauthlib.flow
@@ -53,7 +54,7 @@ jobs:
           import webview
           import yt_dlp
           print("SOE runtime imports passed.")
-          print(f"NumPy {numpy.__version__}; CTranslate2 {ctranslate2.__version__}; ONNX Runtime {onnxruntime.__version__}")
+          print(f"OpenCV {cv2.__version__}; NumPy {numpy.__version__}; CTranslate2 {ctranslate2.__version__}; ONNX Runtime {onnxruntime.__version__}")
           PY
       - name: Test upload queue and settings
         env:
