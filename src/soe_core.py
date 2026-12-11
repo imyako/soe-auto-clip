@@ -8,6 +8,7 @@ import shutil
 import signal
 import subprocess
 import sys
+import time
 from functools import lru_cache
 from pathlib import Path
 from typing import Any, Callable, Iterable
@@ -24,6 +25,12 @@ def configure_process_control(*, cancel_checker=None, process_observer=None) -> 
     global _CANCEL_CHECKER, _PROCESS_OBSERVER
     _CANCEL_CHECKER = cancel_checker
     _PROCESS_OBSERVER = process_observer
+
+
+def check_process_cancelled() -> None:
+    """Raise at safe boundaries when the owning scan has requested cancellation."""
+    if _CANCEL_CHECKER is not None and _CANCEL_CHECKER():
+        raise InterruptedError("Scan cancelled by user.")
 
 
 def _stop_command_tree(proc: subprocess.Popen) -> None:
@@ -44,8 +51,10 @@ def _stop_command_tree(proc: subprocess.Popen) -> None:
         except Exception: pass
 
 
-def _run_observed_command(args: list[str], *, cwd=None, input_text=None) -> subprocess.CompletedProcess[str]:
-    """Run FFmpeg/Rust commands in a process group and poll the scan cancel signal."""
+def _run_observed_command(
+    args: list[str], *, cwd=None, input_text=None, timeout: float | None = None
+) -> subprocess.CompletedProcess[str]:
+    """Run an external media tool in a process group and poll cancellation/timeouts."""
     options: dict[str, Any] = {}
     if os.name == "nt":
         options["creationflags"] = (
@@ -64,15 +73,19 @@ def _run_observed_command(args: list[str], *, cwd=None, input_text=None) -> subp
         try: _PROCESS_OBSERVER(proc)
         except Exception: pass
     pending_input = input_text
+    started = time.monotonic()
     try:
         while True:
-            if _CANCEL_CHECKER and _CANCEL_CHECKER():
+            check_process_cancelled()
+            remaining = None if timeout is None else timeout - (time.monotonic() - started)
+            if remaining is not None and remaining <= 0:
                 _stop_command_tree(proc)
                 try: proc.communicate(timeout=2)
                 except Exception: pass
-                raise InterruptedError("Scan cancelled by user.")
+                raise subprocess.TimeoutExpired(args, timeout)
+            wait_for = 0.25 if remaining is None else min(0.25, remaining)
             try:
-                stdout, stderr = proc.communicate(input=pending_input, timeout=0.25)
+                stdout, stderr = proc.communicate(input=pending_input, timeout=wait_for)
                 return subprocess.CompletedProcess(args, proc.returncode, stdout, stderr)
             except subprocess.TimeoutExpired:
                 pending_input = None
@@ -80,6 +93,25 @@ def _run_observed_command(args: list[str], *, cwd=None, input_text=None) -> subp
         if _PROCESS_OBSERVER:
             try: _PROCESS_OBSERVER(None)
             except Exception: pass
+
+
+def _run_tool_command(
+    args: list[str], *, timeout: float | None, input_text: str | None = None, cwd=None
+) -> subprocess.CompletedProcess[str]:
+    """Run a checked tool command, making it interruptible during an active scan."""
+    if _CANCEL_CHECKER is not None:
+        result = _run_observed_command(args, cwd=cwd, input_text=input_text, timeout=timeout)
+        if result.returncode:
+            raise subprocess.CalledProcessError(
+                result.returncode, args, output=result.stdout, stderr=result.stderr
+            )
+        return result
+    options = {"creationflags": getattr(subprocess, "CREATE_NO_WINDOW", 0)} if os.name == "nt" else {}
+    return subprocess.run(
+        args, cwd=str(cwd) if cwd else None, input=input_text,
+        check=True, capture_output=True, text=True,
+        encoding="utf-8", errors="replace", timeout=timeout, **options,
+    )
 
 
 def _engine_filename() -> str:
@@ -171,11 +203,7 @@ def scan_media_files(directory: str | Path, extensions: Iterable[str]) -> list[P
             *sorted(extension.lstrip(".") for extension in normalized),
         ]
         try:
-            result = subprocess.run(
-                command, check=True, capture_output=True, text=True,
-                encoding="utf-8", errors="replace", timeout=20,
-                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0) if os.name == "nt" else 0,
-            )
+            result = _run_tool_command(command, timeout=20)
             rows = json.loads(result.stdout)
             if not isinstance(rows, list):
                 raise ValueError("SOE Core returned an invalid scan result.")
@@ -185,6 +213,8 @@ def scan_media_files(directory: str | Path, extensions: Iterable[str]) -> list[P
                     raise ValueError("SOE Core returned an invalid media path.")
                 output.append(Path(row["path"]))
             return output
+        except InterruptedError:
+            raise
         except (OSError, subprocess.SubprocessError, json.JSONDecodeError, TypeError, ValueError):
             pass
     return _python_scan(root, normalized)
@@ -200,28 +230,25 @@ def probe_media(path: str | Path) -> dict[str, Any]:
     executable = _engine_executable()
     if executable is not None:
         try:
-            result = subprocess.run(
-                [str(executable), "probe-media", str(media_path)],
-                check=True, capture_output=True, text=True,
-                encoding="utf-8", errors="replace", timeout=30,
-                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0) if os.name == "nt" else 0,
+            result = _run_tool_command(
+                [str(executable), "probe-media", str(media_path)], timeout=30
             )
             details = json.loads(result.stdout)
             if isinstance(details, dict) and isinstance(details.get("streams"), list):
                 return details
+        except InterruptedError:
+            raise
         except (OSError, subprocess.SubprocessError, json.JSONDecodeError, TypeError, ValueError):
             pass
 
     try:
-        result = subprocess.run(
+        result = _run_tool_command(
             [
                 "ffprobe", "-v", "error", "-show_entries",
                 "format=duration:stream=codec_type,codec_name,width,height,sample_rate,channels",
                 "-of", "json", str(media_path),
             ],
-            check=True, capture_output=True, text=True,
-            encoding="utf-8", errors="replace", timeout=30,
-            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0) if os.name == "nt" else 0,
+            timeout=30,
         )
         details = json.loads(result.stdout)
         if not isinstance(details, dict) or not isinstance(details.get("streams"), list):
@@ -292,11 +319,8 @@ def audio_profile(path: str | Path) -> dict[str, Any]:
     executable = _engine_executable()
     if executable is not None:
         try:
-            result = subprocess.run(
-                [str(executable), "audio-profile", str(media_path)],
-                check=True, capture_output=True, text=True,
-                encoding="utf-8", errors="replace", timeout=60,
-                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0) if os.name == "nt" else 0,
+            result = _run_tool_command(
+                [str(executable), "audio-profile", str(media_path)], timeout=60
             )
             details = json.loads(result.stdout)
             if (
@@ -307,6 +331,8 @@ def audio_profile(path: str | Path) -> dict[str, Any]:
                 and isinstance(details.get("p90"), (int, float))
             ):
                 return details
+        except InterruptedError:
+            raise
         except (OSError, subprocess.SubprocessError, json.JSONDecodeError, TypeError, ValueError):
             pass
     return _python_audio_profile(media_path)
@@ -405,11 +431,8 @@ def score_candidates(candidates: list[dict[str, Any]]) -> list[dict[str, Any]]:
     executable = _engine_executable()
     if executable is not None:
         try:
-            result = subprocess.run(
-                [str(executable), "score-candidates"],
-                input=payload, check=True, capture_output=True, text=True,
-                encoding="utf-8", errors="replace", timeout=30,
-                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0) if os.name == "nt" else 0,
+            result = _run_tool_command(
+                [str(executable), "score-candidates"], timeout=30, input_text=payload
             )
             scored = json.loads(result.stdout)
             expected_ids = [candidate.get("id", 0) for candidate in candidates]
@@ -431,6 +454,8 @@ def score_candidates(candidates: list[dict[str, Any]]) -> list[dict[str, Any]]:
                 )
             ):
                 return scored
+        except InterruptedError:
+            raise
         except (OSError, subprocess.SubprocessError, json.JSONDecodeError, TypeError, ValueError):
             pass
     return [_python_score_candidate(candidate) for candidate in candidates]
@@ -469,12 +494,10 @@ def build_candidate_windows(
     except (AttributeError, KeyError, TypeError, ValueError, OverflowError):
         return None
     try:
-        result = subprocess.run(
+        result = _run_tool_command(
             [str(executable), "build-candidate-windows"],
-            input=json.dumps(payload, ensure_ascii=False),
-            check=True, capture_output=True, text=True,
-            encoding="utf-8", errors="replace", timeout=45,
-            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0) if os.name == "nt" else 0,
+            timeout=45,
+            input_text=json.dumps(payload, ensure_ascii=False),
         )
         rows = json.loads(result.stdout)
         if not isinstance(rows, list):
@@ -498,6 +521,8 @@ def build_candidate_windows(
                 return None
             previous_id = row_id
         return rows
+    except InterruptedError:
+        raise
     except (OSError, subprocess.SubprocessError, json.JSONDecodeError, TypeError, ValueError, KeyError, AttributeError):
         return None
 
