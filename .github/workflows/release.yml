@@ -138,6 +138,14 @@ jobs:
           Copy-Item $deno.FullName dist/tools/deno.exe -Force
           & dist/tools/deno.exe --version
           if ($LASTEXITCODE -ne 0) { throw "Bundled Deno runtime did not start." }
+          & dist/tools/yt-dlp.exe --version
+          if ($LASTEXITCODE -ne 0) { throw "Bundled yt-dlp did not start." }
+          Write-Host "Running metadata-only YouTube discovery smoke test with bundled Deno."
+          & dist/tools/yt-dlp.exe --js-runtimes "deno:dist/tools/deno.exe" --skip-download --dump-single-json --quiet --no-progress --no-playlist --socket-timeout 20 "ytsearch3:GTA 6 gameplay" |
+            Set-Content -Encoding utf8 (Join-Path $env:TEMP "soe-youtube-discovery-smoke.json")
+          if ($LASTEXITCODE -ne 0) { throw "Bundled yt-dlp + Deno YouTube metadata smoke test failed." }
+          python -c "import json,sys; p=json.load(open(sys.argv[1], encoding='utf-8-sig')); e=p.get('entries',[]) if isinstance(p,dict) else []; e=[x for x in e if isinstance(x,dict) and x.get('id')]; print(f'YouTube metadata smoke test passed: {len(e)} raw entries.') if e else sys.exit('Bundled yt-dlp + Deno YouTube smoke test returned no search entries.')" (Join-Path $env:TEMP "soe-youtube-discovery-smoke.json")
+          if ($LASTEXITCODE -ne 0) { throw "YouTube metadata smoke test returned no usable entries." }
 
           $ffmpegZip = Join-Path $env:TEMP "ffmpeg-windows.zip"
           $ffmpegExtract = Join-Path $env:TEMP "soe-ffmpeg"
@@ -216,7 +224,8 @@ jobs:
           tag_name: ${{ github.event_name == 'workflow_run' && format('soe-build-{0}', github.event.workflow_run.run_number) || (github.event_name == 'workflow_dispatch' && format('soe-manual-{0}', github.run_number)) || github.ref_name }}
           name: SOE — Stream Optimization Engine
           target_commitish: ${{ github.event.workflow_run.head_sha || github.sha }}
-          make_latest: true
+          draft: true
+          make_latest: false
           generate_release_notes: false
           body: |
             SOE — Stream Optimization Engine desktop builds
@@ -355,15 +364,16 @@ jobs:
           gh release upload "$TAG_NAME" "dist/SOE-macOS-${{ matrix.arch }}.zip" "dist/SOE-macOS-${{ matrix.arch }}.zip.sha256" --clobber
 
   cleanup-old-builds:
-    name: Keep the latest stable build visible
+    name: Publish complete desktop release and tidy old builds
     needs: macos-package
-    if: ${{ success() && github.event_name == 'workflow_run' && github.event.workflow_run.event == 'push' && github.event.workflow_run.head_branch == 'main' }}
+    if: ${{ success() && (github.event_name == 'workflow_run' || github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v'))) }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
       - name: Confirm this build matches current main
         id: gate
+        if: ${{ github.event_name == 'workflow_run' }}
         env:
           GH_TOKEN: ${{ github.token }}
           EVENT_SHA: ${{ github.event.workflow_run.head_sha }}
@@ -374,18 +384,35 @@ jobs:
             echo "current=true" >> "$GITHUB_OUTPUT"
           else
             echo "current=false" >> "$GITHUB_OUTPUT"
-            echo "Skipping release cleanup for stale build $EVENT_SHA; main is $MAIN_SHA."
+            echo "Skipping release finalization for stale build $EVENT_SHA; main is $MAIN_SHA."
           fi
-      - name: Remove superseded automated build releases
-        if: steps.gate.outputs.current == 'true'
+      - name: Publish the complete Windows and macOS release
+        if: ${{ github.event_name != 'workflow_run' || steps.gate.outputs.current == 'true' }}
         env:
           GH_TOKEN: ${{ github.token }}
-          CURRENT_TAG: ${{ format('soe-build-{0}', github.event.workflow_run.run_number) }}
+          CURRENT_TAG: ${{ github.event_name == 'workflow_run' && format('soe-build-{0}', github.event.workflow_run.run_number) || (github.event_name == 'workflow_dispatch' && format('soe-manual-{0}', github.run_number)) || github.ref_name }}
+          REPOSITORY: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          assets="$(gh release view "$CURRENT_TAG" --repo "$REPOSITORY" --json assets --jq '[.assets[].name] | sort | join(",")')"
+          for required in "SOE-Setup.exe" "SOE-Setup.exe.sha256" "SOE-macOS-arm64.zip" "SOE-macOS-arm64.zip.sha256" "SOE-macOS-x64.zip" "SOE-macOS-x64.zip.sha256"; do
+            if [[ ",$assets," != *",$required,"* ]]; then
+              echo "Release $CURRENT_TAG is missing required asset: $required"
+              exit 1
+            fi
+          done
+          gh release edit "$CURRENT_TAG" --repo "$REPOSITORY" --draft=false --latest
+          echo "Published complete desktop release: $CURRENT_TAG"
+      - name: Remove superseded automated build releases
+        if: ${{ success() && github.event_name == 'workflow_run' && github.event.workflow_run.event == 'push' && github.event.workflow_run.head_branch == 'main' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CURRENT_TAG: ${{ github.event_name == 'workflow_run' && format('soe-build-{0}', github.event.workflow_run.run_number) || (github.event_name == 'workflow_dispatch' && format('soe-manual-{0}', github.run_number)) || github.ref_name }}
           REPOSITORY: ${{ github.repository }}
         run: |
           set -euo pipefail
           release_tags="$(gh release list --repo "$REPOSITORY" --limit 100 --json tagName --jq '.[].tagName')"
-          mapfile -t old_tags < <(printf '%s\n' "$release_tags" | grep '^soe-build-' | grep -Fxv "$CURRENT_TAG" || true)
+          mapfile -t old_tags < <(printf '%s\\n' "$release_tags" | grep '^soe-build-' | grep -Fxv "$CURRENT_TAG" || true)
           for tag in "${old_tags[@]}"; do
             echo "Removing superseded build release: $tag"
             gh release delete "$tag" --repo "$REPOSITORY" --cleanup-tag --yes
