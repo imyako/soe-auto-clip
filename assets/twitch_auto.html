@@ -205,6 +205,63 @@ footer{color:#a79db8}
 .soe-confirm-actions{display:flex;justify-content:flex-end;gap:9px;margin-top:22px}.soe-confirm-actions .danger{background:#3a1723;border-color:#9d435a;color:#ffdce3}
 .youtube-connection-status{margin-top:9px;border-color:#60458a;background:#120d1c}
 </style>
+<style id="soe-editor-workbench">
+/* The editor is a workbench: keep review controls beside the full monitor. */
+body[data-workspace-view="studio"] main.app-main{padding-top:18px}
+body[data-workspace-view="studio"] .hero{padding:13px 18px;margin-bottom:14px}
+body[data-workspace-view="studio"] .hero h1{margin:0 0 3px;font-size:25px}
+body[data-workspace-view="studio"] .hero-kicker{margin-bottom:3px}
+body[data-workspace-view="studio"] .hero-actions{gap:5px}
+#editorPanel{padding:0;background:none;border:0;box-shadow:none}
+.studio-section-heading{margin:0 2px 10px}
+.studio-section-heading>div:first-child span{margin-bottom:4px}
+.studio-workspace{grid-template-columns:minmax(142px,.8fr) minmax(300px,2.45fr) minmax(236px,1.14fr);gap:10px;align-items:stretch}
+.studio-library-rail,.studio-player-column,.studio-inspector{border-radius:14px}
+.studio-library-rail{padding:14px 11px}
+.studio-library-heading strong,.studio-player-header,.inspector-topline{font-size:10px}
+.studio-clip-card button{min-height:70px}
+.studio-clip-card strong{font-size:12px;overflow-wrap:anywhere}
+.studio-clip-card span{font-size:10px}
+.studio-library-heading span,.library-path{font-size:10px}
+.studio-player-column{display:flex;flex-direction:column;padding:12px}
+.studio-player-header{margin-bottom:10px;padding:0 3px}
+.studio-viewer{width:100%;height:clamp(325px,53vh,620px);max-height:none;aspect-ratio:auto;position:relative;display:grid;grid-template:1fr/1fr;isolation:isolate;background:radial-gradient(ellipse at center,#21172c,#0b0811 70%);overflow:hidden}
+.studio-viewer::before{content:"";position:absolute;inset:0;z-index:-1;background:linear-gradient(90deg,#c8aaff09 1px,transparent 1px),linear-gradient(0deg,#c8aaff09 1px,transparent 1px);background-size:22px 22px;mask-image:radial-gradient(ellipse,#000,#0000 82%)}
+.studio-player,.studio-empty{grid-row:1;grid-column:1}
+.studio-player.is-loaded{display:block;width:100%;height:100%;min-height:0;min-width:0;background:transparent}
+.studio-empty:not([hidden]){display:flex;max-width:290px;justify-self:center;color:#c1b4ce;font-size:12px}
+.studio-empty[hidden]{display:none}
+.studio-media-error{position:absolute;inset:auto 12px 12px;padding:10px;border:1px solid #81455c;border-radius:7px;background:#281723;color:#f4cbd7;font-size:12px}
+.studio-transport{display:flex;align-items:center;gap:10px;margin:9px 0 0}
+.studio-transport button{padding:7px 12px;min-width:78px;font-size:12px}
+.studio-transport .studio-timeline-head{flex:1;min-width:0;justify-content:flex-end;font-variant-numeric:tabular-nums}
+.studio-timeline{margin-top:9px;padding:9px 10px 7px}
+.studio-timeline-head{font-size:10px;align-items:center}
+.studio-timeline input[type="range"]{display:block;margin:8px 0 3px;accent-color:var(--soe-accent)}
+.studio-timeline .reaction-marker-list{margin-top:6px}
+.studio-timeline .reaction-timeline-empty{font-size:11px}
+.studio-inspector{position:static;grid-column:auto;max-height:none;overflow:visible;padding:14px}
+.inspector-title{overflow-wrap:anywhere;margin-bottom:5px;font-size:clamp(16px,1.35vw,20px)}
+.inspector-meta,.studio-inspector .inspector-value{font-size:12px;color:#c6bdd2}
+.studio-inspector .inspector-block{display:block;width:auto;margin-right:0}
+.studio-inspector .inspector-label{font-size:9px}
+.inspector-scorecard{align-items:center;gap:7px;padding:9px 11px;font-size:9px}
+.inspector-scorecard strong{color:var(--soe-accent);font-size:18px;line-height:1;white-space:nowrap}
+.review-actions button{font-size:12px;min-height:40px}
+.review-actions .delete{border-color:#8b576a;color:#ffdce6}
+.review-hint{font-size:10px;line-height:1.45}
+.studio-review-status{margin-top:6px;min-height:16px;font-size:11px;color:#cfc2df}
+.studio-details{margin-top:14px;border-top:1px solid #362b42;padding-top:10px}
+.studio-details summary{color:#d5bdea;cursor:pointer;font-size:12px;font-weight:700}
+.studio-scan-link{justify-self:start;padding:6px 9px;font-size:11px}
+.studio-library-empty{display:grid;gap:8px;font-size:12px;line-height:1.5}
+.studio-library-empty strong{color:#f4eafc;font-size:12px}
+.studio-viewer:focus-within,.studio-clip-card:focus-within{outline:2px solid var(--soe-accent);outline-offset:2px}
+@media(min-width:1030px) and (max-width:1330px){.app-shell{grid-template-columns:167px minmax(0,1fr)}main.app-main{padding-inline:16px}.side-nav{padding-inline:9px}footer{padding-left:189px}}
+@media(max-width:1029px){.studio-workspace{grid-template-columns:minmax(150px,.65fr) minmax(0,1.35fr)}.studio-inspector{grid-column:1/-1}.studio-inspector .inspector-block{display:block;width:auto;margin-right:0}}
+@media(max-width:900px){.app-shell{grid-template-columns:minmax(0,1fr)}.side-nav,.nav-menu{min-width:0}}
+@media(max-width:680px){.studio-workspace{grid-template-columns:minmax(0,1fr)}.studio-player-column{order:1}.studio-inspector{order:2}.studio-library-rail{order:3}.studio-viewer{height:clamp(300px,55vh,520px)}.studio-section-heading{align-items:flex-start}.hero .actionrow{justify-content:flex-start}}
+</style>
 </head><body>
 <header><div class="brand"><img class="logo" src="/brand.svg?v=20261211" alt="SOE Stream Optimization Engine logo"><div>SOE <span style="color:#b48aff">STREAM OPTIMIZATION ENGINE</span><div class="sub">RESEARCH · DISCOVER · EDIT · PUBLISH · LEARN</div></div></div><span id="conn" class="badge">Twitch · Public source ready</span></header>
 <div id="soeToast" class="soe-toast" role="status" aria-live="polite"></div>
@@ -233,7 +290,7 @@ footer{color:#a79db8}
  <main class="app-main">
   <div class="hero">
    <div class="hero-copy"><div class="hero-kicker" id="viewKicker">SOE WORKSPACE / 01</div><h1 id="viewTitle">Editor Studio</h1><p id="viewDescription">Review finished edits and inspect AI decisions. Scanning starts only when you press Scan.</p></div>
-   <div class="hero-actions"><div class="scan-state"><span class="scan-state-dot"></span><span>Manual scan mode</span></div><div class="actionrow"><button class="primary" id="scan" onclick="scan()">⌕&nbsp; Scan for moments</button><button id="cancel" onclick="cancelScan()" disabled>Cancel</button></div></div>
+   <div class="hero-actions"><div class="scan-state"><span class="scan-state-dot"></span><span id="studioScanState">Manual scan mode</span></div><div class="actionrow"><button class="primary" id="scan" onclick="scan()">⌕&nbsp; Scan for moments</button><button id="cancel" onclick="cancelScan()" disabled>Cancel</button></div></div>
   </div>
   <div class="grid" id="workspaceGrid">
 <section class="panel" id="sourcesPanel" data-view="discover">
@@ -347,43 +404,51 @@ footer{color:#a79db8}
 </section>
 <section class="panel wide" id="recentDiscoveriesPanel" data-view="discover">
  <h2>Recent GTA 6 discoveries across sources</h2>
- <div class="muted">The discovery list is limited to GTA 6 results from YouTube and Twitch. Twitch file retrieval remains dependent on your linked channel permissions.</div>
+ <div class="muted">The discovery list shows GTA 6 results from YouTube and public Twitch clips. Twitch discovery does not require an account. Some source files may still be unavailable to retrieve.</div>
  <div class="cards" id="clips"></div>
 </section>
 <section class="panel wide" id="editorPanel" data-view="studio">
  <h2 class="sr-only">SOE Editor Studio</h2>
- <div class="studio-section-heading"><div><span>SOE EDITOR / REVIEW WORKSPACE</span><strong>Make the call on every cut.</strong></div><div class="studio-heading-tools"><button type="button" onclick="openClipsFolder()">Open clips folder</button><button type="button" onclick="loadOutputs(true)">Refresh</button></div></div>
+ <div class="studio-section-heading"><div><span>SOE EDITOR / REVIEW WORKSPACE</span><strong>Clip review</strong></div><div class="studio-heading-tools"><button type="button" onclick="openClipsFolder()">Open clips folder</button><button type="button" onclick="loadOutputs(true)">Refresh</button></div></div>
 <div class="studio-workspace">
  <aside class="studio-library-rail">
-  <div class="studio-library-heading"><div><strong>CLIP LIBRARY</strong><span>Finished exports · newest first</span></div><span class="library-count" id="libraryCount">—</span></div>
+  <div class="studio-library-heading"><div><strong>CLIP LIBRARY</strong><span id="studioScanSummary">Finished exports · newest first</span></div><span class="library-count" id="libraryCount">—</span></div>
   <div class="library-path" id="outputFolder" title="SOE output folder">Loading output folder…</div>
-  <div id="outputs" class="studio-clip-rail"><div class="status">Checking finished clips…</div></div>
+  <div id="outputs" class="studio-clip-rail" aria-label="Finished clips"><div class="status">Checking finished clips…</div></div>
  </aside>
  <div class="studio-player-column">
   <div class="studio-player-header"><span>PREVIEW MONITOR</span><span class="preview-format">9:16 · SHORT-FORM</span></div>
   <div class="studio-viewer">
    <video id="studioPlayer" class="studio-player" controls playsinline preload="metadata"></video>
-   <div id="studioEmptyViewer" class="studio-empty"><span class="empty-mark">▶</span><strong>Your next edit starts here</strong><span>Select a finished clip from the library to preview it and inspect the edit.</span></div>
+   <div id="studioEmptyViewer" class="studio-empty"><span class="empty-mark" aria-hidden="true">▶</span><strong>No export selected</strong><span id="studioEmptyMessage">Run a scan or pick a finished clip from the library.</span></div>
+   <div id="studioMediaError" class="studio-media-error" role="status" hidden></div>
+  </div>
+  <div class="studio-transport">
+   <button type="button" id="studioPlay" onclick="toggleStudioPlayback()" disabled>▶ Play</button>
+   <div class="studio-timeline-head"><span id="studioTime">00:00 / 00:00</span></div>
   </div>
   <div class="studio-timeline">
-   <div class="studio-timeline-head"><span>EDIT TIMELINE</span><span id="studioTime">00:00 / 00:00</span></div>
-   <input id="studioSeek" type="range" min="0" max="100" step="0.1" value="0" aria-label="Seek within selected clip" oninput="seekStudio(this.value)">
+   <div class="studio-timeline-head"><span>EDIT TIMELINE</span><span>REACTION MARKERS</span></div>
+   <input id="studioSeek" type="range" min="0" max="0" step="0.01" value="0" aria-label="Seek to a time in the selected clip" oninput="seekStudio(this.value)" disabled>
+   <div id="studioReactionTimeline" class="reaction-timeline-empty">Reaction markers appear here when a clip is selected.</div>
   </div>
  </div>
  <aside class="studio-inspector">
   <div class="inspector-topline"><span>CLIP INSPECTOR</span><span class="inspector-live-dot">●</span></div>
   <div id="studioClipTitle" class="inspector-title">No clip selected</div>
   <div id="studioClipMeta" class="inspector-meta">Select a clip to see its source, length, and editorial score.</div>
-  <div class="inspector-scorecard"><span>EDITORIAL BREAKDOWN</span><strong>AI REVIEW</strong></div>
+  <div class="inspector-scorecard"><span>EDITORIAL SCORE</span><strong id="studioScore">—</strong></div>
   <div id="studioClipActions" class="actionrow"></div>
-  <div class="inspector-block"><div class="inspector-label">Reaction timeline</div><div id="studioReactionTimeline" class="reaction-timeline-empty">Select a clip to inspect detected reaction moments.</div></div>
+  <div id="studioReviewStatus" class="studio-review-status" role="status"></div>
   <div class="inspector-block"><div class="inspector-label">Creator speech evidence</div><div id="studioReactionSpeech" class="inspector-value">Transcript evidence appears when a clip is selected.</div></div>
   <div class="inspector-block"><div class="inspector-label">Visual editorial check</div><div id="studioClipVisual" class="inspector-value">Creator-reaction verification and confidence appear with reviewed clips.</div></div>
   <div class="inspector-block"><div class="inspector-label">AI editorial reasoning</div><div id="studioClipReason" class="inspector-value">Waiting for a clip selection.</div></div>
+  <details class="studio-details"><summary>Score breakdown, audio &amp; export checks</summary>
   <div class="inspector-block"><div class="inspector-label">AI scorecard</div><div id="studioClipBreakdown" class="inspector-value">Dimension scores appear when available.</div></div>
   <div class="inspector-block"><div class="inspector-label">Soundtrack &amp; audio QA</div><div id="studioClipMusic" class="inspector-value">Music diagnostics appear with new exports.</div></div>
   <div class="inspector-block"><div class="inspector-label">Technical export QA</div><div id="studioClipQa" class="inspector-value">Full export validation appears with new clips.</div></div>
   <div class="inspector-block"><div class="inspector-label">Publishing research &amp; metadata</div><div id="studioPublishPackage" class="publish-preview">Generate a title, description, tags, and hashtags from this clip's actual transcript.</div></div>
+  </details>
  </aside>
 </div></section>
 <section class="panel wide" id="learningPanel" data-view="learn">
@@ -458,6 +523,8 @@ function confirmSOE(title,message,acceptLabel="Confirm",danger=false){
 const outputRecords=new Map();
 let lastOutputsSignature=null;
 let selectedOutputId=null;
+let studioScanState={};
+let studioReviewPending=false;
 let validatedOAuthFile=null;
 let validatedOAuthJson="";
 const VIEW_META={
@@ -471,6 +538,7 @@ const VIEW_META={
 };
 function setActiveView(view){
  const selected=VIEW_META[view]?view:"studio";
+ document.body.dataset.workspaceView=selected;
  document.querySelectorAll("#workspaceGrid > section[data-view]").forEach(section=>{section.hidden=section.dataset.view!==selected;});
  document.querySelectorAll("[data-view-button]").forEach(button=>{
   const active=button.dataset.viewButton===selected;
@@ -802,15 +870,18 @@ async function copyVisualAISetupCommand(){
  }
 }
 let visualAISetupPolling=false;
+let visualAIModelMissing=false;
 async function startVisualAISetup(){
  const button=el("visualAISetupButton");
  if(!button||button.disabled)return;
- if(!await confirmSOE("Set up SOE Visual AI?","This downloads several gigabytes for qwen3.5:9b. Ollama must be installed once; SOE will start its local service and download the model for you.","Start setup"))return;
- button.disabled=true;button.textContent="Starting Visual AI…";
- el("visualAISetupProgress").textContent="Starting the local setup…";
+ const confirmDownload=visualAIModelMissing;
+ const model=el("setupHealth").dataset.visualAiModel||"qwen3.5:9b";
+ if(confirmDownload&&!await confirmSOE("Download "+model+"?","Ollama did not find this model on your device. Installing it may download several gigabytes.","Download model"))return;
+ button.disabled=true;button.textContent=confirmDownload?"Starting download…":"Checking installed models…";
+ el("visualAISetupProgress").textContent=confirmDownload?"Preparing the confirmed download…":"Checking local Ollama without downloading anything…";
  try{
-  const r=await fetch("/api/visual-ai/setup",{method:"POST",headers:{"Content-Type":"application/json"},body:"{}"});
-  const d=await r.json();if(!r.ok)throw new Error(d.error||"Visual AI setup could not start.");
+  const r=await fetch("/api/visual-ai/setup",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({confirm_download:confirmDownload})});
+  const d=await r.json();if(!r.ok){if(r.status===409)visualAIModelMissing=false;throw new Error(d.error||"Visual AI setup could not start.");}
   await pollVisualAISetup();
  }catch(e){
   el("visualAISetupProgress").textContent="Visual AI setup failed: "+e.message;
@@ -830,13 +901,20 @@ async function pollVisualAISetup(){
    el("visualAISetupProgress").textContent=(state.message||"Preparing Visual AI…")+
     (state.status==="downloading"?"\n"+progress+"% · The model download may take a while.":"")+
     (state.error?"\n"+state.error:"");
+   if(state.status==="model_missing"&&!ai.ready){
+    visualAIModelMissing=true;
+    button.disabled=false;button.textContent="Download "+(state.model||ai.model||"Visual AI model");
+    return;
+   }
    if(state.status==="ready"&&ai.ready){
+    visualAIModelMissing=false;
     button.disabled=true;button.textContent="Visual AI ready ✓";
     await refreshHealth();
     showToast("SOE Visual AI is ready. Reaction verification is enabled.","success");
     return;
    }
    if(state.status==="error"){
+    visualAIModelMissing=false;
     button.disabled=false;button.textContent="Retry Visual AI setup";
     await refreshHealth();
     return;
@@ -875,9 +953,9 @@ async function refreshHealth(){
   if(ai.ready){
    visualProgress.textContent=(ai.model||"Visual AI model")+" is installed and ready. SOE can now verify creator reactions.";
   }else if(ai.ollama_installed===false&&visualProgress.textContent.startsWith("Visual AI is required")){
-   visualProgress.textContent="Install the Ollama app once. After that, SOE starts its local service and downloads "+(ai.model||"qwen3.5:9b")+" automatically when you press Set up Visual AI automatically.";
+   visualProgress.textContent="Install the Ollama app once. Then SOE can start its local service and check installed models before offering a download.";
   }else if(ai.ollama_installed&&ai.server_ready&&!ai.model_installed&&visualProgress.textContent.startsWith("Visual AI is required")){
-   visualProgress.textContent="Ollama is running. Press Set up Visual AI automatically to download "+(ai.model||"qwen3.5:9b")+".";
+   visualProgress.textContent="Ollama is running. Visual AI setup checks the installed models first; any download requires confirmation.";
   }else if(ai.ollama_installed&&!ai.server_ready&&visualProgress.textContent.startsWith("Visual AI is required")){
    visualProgress.textContent="Ollama is installed but not running. Press Set up Visual AI automatically and SOE will start it.";
   }
@@ -916,9 +994,16 @@ async function testYouTubeDiscovery(){
  }
 }
 
+let scanStatusRequest=0,lastScanStatusApplied=0,lastScanStatusRequestedAt=0;
 async function refreshStatus(){
+ const request=++scanStatusRequest;
+ lastScanStatusRequestedAt=Date.now();
  try{
-  const s=await(await fetch("/api/status",{cache:"no-store"})).json();
+  const response=await fetch("/api/status",{cache:"no-store"});
+  const s=await response.json();
+  if(request<lastScanStatusApplied)return;
+  if(!response.ok||!s.state)throw new Error(s.error||"Scan status unavailable.");
+  lastScanStatusApplied=request;
   el("conn").textContent="Twitch · Public source ready";
   renderAutomation({enabled:s.state.auto_scan_enabled,interval_hours:s.state.auto_scan_interval_hours,next_scan_at:s.state.next_auto_scan_at});
   el("uploadInfo").textContent=s.state.youtube_upload_status||"Waiting for YouTube upload status…";
@@ -931,13 +1016,22 @@ async function refreshStatus(){
   const discovery=s.state.youtube_discovery_diagnostics||{};
   const discoverySummary=Object.keys(discovery).length ? "\nYouTube discovery: "+(discovery.queries||0)+" successful queries, "+(discovery.failed_queries||0)+" failed · "+(discovery.entries_seen||0)+" raw entries · "+(discovery.accepted||0)+" eligible GTA VI candidates · "+(discovery.invalid_id||0)+" invalid IDs · "+(discovery.duration_filtered||0)+" duration-filtered · "+(discovery.title_filtered||0)+" title-filtered · "+(discovery.stale_filtered||0)+" older than 30 days · "+(discovery.missing_date_filtered||0)+" without upload dates." : "";
   el("status").textContent=`${s.state.message}\n\nPublic videos/clips found: ${s.state.found||0}\nDownloaded: ${s.state.downloaded||0}\nEdited: ${s.state.processed||0}${discoverySummary}\nTwitch: public clips enabled · no account login required\nLast updated: ${s.state.updated_at?new Date(s.state.updated_at).toLocaleString():"—"}${s.state.errors?.length?"\n\nNotes:\n"+s.state.errors.join("\n"):""}`;
-  const activeScan=["starting","running","searching","downloading","processing","cancelling"].includes(s.state.status);
+  studioScanState=s.state;
+  const activeScan=isStudioScanActive(s.state.status);
+  updateStudioScanSummary();
   el("scan").disabled=activeScan;
   el("cancel").disabled=!activeScan||s.state.status==="cancelling";
-  if(!activeScan)el("scan").textContent="Scan now";
+  if(!activeScan)el("scan").textContent="Scan for moments";
   await loadClips();await loadOutputs();
- }catch(e){el("status").textContent="Could not connect to SOE: "+e.message}
+ }catch(e){
+  if(request>=lastScanStatusApplied)el("status").textContent="Could not connect to SOE: "+e.message;
+ }
 }
+function refreshVisibleScanStatus(){
+ if(document.visibilityState==="visible"&&Date.now()-lastScanStatusRequestedAt>400)void refreshStatus();
+}
+window.addEventListener("focus",refreshVisibleScanStatus);
+document.addEventListener("visibilitychange",refreshVisibleScanStatus);
 async function loadClips(){
  try{
   const d=await(await fetch("/api/references",{cache:"no-store"})).json();
@@ -956,21 +1050,67 @@ function formatStudioTime(value){
  const seconds=Math.max(0,Number(value)||0);const minutes=Math.floor(seconds/60);const remainder=Math.floor(seconds%60);
  return String(minutes).padStart(2,"0")+":"+String(remainder).padStart(2,"0");
 }
-function updateStudioTimeline(){
- const player=el("studioPlayer");const duration=Number(player.duration)||0;const current=Number(player.currentTime)||0;
- el("studioSeek").value=duration?Math.min(100,current/duration*100):0;
- el("studioTime").textContent=formatStudioTime(current)+" / "+formatStudioTime(duration);
+function isStudioScanActive(status){
+ return ["starting","running","searching","downloading","processing","cancelling"].includes(status);
 }
-function seekStudio(percent){
- const player=el("studioPlayer");if(Number.isFinite(player.duration)&&player.duration>0)player.currentTime=player.duration*(Number(percent)/100);
+function updateStudioScanSummary(){
+ const state=studioScanState;
+ const active=isStudioScanActive(state.status);
+ const mode=state.auto_scan_enabled?"Scheduled scans enabled":"Manual scan mode";
+ const detail=active ? (state.message||"Scanning…") :
+  state.status==="cancelled" ? "Last scan cancelled. You can scan again." :
+  state.status==="error" ? (state.message||"Last scan failed. Check scan details.") :
+  Number(state.processed)>0 ? Number(state.processed)+" edited in the last scan." :
+  Number(state.found)>0 ? Number(state.found)+" found in the last scan; no edits exported." :
+  state.status && state.status!=="idle" ? (state.message||"No eligible clips found in the last scan.") :
+  "Start a scan when you’re ready.";
+ el("studioScanState").textContent=active?(state.status==="cancelling"?"Stopping scan":"Scan active"):mode;
+ const summary=el("studioScanSummary");
+ const summaryText=active||(state.status&&state.status!=="idle")?detail:"Newest exports first";
+ if(summary.textContent!==summaryText)summary.textContent=summaryText;
+ summary.title=summaryText;
+ el("studioEmptyMessage").textContent=detail;
+ if(outputRecords.size===0){
+  const message=el("studioLibraryEmptyMessage");
+  if(message)message.textContent=detail;
+ }
+}
+function setStudioMediaError(message){
+ const status=el("studioMediaError");status.textContent=message;status.hidden=!message;
+}
+function updateStudioTimeline(){
+ const player=el("studioPlayer");
+ const duration=Number.isFinite(player.duration)&&player.duration>0?player.duration:0;
+ const current=duration?Math.min(duration,Math.max(0,Number(player.currentTime)||0)):0;
+ const seek=el("studioSeek");
+ seek.max=String(duration);
+ seek.value=String(current);
+ seek.setAttribute("aria-valuetext",formatStudioTime(current)+" of "+formatStudioTime(duration));
+ seek.disabled=!duration;
+ el("studioTime").textContent=formatStudioTime(current)+" / "+formatStudioTime(duration);
+ el("studioPlay").disabled=!selectedOutputId||!duration||Boolean(player.error);
+ el("studioPlay").textContent=player.paused?"▶ Play":"Ⅱ Pause";
+}
+function seekStudio(value){
+ const player=el("studioPlayer");const time=Number(value);
+ if(Number.isFinite(player.duration)&&player.duration>0&&Number.isFinite(time)){
+  player.currentTime=Math.max(0,Math.min(player.duration,time));updateStudioTimeline();
+ }
+}
+async function toggleStudioPlayback(){
+ const player=el("studioPlayer");if(!selectedOutputId||!player.src)return;
+ if(!player.paused){player.pause();return;}
+ try{await player.play();setStudioMediaError("");}
+ catch(e){setStudioMediaError("Could not play this export. Open it from the clips folder to check the file.");}
 }
 function selectOutput(encodedClipId){
  const clipId=decodeURIComponent(String(encodedClipId||""));const clip=outputRecords.get(clipId);if(!clip)return;
  selectedOutputId=clipId;
  const player=el("studioPlayer");const source=clip.video_url||("/media/"+encodeURIComponent(clipId));
- if(player.dataset.clipId!==clipId){player.pause();player.src=source;player.dataset.clipId=clipId;player.classList.add("is-loaded");player.load();}
+ if(player.dataset.clipId!==clipId){setStudioMediaError("");player.pause();player.src=source;player.dataset.clipId=clipId;player.classList.add("is-loaded");player.load();}
  el("studioEmptyViewer").hidden=true;
  el("studioClipTitle").textContent=clip.name||"Finished edit";
+ el("studioScore").textContent=clip.score==null?"—":clip.score+" / 100";
  const sourceInfo=clip.source?.title?clip.source.title+" · ":"";
  el("studioClipMeta").textContent=sourceInfo+(clip.source?.platform||"Local source")+" · "+(clip.duration?Math.round(clip.duration)+" sec · ":"")+"Editorial score "+(clip.score??"—")+"/100"+(clip.path?"\n"+clip.path:"");
   const visualCategory=String(clip.visual_category||"unverified").replaceAll("_"," ");
@@ -1032,22 +1172,29 @@ function selectOutput(encodedClipId){
  const manual=el("musicMode").value==="shorts_library"
   ? '<div class="actionrow" style="margin-top:9px"><input id="ytlink_'+safeId+'" type="text" placeholder="Published YouTube URL or video ID" aria-label="YouTube video URL or ID" style="flex:1;min-width:160px;margin:0"><button onclick="linkYoutubeVideo(\''+encoded+'\')">Link published Short</button></div>'
   : "";
-  el("studioClipActions").innerHTML=
   el("studioClipActions").innerHTML =
    `<div class="review-actions" aria-label="Clip review controls">
     <button type="button" class="reject" onclick="clipFeedback('reject','${tags}','${encoded}')" title="Reject and move to the next clip">✕ Reject</button>
     <button type="button" class="delete" onclick="deleteOutput('${encoded}')" title="Delete this SOE export only">⌫ Delete</button>
     <button type="button" class="keep" onclick="clipFeedback('keep','${tags}','${encoded}')" title="Keep and move to the next clip">♥ Keep</button>
    </div><div class="review-hint">← Reject · Delete removes the SOE export only · Keep →</div>`+manual;
- document.querySelectorAll(".studio-clip-card").forEach(card=>card.classList.toggle("selected",card.dataset.outputId===encodeURIComponent(clipId)));
+ document.querySelectorAll(".studio-clip-card").forEach(card=>{
+  const active=card.dataset.outputId===encodeURIComponent(clipId);
+  card.classList.toggle("selected",active);
+  if(active)card.querySelector("button")?.setAttribute("aria-current","true");
+  else card.querySelector("button")?.removeAttribute("aria-current");
+ });
+ setStudioReviewPending(studioReviewPending);
  updateStudioTimeline();
 }
 async function loadOutputs(force=false){
  try{
   const r=await fetch("/api/outputs",{cache:"no-store"});const d=await r.json();
   if(d.output_dir)el("outputFolder").textContent=d.output_dir;
+  if(!r.ok)throw new Error(d.error||"Could not read finished clips.");
   const clips=(d.clips||[]).slice(0,30);
-  const signature=clips.map(c=>[c.clip_id,c.size_bytes,c.modified_ns,c.score,JSON.stringify(c.music||{}),JSON.stringify(c.technical_qa||{})].join(":")).join("|");
+  el("libraryCount").textContent=String(clips.length);
+  const signature=clips.map(c=>[c.clip_id,c.size_bytes,c.modified_ns,c.score,c.visual_category,c.visual_reason,JSON.stringify(c.reaction_timeline||[]),JSON.stringify(c.music||{}),JSON.stringify(c.technical_qa||{})].join(":")).join("|");
   outputRecords.clear();for(const clip of clips)if(clip.clip_id)outputRecords.set(String(clip.clip_id),clip);
   if(signature===lastOutputsSignature&&!force)return;
   lastOutputsSignature=signature;
@@ -1055,21 +1202,23 @@ async function loadOutputs(force=false){
    const id=encodeURIComponent(String(c.clip_id||""));
    const music=c.music?.embedded?(c.music.source==="generated_fallback"?"♫ Original fallback":"♫ Music embedded"):c.music?.source==="shorts_library"?"♫ Shorts picker":"♫ Music info pending";
    return '<div class="studio-clip-card" data-output-id="'+esc(id)+'"><button onclick="selectOutput(\''+id+'\')"><strong>'+esc(c.name||"Finished clip")+'</strong><span>Score '+esc(c.score??"—")+'/100 · '+esc(music)+'</span><span>'+esc(c.source?.platform||"Local source")+' · '+Math.round(Number(c.duration)||0)+' sec</span></button></div>';
-  }).join(""):'<div class="status">No processed outputs yet. Your next SOE edits will appear here.</div>';
+  }).join(""):'<div class="status studio-library-empty"><strong>No finished clips yet</strong><span id="studioLibraryEmptyMessage"></span><button type="button" class="studio-scan-link" onclick="setActiveView(\'discover\')">View scan details ↗</button></div>';
+  updateStudioScanSummary();
   if(selectedOutputId&&outputRecords.has(selectedOutputId))selectOutput(encodeURIComponent(selectedOutputId));
   else if(clips.length&&clips[0].clip_id)selectOutput(encodeURIComponent(String(clips[0].clip_id)));
   else{
    selectedOutputId=null;const player=el("studioPlayer");player.pause();player.removeAttribute("src");delete player.dataset.clipId;player.classList.remove("is-loaded");player.load();
-   el("studioEmptyViewer").hidden=false;el("studioClipTitle").textContent="No clip selected";el("studioClipMeta").textContent="SOE has not exported a clip yet.";el("studioReactionTimeline").className="reaction-timeline-empty";el("studioReactionTimeline").textContent="Select a clip to inspect detected reaction moments.";el("studioReactionSpeech").textContent="Transcript evidence appears when a clip is selected.";el("studioClipVisual").textContent="";el("studioClipReason").textContent="";el("studioClipBreakdown").textContent="";el("studioClipMusic").textContent="";el("studioClipQa").textContent="";el("studioClipActions").innerHTML="";
+   setStudioMediaError("");el("studioScore").textContent="—";el("studioEmptyViewer").hidden=false;el("studioClipTitle").textContent="No clip selected";el("studioClipMeta").textContent="SOE has not exported a clip yet.";el("studioReactionTimeline").className="reaction-timeline-empty";el("studioReactionTimeline").textContent="Select a clip to inspect detected reaction moments.";el("studioReactionSpeech").textContent="Transcript evidence appears when a clip is selected.";el("studioClipVisual").textContent="";el("studioClipReason").textContent="";el("studioClipBreakdown").textContent="";el("studioClipMusic").textContent="";el("studioClipQa").textContent="";el("studioClipActions").innerHTML="";
    updateStudioTimeline();
   }
- }catch(e){el("outputs").textContent="Could not read finished clips from the local backend. Check the clips folder path above."}
+ }catch(e){lastOutputsSignature=null;el("outputs").textContent="Could not read finished clips from the local backend. Try Refresh."}
 }
 
 function handleClipReviewKeys(event){
  const target=event.target;
- if(event.altKey||event.ctrlKey||event.metaKey||!selectedOutputId)return;
- if(target&&(/INPUT|TEXTAREA|SELECT|VIDEO|BUTTON/.test(target.tagName)||target.isContentEditable))return;
+ if(event.altKey||event.ctrlKey||event.metaKey||event.shiftKey||event.repeat||!selectedOutputId
+  ||document.body.dataset.workspaceView!=="studio"||el("soeConfirmDialog").open||studioReviewPending)return;
+ if(target?.closest?.("input,textarea,select,video,button,a,summary,[contenteditable=true]"))return;
  const clip=outputRecords.get(selectedOutputId);if(!clip)return;
  const tags=encodeURIComponent(JSON.stringify(clip.style_tags||[]));
  const id=encodeURIComponent(selectedOutputId);
@@ -1079,6 +1228,10 @@ function handleClipReviewKeys(event){
 }
 document.addEventListener("keydown",handleClipReviewKeys);
 
+function setStudioReviewPending(pending){
+ studioReviewPending=pending;
+ el("studioClipActions").querySelectorAll(".review-actions button").forEach(button=>{button.disabled=pending;});
+}
 function advanceReview(){
  const ids=Array.from(outputRecords.keys());
  if(!ids.length){showToast("There are no finished clips to review.");return}
@@ -1097,12 +1250,14 @@ async function releaseStudioPreviewForDelete(){
 }
 async function deleteOutput(encodedClipId){
  const clip_id=decodeURIComponent(encodedClipId||"");
+ if(studioReviewPending)return;
  if(!await confirmSOE("Delete finished export?","This removes the SOE export and its generated caption/metadata sidecars. Your original source video will remain untouched.","Delete export",true))return;
+ setStudioReviewPending(true);
  try{
   await releaseStudioPreviewForDelete();
   const r=await fetch("/api/outputs/delete",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({clip_id})});
   const d=await r.json();if(!r.ok)throw new Error(d.error||"Delete failed");
-  selectedOutputId=null;el("studioEmptyViewer").hidden=false;
+  selectedOutputId=null;el("studioScore").textContent="—";el("studioEmptyViewer").hidden=false;
   el("studioClipTitle").textContent="No clip selected";el("studioClipMeta").textContent="";
   el("studioReactionTimeline").className="reaction-timeline-empty";el("studioReactionTimeline").textContent="Select a clip to inspect detected reaction moments.";
   el("studioReactionSpeech").textContent="Transcript evidence appears when a clip is selected.";
@@ -1113,9 +1268,11 @@ async function deleteOutput(encodedClipId){
  }catch(e){
   showToast("Could not delete the export: "+e.message,"error");
   if(outputRecords.has(clip_id))selectOutput(encodeURIComponent(clip_id));
- }
+ }finally{setStudioReviewPending(false);}
 }
 async function clipFeedback(choice,encodedTags,encodedClipId){
+ if(studioReviewPending)return;
+ setStudioReviewPending(true);el("studioReviewStatus").textContent="Saving "+choice+"…";
  try{
   const tags=JSON.parse(decodeURIComponent(encodedTags));
   const clip_id=decodeURIComponent(encodedClipId||"");
@@ -1123,8 +1280,14 @@ async function clipFeedback(choice,encodedTags,encodedClipId){
   const d=await r.json();if(!r.ok)throw new Error(d.error||"Feedback failed");
   el("learningStatus").textContent=d.duplicate?"That clip's review was already counted. No duplicate learning update was added.":"Saved "+choice+" feedback for this clip. "+d.feedback_count+" total reviewed clips. Ranking adjustment for these tags: "+d.adjustment+".";
   showToast(d.duplicate?"This review was already counted.":"Saved "+choice+" feedback; moving to the next clip.","success");
-  await loadLearning();advanceReview();
- }catch(e){el("learningStatus").textContent="Could not save feedback: "+e.message}
+  el("studioReviewStatus").textContent=d.duplicate?"This clip’s review was already counted.":"Saved "+choice+" feedback.";
+  if(clip_id===selectedOutputId)advanceReview();
+  void loadLearning();
+ }catch(e){
+  const message="Could not save feedback: "+e.message;
+  el("learningStatus").textContent=message;el("studioReviewStatus").textContent=message;
+  showToast(message,"error");
+ }finally{setStudioReviewPending(false);}
 }
 async function linkYoutubeVideo(encodedClipId){
  const clip_id=decodeURIComponent(encodedClipId||"");
@@ -1348,9 +1511,13 @@ async function loadLearning(){
    ?"Audience learning: active ("+a.performance_cohort+" eligible clips)"
    :"Audience learning: waiting for "+Math.max(0,(a.minimum_cohort||5)-(a.performance_cohort||0))+" more eligible clips";
   const analyticsLine="Linked YouTube videos: "+(a.linked_videos||0)+" · completed reports: "+(a.completed_windows||0)+" · pending: "+(a.pending_windows||0);
+  const evaluation=d.evaluation;
+  const preferenceLine=evaluation?.status==="measured"&&Number.isFinite(evaluation.preference_pairwise_score)&&Number.isFinite(evaluation.neutral_pairwise_score)
+   ? "Preference learning check (held-out reviews): "+Math.round(evaluation.preference_pairwise_score*100)+"% pair ranking vs "+Math.round(evaluation.neutral_pairwise_score*100)+"% neutral."
+   : evaluation?.status==="collecting_feedback"?"Preference learning check: collecting enough Keep/Reject reviews to measure ranking.":"";
   const scanLine="Scan learning: "+(d.scan_count||0)+" scans · "+(d.scan_candidate_count||0)+" candidate observations · "+(d.unique_candidates_observed||0)+" unique sources";
   const features=(d.scan_features||[]).slice(0,8).map(x=>x.tag+" "+x.seen+" seen").join(" · ");
-  el("learningStatus").textContent="Learning scope: GTA 6 only\nMode: live scan observations + Keep/Reject preferences + mature audience analytics\nCreator reviews: "+(d.feedback_count||0)+"\n"+scanLine+"\nObserved features: "+(features||"Building the first scan profile.")+"\n"+analyticsLine+"\n"+audienceState+"\n"+(tags||"No creator feedback yet. Review finished clips to teach SOE your preferences.\n")+(d.last_updated?"\nLast learned: "+new Date(d.last_updated).toLocaleString():"")+(a.last_sync?"\nLast analytics sync: "+new Date(a.last_sync).toLocaleString():"");
+  el("learningStatus").textContent="Learning scope: GTA 6 only\nMode: live scan observations + Keep/Reject preferences + mature audience analytics\nCreator reviews: "+(d.feedback_count||0)+"\n"+(preferenceLine?preferenceLine+"\n":"")+scanLine+"\nObserved features: "+(features||"Building the first scan profile.")+"\n"+analyticsLine+"\n"+audienceState+"\n"+(tags||"No creator feedback yet. Review finished clips to teach SOE your preferences.\n")+(d.last_updated?"\nLast learned: "+new Date(d.last_updated).toLocaleString():"")+(a.last_sync?"\nLast analytics sync: "+new Date(a.last_sync).toLocaleString():"");
   const snapshots=Array.isArray(d.snapshots)?d.snapshots:[];
   const select=el("learningSnapshotSelect");
   const previous=select.value;
@@ -1394,5 +1561,5 @@ async function restoreLearningSnapshot(){
   await loadLearning();
  }catch(e){status.textContent="Could not restore snapshot: "+e.message}
 }
-initWorkspaceNavigation();loadAccentColor();setupOAuthDrop();refreshHealth();loadGoogleOAuthStatus();refreshYoutubeConnectionStatus();el("studioPlayer").addEventListener("timeupdate",updateStudioTimeline);el("studioPlayer").addEventListener("loadedmetadata",updateStudioTimeline);loadAutomationSettings();loadUploadSettings();loadMusicSettings();loadMusicTrends();loadUpdateSettings();loadLearning();loadSkills();loadTrendReport();loadPublishingQueue();loadUploadPostSettings();refreshUploadPostJobs();refreshStatus();setInterval(refreshStatus,5000);refreshLiveMonitor();setInterval(refreshLiveMonitor,3000);
+initWorkspaceNavigation();loadAccentColor();setupOAuthDrop();refreshHealth();loadGoogleOAuthStatus();refreshYoutubeConnectionStatus();["timeupdate","loadedmetadata","durationchange","play","pause","ended","emptied"].forEach(event=>el("studioPlayer").addEventListener(event,updateStudioTimeline));el("studioPlayer").addEventListener("error",()=>{if(selectedOutputId){setStudioMediaError("Preview unavailable. Open the clips folder to check the exported file.");updateStudioTimeline();}});loadAutomationSettings();loadUploadSettings();loadMusicSettings();loadMusicTrends();loadUpdateSettings();loadLearning();loadSkills();loadTrendReport();loadPublishingQueue();loadUploadPostSettings();refreshUploadPostJobs();refreshStatus();setInterval(refreshStatus,5000);refreshLiveMonitor();setInterval(refreshLiveMonitor,3000);
 </script></body></html>

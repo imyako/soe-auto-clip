@@ -480,6 +480,81 @@ def record_analytics(tags: list[str], metrics: dict[str, Any],
             "note": "Analytics evidence is stored for comparisons; it is not yet used as a training label until clip-level outcome matching is validated."}
 
 
+
+MIN_HOLDOUT_TRAIN_VOTES = 8
+MIN_HOLDOUT_TEST_VOTES = 4
+MAX_EVALUATION_VOTES = 500
+
+
+def evaluate_preferences(profile: dict[str, Any]) -> dict[str, Any]:
+    """Compare preference-only ranking to neutral on later explicit clip votes.
+
+    Rebuild tag counts from earlier votes, not the live profile (which has seen
+    the holdout). Model decisions, scan impressions and analytics aren't labels.
+    """
+    votes: list[tuple[datetime, str, list[str]]] = []
+    feedback = profile.get("feedback_by_clip", {})
+    for vote in feedback.values() if isinstance(feedback, dict) else ():
+        if not isinstance(vote, dict) or vote.get("choice") not in {"keep", "reject"}:
+            continue
+        tags = _clean_tags(vote.get("tags"))
+        try:
+            timestamp = datetime.fromisoformat(str(vote.get("updated_at") or ""))
+        except ValueError:
+            continue
+        if tags and timestamp.utcoffset() is not None:
+            votes.append((timestamp, vote["choice"], tags))
+
+    votes = sorted(votes, key=lambda vote: vote[0])[-MAX_EVALUATION_VOTES:]
+    holdout_size = max(MIN_HOLDOUT_TEST_VOTES, (len(votes) + 4) // 5)
+    cutoff = max(0, len(votes) - holdout_size)
+    # A batch with an identical timestamp belongs to one side of the boundary.
+    while cutoff > 0 and votes[cutoff - 1][0] == votes[cutoff][0]:
+        cutoff -= 1
+    train, holdout = votes[:cutoff], votes[cutoff:]
+    train_kept = sum(choice == "keep" for _, choice, _ in train)
+    held_kept = sum(choice == "keep" for _, choice, _ in holdout)
+    held_rejected = len(holdout) - held_kept
+    result = {
+        "method": "chronological_explicit_clip_votes",
+        "status": "collecting_feedback",
+        "eligible_votes": len(votes),
+        "training_votes": len(train),
+        "holdout_kept": held_kept,
+        "holdout_rejected": held_rejected,
+        "neutral_pairwise_score": 0.5,
+        "preference_pairwise_score": None,
+        "delta_vs_neutral": None,
+    }
+    if (
+        len(train) < MIN_HOLDOUT_TRAIN_VOTES
+        or len(holdout) < MIN_HOLDOUT_TEST_VOTES
+        or not (0 < train_kept < len(train))
+        or not held_kept
+        or not held_rejected
+    ):
+        return result
+
+    counts: dict[str, dict[str, int]] = {}
+    for _, choice, tags in train:
+        for tag in tags:
+            stat = counts.setdefault(tag, {"positive": 0, "negative": 0})
+            stat["positive" if choice == "keep" else "negative"] += 1
+
+    kept, rejected = [], []
+    for _, choice, tags in holdout:
+        adjustment, _ = score_adjustment(tags, {"tags": counts})
+        (kept if choice == "keep" else rejected).append(round(adjustment, 2))
+    points = sum(1.0 if a > b else 0.5 if a == b else 0.0 for a in kept for b in rejected)
+    score = points / (len(kept) * len(rejected))
+    return {
+        **result,
+        "status": "measured",
+        "preference_pairwise_score": round(score, 4),
+        "delta_vs_neutral": round(score - 0.5, 4),
+    }
+
+
 def learning_summary(profile: dict[str, Any] | None = None) -> dict[str, Any]:
     profile = profile or load_profile()
     tags = []
@@ -502,5 +577,6 @@ def learning_summary(profile: dict[str, Any] | None = None) -> dict[str, Any]:
         "scan_features": scan_features[:12], "last_scan_at": profile.get("last_scan_at"),
         "last_updated": profile.get("last_updated"),
         "mode": "scan_exposure_plus_local_preference_learning",
-        "learning_note": "Scans record features but never count as positive feedback. Only Keep/Reject and mature authorized channel results can change preference rankings.",
+        "evaluation": evaluate_preferences(profile),
+        "learning_note": "Only explicit Keep/Reject changes preference rankings. Scans and analytics are recorded separately. Evaluation measures preference ranking, not creator-reaction accuracy.",
     }

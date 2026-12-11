@@ -1878,9 +1878,10 @@ def process_twitch_clip(
         ask_ollama_to_rank([candidate], video=video)
         check_process_cancelled()
         if not visual_candidate_is_acceptable(candidate):
+            detail = " ".join(candidate.visual_reason.split())
             raise RuntimeError(
-                "SOE skipped this source: the sampled frames did not verify a strong gameplay, "
-                "comedy, story-payoff, or creator-reaction moment."
+                "SOE skipped this source: the sampled frames did not verify a creator reaction."
+                + (f" Visual review: {detail[:240]}" if detail else "")
             )
         apply_review_preferences([candidate])
         check_process_cancelled()
@@ -2052,8 +2053,19 @@ def process_video(video: Path, clip_seconds: int = DEFAULT_CLIP_SECONDS,
         check_process_cancelled()
         ask_ollama_to_rank(candidates, video=video)
         check_process_cancelled()
-        candidates = [candidate for candidate in candidates if visual_candidate_is_acceptable(candidate)]
+        reviewed_candidates = candidates
+        candidates = [candidate for candidate in reviewed_candidates if visual_candidate_is_acceptable(candidate)]
         if not candidates:
+            if all(candidate.visual_category == "unverified" for candidate in reviewed_candidates):
+                detail = next(
+                    (" ".join(candidate.visual_reason.split())[:240] for candidate in reviewed_candidates
+                     if candidate.visual_reason.strip()),
+                    "The visual reviewer returned no usable verdicts.",
+                )
+                raise RuntimeError(
+                    "SOE could not verify any candidate because visual review was unavailable "
+                    "or incomplete. Check Visual AI setup and retry. Detail: " + detail
+                )
             raise RuntimeError(
                 "No verified creator reactions were found. SOE requires strong reaction speech "
                 "and matching visual evidence; ordinary gameplay, Jason/Lucia story scenes, "

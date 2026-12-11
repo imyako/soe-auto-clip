@@ -78,6 +78,12 @@ def update_if_needed(install_root: Path) -> None:
             check=True,
             timeout=600,
         )
+        installed_after_update = marker.read_text(encoding="utf-8").strip() if marker.is_file() else ""
+        if installed_after_update != tag:
+            raise RuntimeError(
+                f"Installer exited without confirming {tag} (current marker: "
+                f"{installed_after_update or 'missing'}). An open SOE window may have blocked replacement."
+            )
 
 
 def automatic_updates_enabled(data_root: Path) -> bool:

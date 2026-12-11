@@ -52,11 +52,14 @@ YT_DISCOVERY_QUERIES = [
 SCAN_DAYS = 7
 LOCK = threading.Lock()
 SCAN_MUTEX = threading.Lock()
+SCAN_CONTROL_LOCK = threading.Lock()
 SCAN_RUNNING = False
 CANCEL_FILE = REVIEW_DIR / "soe_cancel.flag"
 ACTIVE_PROCESS: subprocess.Popen | None = None
 ACTIVE_PROCESSES: dict[int, subprocess.Popen] = {}
 PROCESS_LOCK = threading.Lock()
+APP_SHUTTING_DOWN = threading.Event()
+LIVE_EDIT_PROCESSES: dict[int, subprocess.Popen] = {}
 SCAN_FINISHED = threading.Event()
 SCAN_FINISHED.set()
 YOUTUBE_CONNECT_REQUEST = threading.Event()
@@ -88,7 +91,7 @@ STATE: dict[str, Any] = {
 
 
 def cancel_requested() -> bool:
-    return CANCEL_FILE.exists()
+    return APP_SHUTTING_DOWN.is_set() or CANCEL_FILE.exists()
 
 
 def raise_if_cancelled() -> None:
@@ -182,6 +185,11 @@ def request_stop_active_process() -> int:
             item is not ACTIVE_PROCESS for item in processes
         ):
             processes.append(ACTIVE_PROCESS)
+    return request_stop_owned_processes(processes)
+
+
+def request_stop_owned_processes(processes: list[subprocess.Popen]) -> int:
+    """Stop only processes explicitly registered by an SOE worker."""
     stopped = 0
     for process in processes:
         try:
@@ -860,7 +868,9 @@ def ollama_api_tags(timeout: float = 2.0) -> dict[str, Any]:
     )
     with urllib.request.urlopen(request, timeout=timeout) as response:
         payload = json.loads(response.read().decode("utf-8"))
-    return payload if isinstance(payload, dict) else {}
+    if not isinstance(payload, dict) or not isinstance(payload.get("models"), list):
+        raise ValueError("Ollama’s local service did not return a valid model list.")
+    return payload
 
 
 def inspect_visual_ai() -> dict[str, Any]:
@@ -917,8 +927,8 @@ def visual_ai_setup_snapshot() -> dict[str, Any]:
         return dict(VISUAL_AI_SETUP_STATE)
 
 
-def run_visual_ai_setup() -> None:
-    """Start the user's local Ollama service if needed, then pull and verify SOE's vision model."""
+def run_visual_ai_setup(*, allow_download: bool = False) -> None:
+    """Start Ollama and verify its models; pull only after explicit confirmation."""
     try:
         set_visual_ai_setup_state(
             status="starting", progress=0, message="Checking the local Ollama installation…",
@@ -934,7 +944,7 @@ def run_visual_ai_setup() -> None:
             if not binary:
                 raise RuntimeError(
                     "Install the Ollama desktop app once from https://ollama.com/download. "
-                    "After installation, click Set up Visual AI again; SOE will start Ollama and download the model."
+                    "After installation, click Set up Visual AI again; SOE will check which models are installed."
                 )
             set_visual_ai_setup_state(status="starting", message="Starting the local Ollama service…")
             try:
@@ -967,6 +977,15 @@ def run_visual_ai_setup() -> None:
             set_visual_ai_setup_state(
                 status="ready", progress=100,
                 message=f"{DEFAULT_VISUAL_AI_MODEL} is already installed and ready.",
+                error=None,
+            )
+            return
+
+        if not allow_download:
+            set_visual_ai_setup_state(
+                status="model_missing", progress=0,
+                message=f"Ollama is running, but {DEFAULT_VISUAL_AI_MODEL} is not installed. "
+                        "Choose Download model if you want to install it.",
                 error=None,
             )
             return
@@ -1020,7 +1039,7 @@ def run_visual_ai_setup() -> None:
         )
 
 
-def queue_visual_ai_setup() -> bool:
+def queue_visual_ai_setup(*, allow_download: bool = False) -> bool:
     """Queue one setup worker; never starts duplicate model downloads."""
     with VISUAL_AI_SETUP_LOCK:
         if VISUAL_AI_SETUP_STATE.get("status") in {"starting", "downloading"}:
@@ -1032,6 +1051,7 @@ def queue_visual_ai_setup() -> bool:
         })
     threading.Thread(
         target=run_visual_ai_setup,
+        kwargs={"allow_download": allow_download},
         name="soe-visual-ai-setup",
         daemon=True,
     ).start()
@@ -1398,21 +1418,66 @@ def youtube_upload_worker_main() -> None:
 
 
 
+def reserve_scan() -> bool:
+    """Acquire a fresh scan slot without racing the previous scan's cancellation."""
+    with SCAN_CONTROL_LOCK:
+        if APP_SHUTTING_DOWN.is_set() or not SCAN_MUTEX.acquire(blocking=False):
+            return False
+        try:
+            CANCEL_FILE.unlink(missing_ok=True)
+            SCAN_FINISHED.clear()
+            set_state(
+                status="starting",
+                message="SOE is preparing your recent GTA VI scan…",
+                found=0, downloaded=0, processed=0, errors=[], cancel_requested=False,
+            )
+        except BaseException:
+            SCAN_FINISHED.set()
+            SCAN_MUTEX.release()
+            raise
+        return True
+
+
+def finish_scan(**state: Any) -> None:
+    """Publish final state and free the scan slot as one lifecycle transition."""
+    global SCAN_RUNNING
+    with SCAN_CONTROL_LOCK:
+        try:
+            # Cancel may arrive between the last worker checkpoint and this transition.
+            if cancel_requested():
+                state.update(
+                    status="cancelled",
+                    message="Scan cancelled. Completed clips and downloads were kept.",
+                    cancel_requested=True,
+                )
+            set_state(**state)
+        finally:
+            try:
+                CANCEL_FILE.unlink(missing_ok=True)
+            finally:
+                with LOCK:
+                    SCAN_RUNNING = False
+                configure_process_control()
+                SCAN_FINISHED.set()
+                SCAN_MUTEX.release()
+
+
 def scan_and_process(*, mutex_acquired: bool = False) -> None:
     """Discover, download and edit sources with single-run and cancel protection."""
     global SCAN_RUNNING
-    if not mutex_acquired and not SCAN_MUTEX.acquire(blocking=False):
+    if not mutex_acquired and not reserve_scan():
         return
-    SCAN_FINISHED.clear()
-    with LOCK: SCAN_RUNNING = True
-    configure_process_control(cancel_checker=cancel_requested, process_observer=observe_active_process)
     errors: list[str] = []
     downloaded = processed = total_found = 0
-    set_state(status="running", message="SOE is scouting YouTube for GTA 6 clips and highlights…",
-              found=0, downloaded=0, processed=0, errors=[], cancel_requested=False,
-              youtube_discovery_diagnostics={})
+    final_state: dict[str, Any] = {"status": "error", "message": "SOE scan stopped unexpectedly."}
     try:
-        raise_if_cancelled()
+        with SCAN_CONTROL_LOCK:
+            raise_if_cancelled()
+            with LOCK:
+                SCAN_RUNNING = True
+            configure_process_control(cancel_checker=cancel_requested, process_observer=observe_active_process)
+            set_state(status="running", message="SOE is scouting YouTube for GTA 6 clips and highlights…",
+                      youtube_discovery_diagnostics={})
         try:
             youtube_videos = discover_youtube_videos()
         except InterruptedError:
@@ -1437,7 +1502,22 @@ def scan_and_process(*, mutex_acquired: bool = False) -> None:
         total_found = len(youtube_videos)
         set_state(status="downloading", message=f"Found {total_found} YouTube candidates. Fetching up to {YT_MAX_DOWNLOADS_PER_SCAN} new videos…", found=total_found)
         archive = load_youtube_archive()
-        queue = [x for x in youtube_videos if x["external_id"] not in archive][:YT_MAX_DOWNLOADS_PER_SCAN]
+        unprocessed = [x for x in youtube_videos if str(x["external_id"]) not in archive]
+        queue = unprocessed[:YT_MAX_DOWNLOADS_PER_SCAN]
+        already_processed = len(youtube_videos) - len(unprocessed)
+        with LOCK:
+            discovery_diagnostics = dict(STATE.get("youtube_discovery_diagnostics") or {})
+        discovery_diagnostics.update(
+            already_processed=already_processed,
+            new_candidates=len(unprocessed),
+            queued_for_download=len(queue),
+        )
+        if youtube_videos and not unprocessed:
+            errors.append(
+                f"YouTube found {len(youtube_videos)} eligible source(s), but all were already edited "
+                "and skipped by the download archive. No new YouTube source was downloaded."
+            )
+        set_state(youtube_discovery_diagnostics=discovery_diagnostics, errors=errors[-12:])
         for index, item in enumerate(queue, 1):
             raise_if_cancelled()
             set_state(status="downloading", message=f"Downloading YouTube source {index}/{len(queue)}: {item.get('title','')[:100]}",
@@ -1547,21 +1627,21 @@ def scan_and_process(*, mutex_acquired: bool = False) -> None:
             raise RuntimeError(
                 "No source returned usable clips. First issue: " + errors[0][:420]
             )
-        set_state(status="complete", message=f"Scan complete. Found {total_found} public GTA 6 videos/clips, downloaded {downloaded}, and generated {processed} edited output(s).",
-                  found=total_found, downloaded=downloaded, processed=processed, errors=errors[-12:], cancel_requested=False)
+        final_state = dict(
+            status="complete",
+            message=f"Scan complete. Found {total_found} public GTA 6 videos/clips, downloaded {downloaded}, and generated {processed} edited output(s).",
+            cancel_requested=False,
+        )
     except InterruptedError:
-        set_state(status="cancelled", message="Scan cancelled. Completed clips and downloads were kept.",
-                  found=total_found, downloaded=downloaded, processed=processed, errors=errors[-12:], cancel_requested=True)
+        final_state = dict(
+            status="cancelled", message="Scan cancelled. Completed clips and downloads were kept.",
+            cancel_requested=True,
+        )
     except Exception as exc:
         errors.append(str(exc)[:700])
-        set_state(status="error", message=f"SOE scan failed: {exc}", found=total_found,
-                  downloaded=downloaded, processed=processed, errors=errors[-12:])
+        final_state = dict(status="error", message=f"SOE scan failed: {exc}")
     finally:
-        with LOCK: SCAN_RUNNING = False
-        CANCEL_FILE.unlink(missing_ok=True)
-        configure_process_control()
-        SCAN_MUTEX.release()
-        SCAN_FINISHED.set()
+        finish_scan(**final_state, found=total_found, downloaded=downloaded, processed=processed, errors=errors[-12:])
 
 
 def scheduler() -> None:
@@ -1574,7 +1654,7 @@ def scheduler() -> None:
     previous_settings: dict[str, Any] | None = None
     due_at: float | None = None
 
-    while True:
+    while not APP_SHUTTING_DOWN.is_set():
         settings = load_automation_settings(AUTOMATION_SETTINGS_FILE)
         if settings != previous_settings:
             due_at = (
@@ -1766,15 +1846,29 @@ def process_live_capture_clip(
     """Send a speech-confirmed live reaction through SOE's editor and review queue."""
     from soe_clip_factory import process_twitch_clip
 
-    processed = process_twitch_clip(
-        video_path,
-        channel,
-        clip_id,
-        source_url,
-        source_title,
-        source_platform="Twitch",
-        reaction_context=reaction_context or {},
+    def observe_live_process(proc: subprocess.Popen, active: bool) -> None:
+        with PROCESS_LOCK:
+            if active:
+                LIVE_EDIT_PROCESSES[proc.pid] = proc
+            else:
+                LIVE_EDIT_PROCESSES.pop(proc.pid, None)
+
+    # Normal Scan Cancel must not touch a Live Monitor edit; app exit stops both.
+    configure_process_control(
+        cancel_checker=APP_SHUTTING_DOWN.is_set, process_observer=observe_live_process,
     )
+    try:
+        processed = process_twitch_clip(
+            video_path,
+            channel,
+            clip_id,
+            source_url,
+            source_title,
+            source_platform="Twitch",
+            reaction_context=reaction_context or {},
+        )
+    finally:
+        configure_process_control()
     if not processed:
         raise RuntimeError(f"SOE could not finish editing live moment {clip_id}. Check the clip diagnostics.")
     queued = enqueue_processed_outputs(
@@ -2203,7 +2297,11 @@ class Handler(BaseHTTPRequestHandler):
                 )
                 self.send_json(200, {"ok": True, "setup": visual_ai_setup_snapshot()})
                 return
-            started = queue_visual_ai_setup()
+            allow_download = data.get("confirm_download") is True
+            if allow_download and state.get("status") not in {"model_missing", "downloading"}:
+                self.send_json(409, {"error": "Check installed Visual AI models before requesting a download."})
+                return
+            started = queue_visual_ai_setup(allow_download=allow_download)
             if not started:
                 self.send_json(202, {"ok": True, "setup": visual_ai_setup_snapshot()})
                 return
@@ -2354,6 +2452,9 @@ class Handler(BaseHTTPRequestHandler):
                 if buffer_minutes not in {3, 5, 10}:
                     raise ValueError("Choose a 3, 5, or 10 minute rolling buffer.")
                 with LIVE_SESSION_LOCK:
+                    if APP_SHUTTING_DOWN.is_set():
+                        self.send_json(503, {"error": "SOE is closing."})
+                        return
                     if LIVE_SESSION is not None and LIVE_SESSION.is_active():
                         self.send_json(409, {"error": "A live stream is already being monitored."})
                         return
@@ -2723,16 +2824,9 @@ class Handler(BaseHTTPRequestHandler):
                 self.send_json(500, {"error": f"Could not open the music folder: {exc}"})
             return
         if path == "/api/scan":
-            if not SCAN_MUTEX.acquire(blocking=False):
+            if not reserve_scan():
                 self.send_json(409, {"ok": False, "message": "A scan is already running."})
                 return
-            CANCEL_FILE.unlink(missing_ok=True)
-            SCAN_FINISHED.clear()
-            set_state(
-                status="starting",
-                message="SOE is preparing your recent GTA VI scan…",
-                found=0, downloaded=0, processed=0, cancel_requested=False,
-            )
             try:
                 worker = threading.Thread(
                     target=scan_and_process,
@@ -2742,30 +2836,30 @@ class Handler(BaseHTTPRequestHandler):
                 )
                 worker.start()
             except Exception:
-                SCAN_MUTEX.release()
-                SCAN_FINISHED.set()
+                finish_scan(status="error", message="SOE could not start the scan worker.")
                 raise
             self.send_json(202, {"ok": True, "message": "SOE scan started."})
             return
         if path == "/api/cancel":
-            if not SCAN_MUTEX.locked():
-                CANCEL_FILE.unlink(missing_ok=True)
-                self.send_json(200, {"ok": True, "cancelled": False, "message": "No scan is running. You can start a new scan."})
-                return
-            CANCEL_FILE.parent.mkdir(parents=True, exist_ok=True)
-            CANCEL_FILE.write_text("cancel", encoding="utf-8")
-            with LOCK:
-                STATE["status"] = "cancelling"
-                STATE["message"] = "Stopping the active search, download or render…"
-                STATE["cancel_requested"] = True
-                # Dismiss any stale dashboard toast (including old Google OAuth notices).
-                STATE["notification"] = None
-                STATE["updated_at"] = datetime.now(timezone.utc).isoformat()
-                snapshot = dict(STATE)
-            save_json(STATUS_FILE, snapshot)
-            # Signal the worker and terminate the exact currently-running media
-            # process now. The background worker still handles cleanup and state.
-            stopped_processes = request_stop_active_process()
+            with SCAN_CONTROL_LOCK:
+                if not SCAN_MUTEX.locked():
+                    CANCEL_FILE.unlink(missing_ok=True)
+                    self.send_json(200, {"ok": True, "cancelled": False, "message": "No scan is running. You can start a new scan."})
+                    return
+                CANCEL_FILE.parent.mkdir(parents=True, exist_ok=True)
+                CANCEL_FILE.write_text("cancel", encoding="utf-8")
+                with LOCK:
+                    STATE["status"] = "cancelling"
+                    STATE["message"] = "Stopping the active search, download or render…"
+                    STATE["cancel_requested"] = True
+                    # Dismiss any stale dashboard toast (including old Google OAuth notices).
+                    STATE["notification"] = None
+                    STATE["updated_at"] = datetime.now(timezone.utc).isoformat()
+                    snapshot = dict(STATE)
+                save_json(STATUS_FILE, snapshot)
+                # Signal the worker and terminate the exact currently-running media
+                # process now. The background worker still handles cleanup and state.
+                stopped_processes = request_stop_active_process()
             self.send_json(202, {
                 "ok": True,
                 "cancel_requested": True,
@@ -2779,7 +2873,31 @@ class Handler(BaseHTTPRequestHandler):
         self.send_error(404, "Not found")
 
 
+def shutdown_local_activity(scan_timeout: float = 2.0) -> None:
+    """Stop owned work when the desktop window closes; never wait on an edit indefinitely."""
+    APP_SHUTTING_DOWN.set()
+    AUTO_SCAN_WAKE.set()
+    stopped = request_stop_active_process()
+    with PROCESS_LOCK:
+        live_processes = list(LIVE_EDIT_PROCESSES.values())
+    stopped += request_stop_owned_processes(live_processes)
+    if stopped:
+        print(f"SOE closing: stopped {stopped} registered media process(es).")
+    with LIVE_SESSION_LOCK:
+        live_session = LIVE_SESSION
+    if live_session is not None:
+        try:
+            live_session.stop()
+        except Exception as exc:
+            print(f"SOE closing: Live Monitor could not stop cleanly: {exc}")
+    # A scan may be inside a native model call with no child process. Don't
+    # keep the app/installer locked indefinitely; the scan thread is a daemon.
+    if SCAN_MUTEX.locked() and not SCAN_FINISHED.wait(timeout=scan_timeout):
+        print("SOE closing: scan did not acknowledge shutdown in time.")
+
+
 def main() -> None:
+    APP_SHUTTING_DOWN.clear()
     REVIEW_DIR.mkdir(parents=True, exist_ok=True)
     INBOX.mkdir(parents=True, exist_ok=True)
     CLIPS_ROOT.mkdir(parents=True, exist_ok=True)
@@ -2855,12 +2973,11 @@ def main() -> None:
         print(f"SOE desktop window could not start: {exc}")
         raise
     finally:
-        with LIVE_SESSION_LOCK:
-            live_session = LIVE_SESSION
-        if live_session is not None:
-            live_session.stop()
-        server.shutdown()
-        server.server_close()
+        try:
+            shutdown_local_activity()
+        finally:
+            server.shutdown()
+            server.server_close()
 
 
 if __name__ == "__main__":

@@ -16,6 +16,27 @@ This branch keeps the graphite/violet SOE workspace, three-column Editor Studio,
 3. Verify scheduled scans remain paused until explicitly enabled. If enabled, the first scheduled scan waits the full selected interval.
 4. Open a finished clip in Editor Studio and test Reject, Delete, and Keep. Delete must remove only the SOE export and generated sidecars, not the source video.
 
+## Creator-reaction release check
+
+Use the packaged Windows and Apple Silicon macOS apps and short recordings you
+own or have permission to process. Use the same two recordings on both:
+
+1. **Genuine reaction:** A visible creator reacts to something in the game. The
+   exported vertical clip should include the reaction and enough context for the
+   payoff. Clicking its reaction marker should seek to the evidence timestamp.
+2. **Game dialogue with a silent facecam:** A character speaks excitedly while
+   the creator remains silent. In creator-reaction mode this must not export.
+   Verify that the skip is explained. Knowing the game is not proof of who spoke.
+3. Cancel while media work is active, then start another scan without restarting.
+   If Live Monitor is running independently, it must not be cancelled by Scan.
+4. Save Keep or Reject after previewing. Confirm the saved status is visible;
+   rejecting does not delete source footage. Verify that learning waits for
+   explicit review feedback instead of treating an automated verdict as a vote.
+
+Label these results as real-media, controlled-fixture, or startup-only. A mocked
+review verifies the export rule, not a vision model's attribution accuracy. Do
+not sign into a publishing provider or post media just to verify this flow.
+
 ## YouTube OAuth
 
 1. Import a Google Desktop OAuth JSON once.

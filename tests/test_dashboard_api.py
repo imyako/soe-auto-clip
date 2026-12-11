@@ -5,6 +5,7 @@ import os
 import sys
 import tempfile
 import threading
+import time
 import unittest
 from http.server import ThreadingHTTPServer
 from pathlib import Path
@@ -150,13 +151,67 @@ class DashboardApiSmokeTests(unittest.TestCase):
         with patch.object(soe_server, "ollama_api_tags", return_value={"models": []}), patch.object(
             soe_server.urllib.request, "urlopen", return_value=FakeResponse()
         ) as open_url, patch.object(soe_server, "inspect_visual_ai", return_value={"ready": True}):
-            soe_server.run_visual_ai_setup()
+            soe_server.run_visual_ai_setup(allow_download=True)
         request = open_url.call_args.args[0]
         payload = json.loads(request.data.decode("utf-8"))
         self.assertEqual(payload["model"], "qwen3.5:9b")
         self.assertTrue(payload["stream"])
         self.assertNotIn("name", payload)
         self.assertEqual(soe_server.visual_ai_setup_snapshot()["status"], "ready")
+
+    def test_visual_ai_setup_first_pass_never_pulls_missing_model(self) -> None:
+        with patch.object(soe_server, "ollama_api_tags", return_value={"models": []}), patch.object(
+            soe_server.urllib.request, "urlopen"
+        ) as open_url:
+            soe_server.run_visual_ai_setup()
+        open_url.assert_not_called()
+        self.assertEqual(soe_server.visual_ai_setup_snapshot()["status"], "model_missing")
+
+    def test_visual_ai_setup_starts_service_and_detects_existing_model_without_pull(self) -> None:
+        tags = {"models": [{"name": soe_server.DEFAULT_VISUAL_AI_MODEL}]}
+        with patch.object(soe_server, "ollama_api_tags", side_effect=[OSError("offline"), tags]), patch.object(
+            soe_server, "ollama_binary_path", return_value="/tmp/fixture-ollama"
+        ), patch.object(soe_server.time, "sleep"), patch.object(soe_server.subprocess, "Popen") as start, patch.object(
+            soe_server.urllib.request, "urlopen"
+        ) as open_url:
+            soe_server.run_visual_ai_setup()
+        start.assert_called_once()
+        open_url.assert_not_called()
+        self.assertEqual(soe_server.visual_ai_setup_snapshot()["status"], "ready")
+
+    def test_visual_ai_setup_offline_never_offers_download(self) -> None:
+        with patch.object(soe_server, "ollama_api_tags", side_effect=OSError("offline")), patch.object(
+            soe_server, "ollama_binary_path", return_value="/tmp/fixture-ollama"
+        ), patch.object(soe_server.time, "sleep"), patch.object(soe_server.subprocess, "Popen"), patch.object(
+            soe_server.urllib.request, "urlopen"
+        ) as open_url:
+            soe_server.run_visual_ai_setup()
+        open_url.assert_not_called()
+        state = soe_server.visual_ai_setup_snapshot()
+        self.assertEqual(state["status"], "error")
+        self.assertIn("did not start", state["error"])
+
+    def test_visual_ai_setup_api_requires_missing_model_state_before_download(self) -> None:
+        previous = soe_server.visual_ai_setup_snapshot()
+        request = Request(
+            self.base_url + "/api/visual-ai/setup", data=b'{"confirm_download":true}',
+            headers={"Content-Type": "application/json"}, method="POST",
+        )
+        try:
+            soe_server.set_visual_ai_setup_state(status="idle")
+            with patch.object(soe_server, "inspect_visual_ai", return_value={"ready": False}), patch.object(
+                soe_server, "queue_visual_ai_setup", return_value=False
+            ) as queue:
+                with self.assertRaises(HTTPError) as caught:
+                    urlopen(request, timeout=3)
+                self.assertEqual(caught.exception.code, 409)
+                queue.assert_not_called()
+                soe_server.set_visual_ai_setup_state(status="model_missing")
+                with urlopen(request, timeout=3) as response:
+                    self.assertEqual(response.status, 202)
+                queue.assert_called_once_with(allow_download=True)
+        finally:
+            soe_server.set_visual_ai_setup_state(**previous)
 
     def test_visual_ai_setup_api_returns_current_state_without_duplicate_worker(self) -> None:
         previous = soe_server.visual_ai_setup_snapshot()
@@ -260,6 +315,97 @@ class DashboardApiSmokeTests(unittest.TestCase):
             with soe_server.LOCK:
                 soe_server.STATE.clear()
                 soe_server.STATE.update(previous_state)
+
+    def test_cancel_stops_a_real_scan_child_then_allows_a_fresh_scan(self) -> None:
+        state = dict(soe_server.STATE)
+        entered = threading.Event()
+        child = []
+        scans = []
+
+        def source():
+            scans.append(soe_server.cancel_requested())
+            if len(scans) == 1:
+                soe_server.run_cancellable(
+                    [sys.executable, "-c", "import time; time.sleep(30)"], timeout=35,
+                )
+            return []
+
+        observe = soe_server.observe_active_process
+
+        def capture_process(proc, active):
+            observe(proc, active)
+            if active:
+                child.append(proc)
+                entered.set()
+
+        def post(path):
+            request = Request(self.base_url + path, data=b"{}", method="POST")
+            with urlopen(request, timeout=5) as response:
+                return response.status
+
+        try:
+            with (
+                tempfile.TemporaryDirectory() as temporary,
+                patch.object(soe_server, "CANCEL_FILE", Path(temporary) / "cancel.flag"),
+                patch.object(soe_server, "STATUS_FILE", Path(temporary) / "status.json"),
+                patch.object(soe_server, "discover_youtube_videos", side_effect=source),
+                patch.object(soe_server, "discover_twitch_clips", return_value=[]),
+                patch.object(soe_server, "load_youtube_archive", return_value=set()),
+                patch.object(soe_server, "load_twitch_clip_archive", return_value=set()),
+                patch.object(soe_server, "update_reference_feed"),
+                patch.object(soe_server, "update_youtube_reference_feed"),
+                patch.object(soe_server, "observe_active_process", side_effect=capture_process),
+                patch("soe_learning.record_scan_observations", return_value={
+                    "candidates_observed": 0, "features_observed": 0, "scan_count": 0,
+                }),
+                patch("soe_learning.personalize_scan_candidates", side_effect=lambda items: items),
+            ):
+                self.assertEqual(post("/api/scan"), 202)
+                self.assertTrue(entered.wait(5), "The first scan never launched a child.")
+                start = time.monotonic()
+                self.assertEqual(post("/api/cancel"), 202)
+                self.assertTrue(soe_server.SCAN_FINISHED.wait(5), "Cancel left the scan slot blocked.")
+                elapsed = time.monotonic() - start
+                self.assertLess(elapsed, 5, "The child should stop far sooner than its 30-second sleep.")
+                self.assertIsNotNone(child[0].poll(), "Cancel left the child running.")
+                self.assertEqual(soe_server.STATE["status"], "cancelled")
+
+                self.assertEqual(post("/api/scan"), 202)
+                self.assertTrue(soe_server.SCAN_FINISHED.wait(5))
+                self.assertEqual(soe_server.STATE["status"], "complete")
+                self.assertEqual(scans, [False, False])
+                self.assertFalse(soe_server.cancel_requested())
+                print(f"Test scan released the slot {elapsed:.3f}s after Cancel.")
+        finally:
+            for proc in child:
+                if proc.poll() is None:
+                    proc.kill()
+                    proc.wait(timeout=5)
+            with soe_server.LOCK:
+                soe_server.STATE.clear()
+                soe_server.STATE.update(state)
+
+    def test_late_cancel_does_not_leave_dashboard_stuck_in_cancelling(self) -> None:
+        state = dict(soe_server.STATE)
+        try:
+            with (
+                tempfile.TemporaryDirectory() as temporary,
+                patch.object(soe_server, "CANCEL_FILE", Path(temporary) / "cancel.flag"),
+                patch.object(soe_server, "STATUS_FILE", Path(temporary) / "status.json"),
+            ):
+                self.assertTrue(soe_server.reserve_scan())
+                try:
+                    request = Request(self.base_url + "/api/cancel", data=b"{}", method="POST")
+                    with urlopen(request, timeout=5) as response:
+                        self.assertEqual(response.status, 202)
+                finally:
+                    soe_server.finish_scan(status="complete", message="Work looked finished.")
+                self.assertEqual(soe_server.STATE["status"], "cancelled")
+                self.assertFalse(soe_server.SCAN_MUTEX.locked())
+        finally:
+            with soe_server.LOCK:
+                soe_server.STATE.clear()
+                soe_server.STATE.update(state)
 
     def test_cancel_process_registry_stops_every_registered_child(self) -> None:
         class FakeProcess:
