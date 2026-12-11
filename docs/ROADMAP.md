@@ -11,6 +11,10 @@
 - [x] GTA-only local keep/reject preference learner.
 - [x] Written GTA editorial skill with story, caption, audio, rights, and technical QA standards.
 - [x] CI checks and verified Windows package workflow.
+- [x] Native Windows SOE executable and single-file installer build pipeline.
+- [x] Bundle FFmpeg, FFprobe, and yt-dlp so users do not install them separately.
+- [x] Separate installed binaries from user data; add checksum-verified automatic update bootstrap.
+- [x] Default to generated original music and automatic authorized upload; retain official Shorts music as an optional manual exception.
 
 ## P0 — Reliability before more features
 
