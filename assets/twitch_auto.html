@@ -206,7 +206,7 @@ footer{color:#a79db8}
 .youtube-connection-status{margin-top:9px;border-color:#60458a;background:#120d1c}
 </style>
 </head><body>
-<header><div class="brand"><img class="logo" src="/brand.svg?v=20261211" alt="SOE Stream Optimization Engine logo"><div>SOE <span style="color:#b48aff">STREAM OPTIMIZATION ENGINE</span><div class="sub">RESEARCH · DISCOVER · EDIT · PUBLISH · LEARN</div></div></div><span id="conn" class="badge">Twitch · Not connected</span></header>
+<header><div class="brand"><img class="logo" src="/brand.svg?v=20261211" alt="SOE Stream Optimization Engine logo"><div>SOE <span style="color:#b48aff">STREAM OPTIMIZATION ENGINE</span><div class="sub">RESEARCH · DISCOVER · EDIT · PUBLISH · LEARN</div></div></div><span id="conn" class="badge">Twitch · Public source ready</span></header>
 <div id="soeToast" class="soe-toast" role="status" aria-live="polite"></div>
 <dialog id="soeConfirmDialog" class="soe-confirm-dialog" aria-labelledby="soeConfirmTitle">
  <div class="soe-confirm-mark">SOE</div>
@@ -237,17 +237,14 @@ footer{color:#a79db8}
   </div>
   <div class="grid" id="workspaceGrid">
 <section class="panel" id="sourcesPanel" data-view="discover">
- <h2>Sources and optional Twitch link</h2>
- <div class="muted">Search and scan sources when you choose. SOE never starts a scan automatically on launch. Twitch is optional and searches the Grand Theft Auto VI category only.</div>
- <a href="https://dev.twitch.tv/console/apps" target="_blank" style="color:#c9adff;font-size:12px">Open Twitch Developer Console ↗</a>
+ <h2>Public clip sources</h2>
+ <div class="muted">SOE searches the public Twitch Grand Theft Auto VI clip directory and YouTube. Twitch discovery and public clip downloads do not require a Twitch account, sign-in, Client ID, or channel permissions.</div>
  <div class="steps">
-  <div class="step">App type: <b>Public</b></div>
-  <div class="step">OAuth Redirect URL: <b>http://localhost:8766/twitch/callback</b></div>
-  <div class="step">Requested permissions: <b>editor:manage:clips</b> and <b>channel:manage:clips</b></div>
+  <div class="step">Twitch source: <b>Public category clips</b></div>
+  <div class="step">Account connection: <b>Not required</b></div>
+  <div class="step">Clip downloads: <b>Public clip URLs via yt-dlp</b></div>
  </div>
- <input id="clientId" autocomplete="off" placeholder="Optional Twitch application Client ID">
- <div class="actionrow"><button class="primary" id="connect" onclick="connect()">Connect Twitch (optional)</button><button onclick="disconnect()">Disconnect</button></div>
- <div class="small">SOE saves the Client ID and OAuth tokens locally in review_data. Never share twitch_auth.json. YouTube auto-discovery does not use your Google login or browser cookies. Twitch is optional and remains limited to clips your connected account can fetch.</div>
+ <div class="small">Twitch is a public clip source, not an account SOE needs to connect. Live Monitor also uses public channel playback and does not require a Twitch account link.</div>
 </section>
 <section class="panel wide" id="liveMonitorPanel" data-view="live">
  <h2>Live Twitch monitor</h2>
@@ -698,13 +695,6 @@ async function loadMusicTrends(force=false){
   if(d.warning)el("musicInfo").textContent=d.warning;
  }catch(e){box.innerHTML='<div class="status">'+esc(e.message)+'</div>'}
 }
-async function connect(){
- const id=el("clientId").value.trim();if(!id){alert("Enter the Twitch Client ID from your Public Twitch app.");return}
- el("connect").disabled=true;el("connect").textContent="Opening Twitch…";
- try{const r=await fetch("/api/connect",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({client_id:id})});const d=await r.json();if(!r.ok)throw new Error(d.error);location.href=d.auth_url}
- catch(e){alert(e.message);el("connect").disabled=false;el("connect").textContent="Connect Twitch (optional)"}
-}
-async function disconnect(){await fetch("/api/disconnect",{method:"POST",headers:{"Content-Type":"application/json"},body:"{}"});refreshStatus()}
 async function scan(){
  el("scan").disabled=true;el("cancel").disabled=false;el("scan").textContent="Scanning…";
  try{const r=await fetch("/api/scan",{method:"POST",headers:{"Content-Type":"application/json"},body:"{}"});if(!r.ok)throw new Error("Scan request failed ("+r.status+")");await refreshStatus()}
@@ -836,7 +826,7 @@ async function testYouTubeDiscovery(){
 async function refreshStatus(){
  try{
   const s=await(await fetch("/api/status",{cache:"no-store"})).json();
-  el("conn").textContent=s.connected?`Twitch · Connected: ${s.login||"account"}`:"Twitch · Not connected";
+  el("conn").textContent="Twitch · Public source ready";
   renderAutomation({enabled:s.state.auto_scan_enabled,interval_hours:s.state.auto_scan_interval_hours,next_scan_at:s.state.next_auto_scan_at});
   el("uploadInfo").textContent=s.state.youtube_upload_status||"Waiting for YouTube upload status…";
   const youtubeMessage=String(s.state.youtube_upload_status||"");if(youtubeMessage){el("youtubeConnectionStatus").textContent="YouTube account: "+youtubeMessage;el("youtubeConnectionStatus").dataset.connected=youtubeMessage.toLowerCase().includes("authorization is complete")?"true":"false";}
