@@ -916,6 +916,36 @@ def find_existing_source_segments(
     return sorted(set(matches))
 
 
+def verify_full_media_decode(output_path: Path) -> None:
+    """Decode every rendered video/audio stream and fail on corrupt packets."""
+    command = [
+        "ffmpeg",
+        "-nostdin",
+        "-v",
+        "error",
+        "-xerror",
+        "-i",
+        str(output_path),
+        "-map",
+        "0:v:0",
+        "-map",
+        "0:a?",
+        "-f",
+        "null",
+        "-",
+    ]
+    try:
+        run_checked(command, cwd=output_path.parent)
+    except (OSError, subprocess.CalledProcessError) as exc:
+        detail = ""
+        if isinstance(exc, subprocess.CalledProcessError):
+            detail = str(exc.stderr or exc.output or "")[-1200:]
+        raise RuntimeError(
+            f"Rendered clip failed full audio/video decode integrity: {output_path.name}"
+            + (f" ({detail})" if detail else "")
+        ) from exc
+
+
 def build_technical_qa_record(
     output_path: Path,
     source_video: Path,
@@ -967,6 +997,8 @@ def build_technical_qa_record(
     if expected_audio and not output_has_audio:
         raise RuntimeError(f"Rendered clip lost its expected audio stream: {output_path.name}")
 
+    verify_full_media_decode(output_path)
+
     srt_present = srt_path.is_file() and srt_path.stat().st_size > 0
     if captions_expected and not srt_present:
         raise RuntimeError(f"Caption words were available but the SRT sidecar is missing: {srt_path.name}")
@@ -996,6 +1028,7 @@ def build_technical_qa_record(
         "caption_sidecar_present_when_expected": (srt_present or not captions_expected),
         "caption_safe_area_verified": caption_safe_area_verified,
         "duplicate_scan_completed": True,
+        "full_decode_integrity": True,
     }
     return {
         "status": "passed_with_duplicate_warning" if duplicate_matches else "passed",
@@ -1012,6 +1045,7 @@ def build_technical_qa_record(
             "video_codec": video_stream.get("codec_name"),
             "audio_codec": audio_stream.get("codec_name") if audio_stream else None,
             "audio_stream_present": output_has_audio,
+            "full_decode_integrity": "passed",
         },
         "captions": {
             "source_burned_in_detected": source_captions_detected,
