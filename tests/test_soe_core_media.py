@@ -102,10 +102,16 @@ class NativeMediaProbeTests(unittest.TestCase):
         self.assertEqual(run.call_args.args[0], ["ffmpeg", "-version"])
 
     def test_build_candidate_windows_uses_one_rust_batch(self) -> None:
-        expected = [{
-            "id": 1, "start": 0.0, "end": 45.0,
-            "transcript": "Opening moment", "scene_changes": 2, "audio_score": 3.0,
-        }]
+        expected = [
+            {
+                "id": 1, "start": 0.0, "end": 45.0,
+                "transcript": "Opening moment", "scene_changes": 2, "audio_score": 2.0,
+            },
+            {
+                "id": 2, "start": 15.0, "end": 60.0,
+                "transcript": "", "scene_changes": 1, "audio_score": 0.0,
+            },
+        ]
         completed = SimpleNamespace(stdout=json.dumps(expected))
         segments = [{"start": 0.0, "end": 15.0, "text": "Opening moment"}]
         with patch.object(soe_core, "_engine_executable", return_value=Path("/fake/soe-core")), patch.object(
