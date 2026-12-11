@@ -462,10 +462,39 @@ def transcribe(audio_path: Path) -> tuple[list[SpeechSegment], list[dict[str, An
 def scene_boundaries(video: Path) -> list[float]:
     try:
         check_process_cancelled()
-        from scenedetect import detect, AdaptiveDetector
+        from scenedetect import AdaptiveDetector, SceneManager, open_video
+
         print("\nDetecting scene changes (PySceneDetect)...")
-        scenes = detect(str(video), AdaptiveDetector(), show_progress=True)
+        scene_manager = SceneManager()
+        scene_manager.add_detector(AdaptiveDetector())
+        monitor_stop = threading.Event()
+
+        def stop_scene_detection_on_cancel() -> None:
+            while not monitor_stop.wait(0.1):
+                try:
+                    check_process_cancelled()
+                except InterruptedError:
+                    # PySceneDetect documents stop() as thread-safe. This stops
+                    # its frame loop and decoder thread instead of waiting for
+                    # the whole source video to be analyzed.
+                    scene_manager.stop()
+                    return
+
+        with open_video(str(video)) as video_stream:
+            monitor = threading.Thread(
+                target=stop_scene_detection_on_cancel,
+                name="SOE-scene-cancel-monitor",
+                daemon=True,
+            )
+            monitor.start()
+            try:
+                scene_manager.detect_scenes(video=video_stream, show_progress=True)
+            finally:
+                monitor_stop.set()
+                monitor.join(timeout=2)
+
         check_process_cancelled()
+        scenes = scene_manager.get_scene_list()
         return [float(start.get_seconds()) for start, _end in scenes[1:]]
     except InterruptedError:
         raise
