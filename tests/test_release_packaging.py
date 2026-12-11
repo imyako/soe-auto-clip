@@ -63,6 +63,14 @@ class ReleasePackagingTests(unittest.TestCase):
         self.assertIn("--skip-download", smoke)
         self.assertIn("no usable YouTube search entries", smoke)
 
+    def test_macos_packaged_smoke_reports_logs_before_failing(self) -> None:
+        workflow = (ROOT / ".github" / "workflows" / "release.yml").read_text(encoding="utf-8")
+        self.assertIn("Smoke-test packaged SOE.app dashboard and bundled tools", workflow)
+        self.assertIn("subprocess.run([str(app.resolve())], env=env, timeout=180, check=False)", workflow)
+        self.assertIn("Application Support/YaKo/SOE/logs/soe.log", workflow)
+        self.assertIn("if smoke_error:", workflow)
+        self.assertNotIn('SOE_HEADLESS_SMOKE_TEST=1 "$APP_MACOS/SOE"', workflow)
+
     def test_mac_setup_documents_manual_scan_and_diagnostics(self) -> None:
         setup = (ROOT / "docs" / "MACOS_SETUP.md").read_text(encoding="utf-8")
         self.assertIn("Opening SOE does not start a scan", setup)
