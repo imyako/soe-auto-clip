@@ -277,7 +277,8 @@ footer{color:#a79db8}
  </div>
  <div class="status" id="status">Checking SOE…</div>
  <div class="actionrow"><button onclick="refreshStatus()">Refresh status</button><button onclick="openClipsFolder()">Open Videos\\clips</button><button id="testYoutube" onclick="testYouTubeDiscovery()">Test YouTube discovery</button><span class="muted">A safe metadata-only search test. It does not download or edit videos.</span></div> <div class="status" id="setupHealth" style="margin-top:12px">Checking desktop app setup…</div>
- <div class="actionrow"><button onclick="refreshHealth()">Check SOE setup</button><span class="muted">Checks the bundled tools; no manual installation should be needed.</span></div>
+ <div class="actionrow"><button onclick="refreshHealth()">Check SOE setup</button><span class="muted">Checks bundled tools and local visual-AI readiness.</span><a href="https://ollama.com/download" target="_blank" rel="noopener noreferrer">Install Ollama ↗</a><button type="button" onclick="copyVisualAISetupCommand()">Copy model command</button></div>
+ <div class="small">Creator-reaction verification requires the local vision model. SOE never exports unverified gameplay as a streamer reaction. The model downloads only when you choose to install it.</div>
  <div class="small">Manual Scan is the default. Scheduled scans are optional and stay paused until you explicitly enable them. The scan checks YouTube and Twitch when connected.</div>
 </section>
 <section class="panel" id="youtubePublishingPanel" data-view="publish">
@@ -785,17 +786,31 @@ async function cancelScan(){
  }
 }
 
+async function copyVisualAISetupCommand(){
+ const command="ollama pull "+(el("setupHealth").dataset.visualAiModel||"qwen3.5:9b");
+ try{
+  await navigator.clipboard.writeText(command);
+  showToast("Copied: "+command,"success");
+ }catch(e){
+  showToast("Copy unavailable. Run this in Terminal: "+command,"warning");
+ }
+}
 async function refreshHealth(){
  try{
   const r=await fetch("/api/health",{cache:"no-store"});const d=await r.json();if(!r.ok)throw new Error(d.error||"Setup check failed");
   const tools=d.tools||{};
+  const ai=d.visual_ai||{};
   const row=(name,key)=>{const item=tools[key]||{};return (item.ready?"✓ ":"✕ ")+name+": "+(item.ready?"runnable":"unavailable")+(item.version?" · "+item.version:"")+(item.error?" · "+item.error:"")+(item.path?" · "+item.path:"");};
   const missing=Object.keys(tools).filter(key=>!tools[key]?.ready);
+  el("setupHealth").dataset.visualAiModel=ai.model||"qwen3.5:9b";
+  const aiLine=ai.ready
+   ? "✓ Visual AI: "+(ai.model||"model")+" is installed and ready."
+   : "✕ Visual AI: "+(ai.error||"not ready")+"\nInstall Ollama, then run: "+(ai.setup_command||"ollama pull qwen3.5:9b")+". SOE will not export unverified clips.";
   el("setupHealth").textContent=(d.packaged?"SOE packaged app":"SOE development run")+" · "+d.platform+"\n"+
    row("YouTube discovery (yt-dlp)","yt_dlp")+"\n"+row("JavaScript runtime (Deno)","deno")+"\n"+row("Video encoder (FFmpeg)","ffmpeg")+"\n"+
    row("Media validator (FFprobe)","ffprobe")+"\n"+
-   "Native engine: "+(d.core?.backend||"unknown")+(d.core?.version?" v"+d.core.version:"")+"\n"+
-   "SOE data: "+d.data_dir+"\n"+(missing.length?"\nBundled tools that failed runtime checks: "+missing.join(", ")+". Re-download the matching Mac build if the error indicates a missing or damaged executable.":"\nAll four bundled executables started successfully.")+
+   "Native engine: "+(d.core?.backend||"unknown")+(d.core?.version?" v"+d.core.version:"")+"\n"+aiLine+"\n"+
+   "SOE data: "+d.data_dir+"\n"+(missing.length?"\nBundled tools that failed runtime checks: "+missing.join(", ")+". Re-download the matching build if the error indicates a missing or damaged executable.":"\nAll four bundled executables started successfully.")+
    "\n"+(d.first_run_note||"")+"\nDiagnostics: "+(d.log_file||"SOE logs");
  }catch(e){el("setupHealth").textContent="Could not run SOE setup check: "+e.message}
 }
