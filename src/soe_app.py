@@ -36,8 +36,20 @@ def configure_packaged_runtime() -> Path:
             if not dashboard_target.is_file():
                 raise
 
-    for folder in ("review_data", "downloads", "clips", "music", "inbox", "upload_queue", "logs"):
+    for folder in ("review_data", "downloads", "music", "inbox", "upload_queue", "logs"):
         (data_root / folder).mkdir(parents=True, exist_ok=True)
+
+    # Move older exports out of the private app-data folder into Videos\\clips.
+    legacy_clips = data_root / "clips"
+    videos_clips = Path(os.environ.get("USERPROFILE", str(Path.home()))) / "Videos" / "clips"
+    if legacy_clips.is_dir():
+        for old_file in legacy_clips.rglob("*"):
+            if not old_file.is_file():
+                continue
+            destination = videos_clips / old_file.relative_to(legacy_clips)
+            destination.parent.mkdir(parents=True, exist_ok=True)
+            if not destination.exists():
+                shutil.move(str(old_file), str(destination))
 
     log_file = data_root / "logs" / "soe.log"
     log = log_file.open("a", encoding="utf-8", buffering=1)
