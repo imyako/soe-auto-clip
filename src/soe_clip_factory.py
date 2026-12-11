@@ -74,6 +74,9 @@ class Candidate:
     style_tags: list[str]
     audio_score: float
     score_breakdown: dict[str, float] = field(default_factory=dict)
+    visual_category: str = "unverified"
+    visual_confidence: float = 0.0
+    visual_reason: str = ""
 
 
 
@@ -687,18 +690,15 @@ def make_candidates(
                 reaction = {"score": 0.0, "signals": []}
         reaction_score = float(reaction.get("score") or 0.0)
         strong_reaction = reaction.get("strong_reaction") is True
-        if not strong_reaction:
-            # Reaction mode is deliberately strict: gameplay/cutscene dialogue,
-            # audio peaks, and generic commentary are not streamer reactions.
-            continue
         style_tags = infer_style_tags(
             transcript, float(window["end"]) - float(window["start"]), cuts
         )
-        score = min(100.0, score + reaction_score * 2.5)
-        reaction_label = ", ".join(str(value) for value in reaction.get("signals", [])[:3])
-        reason = "streamer reaction" + (f": {reaction_label}" if reaction_label else "") + "; " + reason
-        if "streamer_reaction" not in style_tags:
-            style_tags.append("streamer_reaction")
+        if strong_reaction:
+            score = min(100.0, score + reaction_score * 2.5)
+            reaction_label = ", ".join(str(value) for value in reaction.get("signals", [])[:3])
+            reason = "creator reaction: " + (reaction_label or "strong reaction speech") + "; " + reason
+            if "streamer_reaction" not in style_tags:
+                style_tags.append("streamer_reaction")
         if score <= 0:
             continue
         candidates.append(Candidate(
@@ -714,19 +714,146 @@ def make_candidates(
             audio_score=audio_score
         ))
 
-    reaction_candidates = [
-        candidate for candidate in candidates
-        if "streamer_reaction" in candidate.style_tags
-    ]
-    # SOE is configured for creator-reaction edits, not generic gameplay
-    # recaps. Do not silently fall back to cutscenes or random windows.
-    if not reaction_candidates:
-        return []
-    candidates = reaction_candidates
+    # Keep both gameplay and creator-reaction candidates. The visual editorial
+    # judge will distinguish a memorable event from routine story/gameplay filler.
 
     candidates.sort(key=lambda candidate: candidate.heuristic_score, reverse=True)
     # Keep AI review bounded even for multi-hour streams.
     return candidates[:120]
+
+
+def build_candidate_visual_contact_sheet(
+    video: Path,
+    candidates: list[Candidate],
+    *,
+    max_candidates: int = 12,
+) -> tuple[str, list[int]]:
+    """Create a labeled visual storyboard for local multimodal editorial review.
+
+    Each candidate card contains four frames sampled across its own time range.
+    The sheet is sent to the local vision model together with candidate IDs and
+    transcripts so ordinary cutscene setup can be distinguished from an actual
+    gameplay event, funny beat, story payoff, or creator reaction.
+    """
+    import base64
+    import cv2
+    import numpy as np
+
+    selected = sorted(
+        candidates, key=lambda item: item.heuristic_score, reverse=True
+    )[:max(1, int(max_candidates))]
+    if not selected:
+        return "", []
+
+    frame_w, frame_h = 160, 90
+    frame_gap = 7
+    card_pad = 9
+    label_h = 22
+    card_w = card_pad * 2 + frame_w * 4 + frame_gap * 3
+    card_h = card_pad * 2 + label_h + frame_h
+    outer_gap = 12
+    columns = 2
+    rows = (len(selected) + columns - 1) // columns
+    canvas = np.full(
+        (outer_gap + rows * (card_h + outer_gap),
+         outer_gap + columns * (card_w + outer_gap), 3),
+        28, dtype=np.uint8,
+    )
+    capture = cv2.VideoCapture(str(video))
+    if not capture.isOpened():
+        capture.release()
+        raise RuntimeError(f"Could not open source video for visual review: {video.name}")
+
+    try:
+        fps = float(capture.get(cv2.CAP_PROP_FPS) or 0.0)
+        frame_count = int(capture.get(cv2.CAP_PROP_FRAME_COUNT) or 0)
+        if fps <= 0.0 or frame_count <= 0:
+            raise RuntimeError("Source video has no usable frame timeline for visual review.")
+
+        sample_fractions = (0.12, 0.38, 0.62, 0.88)
+        for position, candidate in enumerate(selected):
+            check_process_cancelled()
+            col = position % columns
+            row = position // columns
+            x0 = outer_gap + col * (card_w + outer_gap)
+            y0 = outer_gap + row * (card_h + outer_gap)
+            cv2.rectangle(
+                canvas, (x0, y0), (x0 + card_w, y0 + card_h),
+                (48, 48, 58), thickness=-1,
+            )
+            cv2.putText(
+                canvas,
+                f"CANDIDATE {candidate.index}  {candidate.start:.1f}-{candidate.end:.1f}s",
+                (x0 + card_pad, y0 + 16),
+                cv2.FONT_HERSHEY_SIMPLEX, 0.42, (238, 238, 248), 1,
+                cv2.LINE_AA,
+            )
+            span = max(0.1, candidate.end - candidate.start)
+            for frame_index, fraction in enumerate(sample_fractions):
+                check_process_cancelled()
+                timestamp = candidate.start + span * fraction
+                capture.set(cv2.CAP_PROP_POS_MSEC, timestamp * 1000.0)
+                ok, frame = capture.read()
+                if ok and frame is not None:
+                    height, width = frame.shape[:2]
+                    target_ratio = frame_w / frame_h
+                    if width > 0 and height > 0:
+                        scale = max(frame_w / width, frame_h / height)
+                        resized = cv2.resize(
+                            frame,
+                            (max(frame_w, int(width * scale)),
+                             max(frame_h, int(height * scale))),
+                            interpolation=cv2.INTER_AREA,
+                        )
+                        ry, rx = resized.shape[:2]
+                        sx = max(0, (rx - frame_w) // 2)
+                        sy = max(0, (ry - frame_h) // 2)
+                        tile = resized[sy:sy + frame_h, sx:sx + frame_w].copy()
+                    else:
+                        tile = np.zeros((frame_h, frame_w, 3), dtype=np.uint8)
+                else:
+                    tile = np.zeros((frame_h, frame_w, 3), dtype=np.uint8)
+                    cv2.putText(
+                        tile, "NO FRAME", (28, 48), cv2.FONT_HERSHEY_SIMPLEX,
+                        0.42, (190, 190, 190), 1, cv2.LINE_AA,
+                    )
+                tile_x = x0 + card_pad + frame_index * (frame_w + frame_gap)
+                tile_y = y0 + label_h + card_pad
+                canvas[tile_y:tile_y + frame_h, tile_x:tile_x + frame_w] = tile
+                cv2.putText(
+                    canvas, f"{timestamp:.1f}s",
+                    (tile_x + 4, tile_y + frame_h - 5),
+                    cv2.FONT_HERSHEY_SIMPLEX, 0.32, (255, 255, 255), 1,
+                    cv2.LINE_AA,
+                )
+        ok, encoded = cv2.imencode(
+            ".jpg", canvas, [int(cv2.IMWRITE_JPEG_QUALITY), 82]
+        )
+        if not ok:
+            raise RuntimeError("OpenCV could not encode the candidate visual storyboard.")
+        return base64.b64encode(encoded.tobytes()).decode("ascii"), [
+            candidate.index for candidate in selected
+        ]
+    finally:
+        capture.release()
+
+
+VISUAL_ACCEPT_CATEGORIES = {
+    "action_highlight",
+    "funny_or_unexpected",
+    "clutch_or_fail",
+    "story_payoff",
+    "creator_reaction",
+}
+
+
+def visual_candidate_is_acceptable(candidate: Candidate) -> bool:
+    """Only auto-export moments the vision model classifies as a real highlight."""
+    return (
+        candidate.visual_category in VISUAL_ACCEPT_CATEGORIES
+        and candidate.visual_confidence >= 0.58
+        and bool(candidate.visual_reason.strip())
+    )
 
 
 def _post_ollama_request(body: bytes) -> dict[str, Any]:
