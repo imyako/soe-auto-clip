@@ -20,7 +20,7 @@ Notable user-facing changes are recorded here. Dates use UTC.
 - Added a one-click metadata-only YouTube discovery test in the dashboard and version reporting for the bundled tools.
 
 ### Improved
-- Added Rust Core 0.4.0 PCM16 WAV audio profiling; the editor now computes one-second RMS/peak windows in Rust with a tested NumPy fallback.
+- Added Rust Core 0.4.0 PCM16 WAV audio profiling; the editor now computes one-second RMS/peak windows in Rust with a tested, dependency-free Python fallback.
 
 ### Improved
 - Consolidated runtime modules under `src/` and moved the dashboard into `assets/`.
