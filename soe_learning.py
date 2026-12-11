@@ -12,7 +12,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-ROOT = Path(__file__).resolve().parent
+from soe_paths import ROOT
 PROFILE_FILE = ROOT / "review_data" / "clipping_learning.json"
 PROFILE_VERSION = 1
 MAX_TAG_ADJUSTMENT = 8.0
