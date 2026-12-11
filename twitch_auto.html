@@ -185,8 +185,18 @@ async function saveUploadSettings(){
 }
 function updateUploadModeControls(){
  const shorts=el("musicMode").value==="shorts_library";
- el("autoUpload").disabled=shorts;
- if(shorts)el("autoUpload").checked=false;
+ const upload=el("autoUpload");
+ if(shorts){
+  if(!upload.disabled&&upload.checked)upload.dataset.restoreAfterShorts="true";
+  upload.disabled=true;
+  upload.checked=false;
+ }else{
+  upload.disabled=false;
+  if(upload.dataset.restoreAfterShorts==="true"){
+   upload.checked=true;
+   delete upload.dataset.restoreAfterShorts;
+  }
+ }
 }
 function updateMusicVolumeLabel(){el("musicVolumeLabel").textContent=el("musicVolume").value+"%"}
 async function loadMusicSettings(){
