@@ -1,9 +1,10 @@
 from __future__ import annotations
 
 import sys
+import tempfile
 import unittest
 from types import SimpleNamespace
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 from collections import deque
 from pathlib import Path
 
@@ -309,7 +310,7 @@ class ReactionEditingTests(unittest.TestCase):
             root = Path(temporary)
             video = root / "twitch_clip.mp4"
             video.write_bytes(b"test source")
-            export = __import__("unittest").mock.Mock(return_value=root / "unexpected.mp4")
+            export = Mock(return_value=root / "unexpected.mp4")
 
             def accept_visual_reaction(candidates, **_kwargs):
                 candidate = candidates[0]
