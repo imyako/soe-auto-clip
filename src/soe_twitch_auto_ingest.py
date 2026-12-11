@@ -54,7 +54,6 @@ YT_DISCOVERY_QUERIES = [
     "GTA 6 fails chaos and unexpected moments",
     "GTA 6 missions discoveries and secrets gameplay",
 ]
-SCAN_DAYS = 7]
 SCAN_DAYS = 7
 LOCK = threading.Lock()
 SCAN_MUTEX = threading.Lock()
