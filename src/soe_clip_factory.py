@@ -1810,8 +1810,10 @@ def process_twitch_clip(
         if has_reaction:
             reaction_signals = reaction_context.get("signals") or detected_reaction.get("signals") or []
             reaction_label = ", ".join(str(value) for value in reaction_signals[:3]) or reaction_transcript[:90]
-            reason = "streamer reaction: " + (reaction_label or "speech-confirmed reaction") + "; " + reason
+            reason = "creator reaction: " + (reaction_label or "speech-confirmed reaction") + "; " + reason
             score += reaction_score * 2.5
+        else:
+            reason = "GTA gameplay/story candidate for visual highlight review; " + reason
 
         score = max(0.0, min(100.0, score + audio_score))
         tags = infer_style_tags(transcript, duration, len(scene_times))
@@ -1829,10 +1831,14 @@ def process_twitch_clip(
             style_tags=tags,
             audio_score=audio_score
         )
-        if transcript:
-            check_process_cancelled()
-            ask_ollama_to_rank([candidate])
-            check_process_cancelled()
+        check_process_cancelled()
+        ask_ollama_to_rank([candidate], video=video)
+        check_process_cancelled()
+        if not visual_candidate_is_acceptable(candidate):
+            raise RuntimeError(
+                "SOE skipped this source: the sampled frames did not verify a strong gameplay, "
+                "comedy, story-payoff, or creator-reaction moment."
+            )
         apply_review_preferences([candidate])
         check_process_cancelled()
         ass_path = out_dir / "clip_01.ass"
@@ -1850,11 +1856,8 @@ def process_twitch_clip(
                 print("No persistent corner webcam was found in this source.")
         except Exception as face_error:
             print(f"Face-camera detection unavailable: {str(face_error)[:180]}")
-        if not facecam_region:
-            raise RuntimeError(
-                "Rejected as gameplay-only footage: SOE could not verify a persistent corner facecam. "
-                "Reaction exports require both a clear creator reaction and a visible webcam."
-            )
+        if facecam_region:
+            print("SOE found an optional corner facecam; adding it without obscuring the gameplay.")
         output_path = export_clip(
             video,
             candidate,
@@ -1877,6 +1880,9 @@ def process_twitch_clip(
                 "audio_event_score": candidate.audio_score,
                 "ai_score": candidate.ai_score,
                 "score_breakdown": candidate.score_breakdown,
+                "visual_category": candidate.visual_category,
+                "visual_confidence": candidate.visual_confidence,
+                "visual_reason": candidate.visual_reason,
                 "music": (
                     json.loads(output_path.with_suffix(".render.json").read_text(encoding="utf-8")).get("music", {})
                     if output_path.with_suffix(".render.json").is_file() else {}
@@ -1901,7 +1907,7 @@ def process_twitch_clip(
                 "facecam": {
                     "detected": bool(facecam_region),
                     "region": facecam_region,
-                    "layout": "gameplay_with_facecam_inset" if facecam_region else "gameplay_center_crop",
+                    "layout": "gameplay_with_optional_facecam" if facecam_region else "gameplay_only",
                 },
                 "processing_note": "SOE processed this source for local evaluation. Confirm permission and applicable platform terms before redistribution."
             }], indent=2, ensure_ascii=False),
@@ -1991,13 +1997,19 @@ def process_video(video: Path, clip_seconds: int = DEFAULT_CLIP_SECONDS,
         )
         if not candidates:
             raise RuntimeError(
-                "No qualifying streamer-reaction moments were found. SOE requires explicit reaction speech; "
-                "ordinary gameplay, cutscene dialogue, and audio peaks alone are rejected."
+                "SOE could not locate likely highlight moments in this source. "
+                "No transcript hook, audio event, or scene-based candidate was strong enough."
             )
-        print(f"Found {len(candidates)} candidate moments.")
+        print(f"Found {len(candidates)} candidate moments. Building visual storyboards...")
         check_process_cancelled()
-        ask_ollama_to_rank(candidates)
+        ask_ollama_to_rank(candidates, video=video)
         check_process_cancelled()
+        candidates = [candidate for candidate in candidates if visual_candidate_is_acceptable(candidate)]
+        if not candidates:
+            raise RuntimeError(
+                "SOE rejected this source after visually reviewing the candidate windows. "
+                "The frames looked like routine gameplay, ordinary story setup, or unclear moments—not a strong standalone highlight."
+            )
         apply_review_preferences(candidates)
         check_process_cancelled()
         write_report(candidates, out_dir / "candidate_report.csv")
@@ -2014,9 +2026,9 @@ def process_video(video: Path, clip_seconds: int = DEFAULT_CLIP_SECONDS,
                 f"| audio {candidate.audio_score:4.1f} | {candidate.reason}"
             )
 
-        print("\nRendering verified reaction clips with timed captions and NVENC...")
+        print("\nRendering selected GTA highlights with timed captions and NVENC...")
         from soe_facecam import detect_facecam_region
-        facecam_regions: dict[int, dict[str, Any]] = {}
+        facecam_regions: dict[int, dict[str, Any] | None] = {}
         for candidate in selected:
             check_process_cancelled()
             try:
@@ -2024,27 +2036,17 @@ def process_video(video: Path, clip_seconds: int = DEFAULT_CLIP_SECONDS,
                     video, start_seconds=candidate.start, end_seconds=candidate.end
                 )
             except Exception as face_error:
-                print(f"Face-camera detection unavailable for candidate {candidate.index}: {str(face_error)[:180]}")
+                print(f"Optional face-camera detection unavailable for candidate {candidate.index}: {str(face_error)[:180]}")
                 region = None
+            facecam_regions[candidate.index] = region
             if region:
-                facecam_regions[candidate.index] = region
-            else:
-                print(
-                    f"Rejecting candidate {candidate.index}: no persistent corner webcam "
-                    "was visible during that reaction."
-                )
-        selected = [candidate for candidate in selected if candidate.index in facecam_regions]
-        if not selected:
-            raise RuntimeError(
-                "No reaction candidate contained a verifiable corner facecam. "
-                "SOE skipped this source instead of exporting generic gameplay."
-            )
+                print(f"Candidate {candidate.index}: optional facecam found; include inset.")
         exported = []
         for i, candidate in enumerate(selected, 1):
             check_process_cancelled()
-            facecam_region = facecam_regions[candidate.index]
             result = export_clip(
-                video, candidate, words, i, out_dir, facecam_region=facecam_region
+                video, candidate, words, i, out_dir,
+                facecam_region=facecam_regions.get(candidate.index),
             )
             check_process_cancelled()
             exported.append(result)
@@ -2063,6 +2065,9 @@ def process_video(video: Path, clip_seconds: int = DEFAULT_CLIP_SECONDS,
                     "audio_event_score": clip.audio_score,
                     "ai_score": clip.ai_score,
                     "score_breakdown": clip.score_breakdown,
+                    "visual_category": clip.visual_category,
+                    "visual_confidence": clip.visual_confidence,
+                    "visual_reason": clip.visual_reason,
                     "music": (
                         json.loads(path.with_suffix(".render.json").read_text(encoding="utf-8")).get("music", {})
                         if path.with_suffix(".render.json").is_file() else {}
@@ -2079,9 +2084,9 @@ def process_video(video: Path, clip_seconds: int = DEFAULT_CLIP_SECONDS,
                     "transcript": clip.transcript,
                     "style_tags": clip.style_tags,
                     "facecam": {
-                        "detected": True,
+                        "detected": bool(facecam_regions.get(clip.index)),
                         "region": facecam_regions.get(clip.index),
-                        "layout": "gameplay_with_verified_corner_facecam",
+                        "layout": "gameplay_with_optional_facecam" if facecam_regions.get(clip.index) else "gameplay_only",
                     },
                     "source": source_metadata or {}
                 }
