@@ -83,6 +83,44 @@ class UploadQueueTests(unittest.TestCase):
         self.assertEqual(count, 1)
         self.assertEqual(len(list(self.queue.glob("*.json"))), 1)
 
+    def test_direct_youtube_authorization_runs_without_queued_clips(self) -> None:
+        class StopWorker(Exception):
+            pass
+
+        class FakeEvent:
+            def __init__(self) -> None:
+                self.pending = True
+
+            def is_set(self) -> bool:
+                return self.pending
+
+            def clear(self) -> None:
+                self.pending = False
+
+            def wait(self, timeout: float | None = None) -> bool:
+                raise StopWorker()
+
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            queue = root / "upload_queue"
+            queue.mkdir()
+            client_file = root / "youtube_client_secret.json"
+            client_file.write_text("placeholder", encoding="utf-8")
+            token_file = root / "youtube_token.json"
+            event = FakeEvent()
+            messages: list[str] = []
+            with patch.object(uploader, "QUEUE_DIR", queue), \
+                 patch.object(uploader, "CLIENT_FILE", client_file), \
+                 patch.object(uploader, "TOKEN_FILE", token_file), \
+                 patch.object(uploader, "load_upload_settings", return_value={"auto_upload": False, "privacy": "private"}), \
+                 patch.object(uploader, "youtube_service", return_value=object()):
+                with self.assertRaises(StopWorker):
+                    uploader.upload_queue_worker(messages.append, connect_event=event)
+            self.assertIn(
+                "YouTube channel authorization is complete. SOE is ready for automatic uploads.",
+                messages
+            )
+
     def test_youtube_settings_default_to_private(self) -> None:
         settings_path = self.root / "youtube_settings.json"
         with patch.object(uploader, "SETTINGS_FILE", settings_path):
