@@ -113,7 +113,7 @@ footer{color:#9287a5}
   </div>
  </div>
  <div class="status" id="status">Checking SOE…</div>
- <div class="actionrow"><button onclick="refreshStatus()">Refresh status</button><button onclick="openClipsFolder()">Open Videos\\clips</button><span class="muted">Live status shows what SOE is currently doing.</span></div> <div class="status" id="setupHealth" style="margin-top:12px">Checking Mac app setup…</div>
+ <div class="actionrow"><button onclick="refreshStatus()">Refresh status</button><button onclick="openClipsFolder()">Open Videos\\clips</button><button id="testYoutube" onclick="testYouTubeDiscovery()">Test YouTube discovery</button><span class="muted">A safe metadata-only search test. It does not download or edit videos.</span></div> <div class="status" id="setupHealth" style="margin-top:12px">Checking desktop app setup…</div>
  <div class="actionrow"><button onclick="refreshHealth()">Check SOE setup</button><span class="muted">Checks the bundled tools; no manual installation should be needed.</span></div>
  <div class="small">Manual Scan is the default. Scheduled scans are optional and stay paused until you explicitly enable them. The scan checks YouTube and Twitch when connected.</div>
 </section>
@@ -429,7 +429,7 @@ async function disconnect(){await fetch("/api/disconnect",{method:"POST",headers
 async function scan(){
  el("scan").disabled=true;el("cancel").disabled=false;el("scan").textContent="Scanning…";
  try{const r=await fetch("/api/scan",{method:"POST",headers:{"Content-Type":"application/json"},body:"{}"});if(!r.ok)throw new Error("Scan request failed ("+r.status+")");await refreshStatus()}
- catch(e){el("status").textContent=e.message;el("scan").disabled=false;el("cancel").disabled=true;el("scan").textContent="↻ Scan and edit now"}
+ catch(e){el("status").textContent=e.message;el("scan").disabled=false;el("cancel").disabled=true;el("scan").textContent="Scan now"}
 }
 async function cancelScan(){
  el("cancel").disabled=true;el("cancel").textContent="Cancelling…";
@@ -444,13 +444,40 @@ async function refreshHealth(){
   const row=(name,key)=>{const item=tools[key]||{};return (item.ready?"✓ ":"✕ ")+name+": "+(item.ready?"ready":"missing")+(item.path?" · "+item.path:"");};
   const missing=Object.keys(tools).filter(key=>!tools[key]?.ready);
   el("setupHealth").textContent=(d.packaged?"SOE packaged app":"SOE development run")+" · "+d.platform+"\n"+
-   row("YouTube discovery (yt-dlp)","yt_dlp")+"\n"+row("Video encoder (FFmpeg)","ffmpeg")+"\n"+
+   row("YouTube discovery (yt-dlp)","yt_dlp")+"\\n"+row("JavaScript runtime (Deno)","deno")+"\\n"+row("Video encoder (FFmpeg)","ffmpeg")+"\\n"+
    row("Media validator (FFprobe)","ffprobe")+"\n"+
    "Native engine: "+(d.core?.backend||"unknown")+(d.core?.version?" v"+d.core.version:"")+"\n"+
    "SOE data: "+d.data_dir+"\n"+(missing.length?"\nMissing bundled tools: "+missing.join(", ")+". Re-download the matching Mac build.":"\nBundled tools are present. No separate dependency installer is required.")+
    "\n"+(d.first_run_note||"")+"\nDiagnostics: "+(d.log_file||"SOE logs");
  }catch(e){el("setupHealth").textContent="Could not run SOE setup check: "+e.message}
 }
+async function testYouTubeDiscovery(){
+ const button=el("testYoutube");
+ if(button){button.disabled=true;button.textContent="Testing YouTube…";}
+ try{
+  const r=await fetch("/api/diagnostics/youtube",{method:"POST",headers:{"Content-Type":"application/json"},body:"{}"});
+  const d=await r.json();
+  if(!r.ok)throw new Error(d.error||"YouTube discovery test failed");
+  const stats=d.diagnostics||{};
+  const lines=[
+   "YouTube discovery test: "+Number(d.candidate_count||0)+" eligible candidates.",
+   "Raw search entries: "+Number(stats.entries_seen||0),
+   "Filtered: "+Number(stats.invalid_id||0)+" invalid IDs, "+Number(stats.duration_filtered||0)+" duration, "+Number(stats.title_filtered||0)+" title.",
+   "yt-dlp: "+(d.yt_dlp||"not found"),
+   "Deno: "+(d.deno||"not found")
+  ];
+  if(stats.warning)lines.push("Warning: "+stats.warning);
+  if(!Number(d.candidate_count||0))lines.push("No eligible results were returned. This test did not download or edit anything.");
+  el("setupHealth").textContent+="\\n\\n"+lines.join("\\n");
+  showToast(Number(d.candidate_count||0)?"YouTube discovery test found candidates.":"YouTube search returned no eligible candidates.",Number(d.candidate_count||0)?"success":"warning");
+ }catch(e){
+  el("setupHealth").textContent+="\\n\\nYouTube discovery test failed: "+e.message;
+  showToast("YouTube discovery test failed: "+e.message,"error");
+ }finally{
+  if(button){button.disabled=false;button.textContent="Test YouTube discovery";}
+ }
+}
+
 async function refreshStatus(){
  try{
   const s=await(await fetch("/api/status",{cache:"no-store"})).json();
@@ -459,11 +486,15 @@ async function refreshStatus(){
   el("uploadInfo").textContent=s.state.youtube_upload_status||"Waiting for YouTube upload status…";
   if(s.state.notification?.message&&s.state.notification.message!==lastToastMessage)showToast(s.state.notification.message,s.state.notification.kind||"info");
 
-  el("status").textContent=`${s.state.message}\n\nPublic videos/clips found: ${s.state.found||0}\nDownloaded: ${s.state.downloaded||0}\nEdited: ${s.state.processed||0}\nTwitch: ${s.connected?"connected (optional source)":"not connected (optional)"}\nLast updated: ${s.state.updated_at?new Date(s.state.updated_at).toLocaleString():"—"}${s.state.errors?.length?"\n\nNotes:\n"+s.state.errors.join("\n"):""}`;
+   const diagnostic=s.state.youtube_discovery_diagnostics||{};
+   const discoverySummary=Object.keys(diagnostic).length
+    ? "\\nYouTube search diagnostics: "+(diagnostic.queries||0)+" completed queries, "+(diagnostic.entries_seen||0)+" raw entries, "+(diagnostic.accepted||0)+" eligible GTA VI candidates, "+(diagnostic.title_filtered||0)+" title-filtered."
+    : "";
+   el("status").textContent=`${s.state.message}\\n\\nPublic videos/clips found: ${s.state.found||0}\\nDownloaded: ${s.state.downloaded||0}\\nEdited: ${s.state.processed||0}${discoverySummary}\\nTwitch: ${s.connected?"connected (optional source)":"not connected (optional)"}\\nLast updated: ${s.state.updated_at?new Date(s.state.updated_at).toLocaleString():"—"}${s.state.errors?.length?"\\n\\nNotes:\\n"+s.state.errors.join("\\n"):""}`;
   const activeScan=["running","searching","downloading","processing","cancelling"].includes(s.state.status);
   el("scan").disabled=activeScan;
   el("cancel").disabled=!activeScan||s.state.status==="cancelling";
-  if(!activeScan)el("scan").textContent="↻ Scan and edit now";
+  if(!activeScan)el("scan").textContent="Scan now";
   await loadClips();await loadOutputs();
  }catch(e){el("status").textContent="Could not connect to SOE: "+e.message}
 }
