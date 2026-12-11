@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import csv
 import json
+import os
 import random
 import re
 import subprocess
@@ -65,10 +66,11 @@ class Candidate:
 
 
 def run_checked(args: list[str], cwd: Path | None = None) -> subprocess.CompletedProcess:
+    options = {"creationflags": getattr(subprocess, "CREATE_NO_WINDOW", 0)} if os.name == "nt" else {}
     return subprocess.run(
         args, cwd=str(cwd) if cwd else None,
         capture_output=True, text=True, encoding="utf-8", errors="replace",
-        check=True
+        check=True, **options
     )
 
 
