@@ -763,11 +763,11 @@ async function stopLiveMonitor(){
 }
 async function cancelScan(){
  el("cancel").disabled=true;el("cancel").textContent="Stopping scan…";el("scan").disabled=true;
+ let stopped=false;
  try{
   const r=await fetch("/api/cancel",{method:"POST",headers:{"Content-Type":"application/json"},body:"{}"});
   const d=await r.json();if(!r.ok)throw new Error(d.error||"Cancel request failed");
   el("status").textContent=d.message||"Stopping the active scan…";
-  let stopped=false;
   for(let attempt=0;attempt<120;attempt++){
    const statusResponse=await fetch("/api/status",{cache:"no-store"});
    const statusData=await statusResponse.json();
@@ -783,7 +783,13 @@ async function cancelScan(){
    el("status").textContent="Cancellation is still pending. SOE is waiting for the current processing step to reach its cancellation check; it will not start a duplicate scan.";
   }
  }catch(e){el("status").textContent="Could not confirm cancellation: "+e.message}
- finally{el("cancel").textContent="Cancel scan";await refreshStatus()}
+ finally{
+  el("cancel").textContent="Cancel scan";
+  await refreshStatus();
+  if(!stopped){
+   el("status").textContent="Cancellation is still pending. SOE is waiting for the current processing step to reach its cancellation check; it will not start a duplicate scan.";
+  }
+ }
 }
 
 async function refreshHealth(){
