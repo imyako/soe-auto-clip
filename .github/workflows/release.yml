@@ -185,7 +185,7 @@ jobs:
 
             Windows: download SOE-Setup.exe and run it. The installer includes SOE, FFmpeg, FFprobe, and yt-dlp.
             macOS: download the matching Apple Silicon (arm64) or Intel (x64) ZIP, extract it, and move SOE.app to Applications.
-            Previous releases are intentionally retained for rollback.
+            This page is kept to the latest complete Windows/macOS stable build. SHA-256 checksum files accompany each package.
           files: |
             dist/SOE-Setup.exe
             dist/SOE-Setup.exe.sha256
@@ -272,3 +272,24 @@ jobs:
         run: |
           TAG_NAME="${{ github.event_name == 'workflow_run' && format('soe-build-{0}', github.event.workflow_run.run_number) || (github.event_name == 'workflow_dispatch' && format('soe-manual-{0}', github.run_number)) || github.ref_name }}"
           gh release upload "$TAG_NAME" "dist/SOE-macOS-${{ matrix.arch }}.zip" "dist/SOE-macOS-${{ matrix.arch }}.zip.sha256" --clobber
+
+  cleanup-old-builds:
+    name: Keep the latest stable build visible
+    needs: macos-package
+    if: ${{ success() && github.event_name == 'workflow_run' && github.event.workflow_run.event == 'push' && github.event.workflow_run.head_branch == 'main' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Remove superseded automated build releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CURRENT_TAG: ${{ format('soe-build-{0}', github.event.workflow_run.run_number) }}
+        run: |
+          set -euo pipefail
+          mapfile -t old_tags < <(gh release list --limit 100 --json tagName --jq '.[].tagName' | grep '^soe-build-' | grep -Fxv "$CURRENT_TAG" || true)
+          for tag in "${old_tags[@]}"; do
+            echo "Removing superseded build release: $tag"
+            gh release delete "$tag" --cleanup-tag --yes
+          done
+          echo "The latest complete Windows/macOS build remains: $CURRENT_TAG"
