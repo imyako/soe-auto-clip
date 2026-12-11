@@ -1,23 +1,33 @@
 # SOE Auto-Clip
 
-SOE is a Windows-first gaming clip discovery, editing, review, and publishing application.
+SOE is a Windows-first gaming clip discovery, editing, and publishing project.
 
-## Project goals
-- Discover and process eligible gaming footage.
-- Produce vertical short-form edits with captions and licensed music.
-- Support authorized YouTube uploads.
-- Install signed/versioned application releases without manual file replacement.
+## Repository status
 
-## Local development
-1. Install Python 3.11+ and FFmpeg.
-2. Keep credentials and local media outside version control.
-3. Run the Windows launcher from the application folder.
+This repository is the source-of-truth for versioned SOE code. It currently contains the updater foundation and CI/release scaffolding. The existing local SOE application still needs its launcher and backend wired to the updater before updates can install without manual file replacement.
 
-## Releases and updates
-Stable releases are published as GitHub Releases. The Windows updater should check the latest stable release, verify its SHA-256 manifest, back up managed application files, preserve user data and credentials, install atomically, health-check startup, and roll back on failure.
+## Automatic update design
+
+- GitHub Releases are the stable update channel.
+- Release assets: `SOE-windows.zip` and `SOE-windows.zip.sha256`.
+- The updater verifies SHA-256 before extracting.
+- Existing user media, OAuth credentials, Twitch session data, logs, and local settings must remain outside update replacement.
+- A future launcher integration must close the running server, apply the update, health-check startup, and roll back if startup fails.
+
+## Development
+
+- Python 3.11+
+- FFmpeg
+- YouTube upload dependencies are listed in `requirements-youtube.txt`.
+
+## YouTube publishing
+
+SOE can use the official YouTube Data API with user-authorized OAuth. Public publishing is opt-in through local settings. Respect YouTube API quota, channel restrictions, and rights to source footage and music.
+
+## Music
+
+SOE can mix music tracks the user has permission to download and use. The YouTube Shorts in-app Audio Library is not selectable through the public YouTube Data API upload endpoint; adding a Shorts-library track requires the supported Shorts creation workflow.
 
 ## Security
-Never commit OAuth tokens, Google client-secret JSON files, Twitch session data, `.env` files, private media, or generated output. Public YouTube publishing requires user-authorized OAuth and must respect YouTube API policies and source/music rights.
 
-## Music note
-The YouTube Shorts in-app Audio Library cannot be selected/attached through the public YouTube Data API upload endpoint. SOE can automatically mix tracks that the user has permission to download and use; Shorts-library selection requires the supported YouTube Shorts creation workflow.
+Never commit OAuth tokens, Google client-secret JSON, Twitch session data, `.env`, private media, or generated output.
