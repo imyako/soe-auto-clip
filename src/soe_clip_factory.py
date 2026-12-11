@@ -4,6 +4,7 @@ import csv
 import hashlib
 import http.client
 import json
+import math
 import os
 import random
 import statistics
@@ -29,7 +30,7 @@ DEFAULT_CLIP_COUNT = 3
 from soe_paths import CLIPS_ROOT, ROOT, TOOLS_ROOT
 from soe_core import (
     audio_profile, build_candidate_windows, capture_process_cancel_checker, check_process_cancelled, probe_media,
-    run_ffmpeg_command, scan_media_files, score_candidates,
+    report_process_progress, run_ffmpeg_command, scan_media_files, score_candidates,
 )
 
 OUTPUT_ROOT = CLIPS_ROOT
@@ -960,6 +961,123 @@ def build_candidate_visual_contact_sheet(
 VISUAL_ACCEPT_CATEGORIES = {"creator_reaction"}
 
 
+VISUAL_RUBRIC_LIMITS = {
+    "hook": 16, "context": 12, "build": 12, "payoff": 18,
+    "emotion": 10, "standalone": 10, "pacing": 8,
+    "integrity": 8, "evidence": 6,
+}
+VISUAL_RETRY_TIMEOUT = 25.0
+VISUAL_RANKING_FIELDS = {
+    "id": {"type": "integer"},
+    "keep": {"type": "boolean"},
+    "visual_category": {"type": "string"},
+    "visual_confidence": {"type": "number"},
+    "visual_reason": {"type": "string"},
+    "score": {"type": "number"},
+    "breakdown": {
+        "type": "object",
+        "properties": {key: {"type": "number"} for key in VISUAL_RUBRIC_LIMITS},
+        "required": list(VISUAL_RUBRIC_LIMITS),
+        "additionalProperties": False,
+    },
+    "reason": {"type": "string"},
+}
+VISUAL_VERDICT_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "rankings": {
+            "type": "array",
+            "items": {
+                "type": "object", "properties": VISUAL_RANKING_FIELDS,
+                "required": list(VISUAL_RANKING_FIELDS), "additionalProperties": False,
+            },
+        },
+    },
+    "required": ["rankings"],
+    "additionalProperties": False,
+}
+
+
+class VisualVerdictError(ValueError):
+    """A completed Ollama response that did not contain usable structured data."""
+
+
+def ollama_transport_summary(status: int, content_type: Any, size: int) -> str:
+    content_type = content_type.split(";", 1)[0].strip().lower() if isinstance(content_type, str) else ""
+    if content_type and content_type not in {"application/json", "application/x-ndjson", "text/plain", "text/html"}:
+        content_type = "other"
+    return f"HTTP {status}, content type {content_type or 'unknown'}, {size} bytes"
+
+
+def decode_ollama_envelope(raw: bytes, *, status: int, content_type: Any) -> dict[str, Any]:
+    summary = ollama_transport_summary(status, content_type, len(raw))
+    if not raw.strip():
+        raise VisualVerdictError(f"Ollama returned a blank HTTP response ({summary}).")
+    try:
+        envelope = json.loads(raw)
+    except (ValueError, UnicodeError) as exc:
+        raise VisualVerdictError(f"Ollama returned a malformed JSON HTTP response ({summary}).") from exc
+    if not isinstance(envelope, dict):
+        raise VisualVerdictError(f"Ollama returned a non-object JSON envelope ({summary}).")
+    return envelope
+
+
+def decode_visual_rankings(envelope: dict[str, Any], expected_ids: set[int]) -> list[dict[str, Any]]:
+    if not isinstance(envelope, dict):
+        raise VisualVerdictError("Ollama returned no JSON response envelope.")
+    if envelope.get("error"):
+        raise urllib.error.URLError("Ollama returned an error envelope instead of visual verdicts.")
+    reason = envelope.get("done_reason")
+    reason = reason if isinstance(reason, str) and reason in {"stop", "length", "load", "unload"} else "unknown"
+    raw = envelope.get("response")
+    if not isinstance(raw, str) or not raw.strip():
+        issue = "blank" if isinstance(raw, str) else "missing or non-text"
+        raise VisualVerdictError(f"Ollama returned {issue} visual response text (done reason: {reason}).")
+    try:
+        parsed = json.loads(raw)
+    except ValueError as exc:
+        raise VisualVerdictError(
+            f"Ollama visual response text was not valid JSON ({len(raw)} characters, done reason: {reason})."
+        ) from exc
+    rankings = parsed.get("rankings") if isinstance(parsed, dict) else None
+    if not isinstance(rankings, list):
+        raise VisualVerdictError("Ollama visual response has no rankings array.")
+
+    def finite_number(value: Any) -> bool:
+        if type(value) not in (int, float):
+            return False
+        try:
+            return math.isfinite(value)
+        except OverflowError:
+            return False
+
+    seen: set[int] = set()
+    for item in rankings:
+        if not isinstance(item, dict):
+            raise VisualVerdictError("Ollama visual rankings contain a non-object entry.")
+        index = item.get("id")
+        if type(index) is not int or index not in expected_ids or index in seen:
+            raise VisualVerdictError("Ollama visual rankings contain a missing, duplicate, or unknown candidate ID.")
+        seen.add(index)
+        category, confidence, keep = item.get("visual_category"), item.get("visual_confidence"), item.get("keep")
+        if not isinstance(category, str) or not category.strip() or type(keep) is not bool or not finite_number(confidence):
+            raise VisualVerdictError("Ollama visual rankings contain an incomplete or malformed verdict.")
+        # Old, complete reject decisions did not need scoring evidence. A
+        # possible accept still requires the same full editorial rubric.
+        if keep and category.strip().lower() in VISUAL_ACCEPT_CATEGORIES and confidence >= 0.58:
+            breakdown = item.get("breakdown")
+            if not isinstance(breakdown, dict) or not all(
+                finite_number(breakdown.get(key)) for key in VISUAL_RUBRIC_LIMITS
+            ):
+                raise VisualVerdictError("Ollama visual rankings have an incomplete or invalid score breakdown.")
+            evidence = item.get("visual_reason") or item.get("reason")
+            if not isinstance(evidence, str) or not evidence.strip():
+                raise VisualVerdictError("Ollama visual rankings lack evidence for a possible accept.")
+    if seen != expected_ids:
+        raise VisualVerdictError(f"Ollama returned {len(seen)}/{len(expected_ids)} candidate verdicts.")
+    return rankings
+
+
 def visual_candidate_is_acceptable(candidate: Candidate) -> bool:
     """Only export visually verified creator reactions in the default profile."""
     return (
@@ -970,12 +1088,12 @@ def visual_candidate_is_acceptable(candidate: Candidate) -> bool:
     )
 
 
-def _post_ollama_request(body: bytes) -> dict[str, Any]:
+def _post_ollama_request(body: bytes, *, retry_timeout: float | None = None) -> dict[str, Any]:
     """Call local Ollama while keeping the scan thread responsive to cancellation."""
     parsed = urlsplit(OLLAMA_URL)
     if parsed.scheme != "http" or not parsed.hostname:
         raise RuntimeError("SOE's local Ollama endpoint must use HTTP on a local host.")
-    connection = http.client.HTTPConnection(parsed.hostname, parsed.port or 80, timeout=240)
+    connection = http.client.HTTPConnection(parsed.hostname, parsed.port or 80, timeout=retry_timeout or 240)
     finished = threading.Event()
     result: dict[str, Any] = {}
 
@@ -989,6 +1107,10 @@ def _post_ollama_request(body: bytes) -> dict[str, Any]:
             )
             response = connection.getresponse()
             result["status"] = response.status
+            result["content_type"] = response.getheader("Content-Type")
+            if not 200 <= response.status < 300:
+                # Do not read, retain, or display server error bodies.
+                return
             result["body"] = response.read()
         except Exception as exc:
             result["error"] = exc
@@ -1000,23 +1122,38 @@ def _post_ollama_request(body: bytes) -> dict[str, Any]:
     worker = threading.Thread(
         target=send_request, name="SOE-local-AI-review", daemon=True
     )
+    started = time.monotonic()
     worker.start()
+    next_update = 5
     try:
         while not finished.wait(0.2):
             check_process_cancelled()
+            elapsed_seconds = time.monotonic() - started
+            if retry_timeout is not None and elapsed_seconds >= retry_timeout:
+                raise TimeoutError("The bounded Ollama visual-response retry timed out.")
+            elapsed = int(elapsed_seconds)
+            if elapsed >= next_update:
+                report_process_progress(f"Waiting for local {OLLAMA_MODEL} visual review ({elapsed}s elapsed)")
+                next_update = elapsed + 5
         check_process_cancelled()
-    except InterruptedError:
-        # Closing the local HTTP connection aborts the in-flight request too.
+    except (InterruptedError, TimeoutError):
+        # Close the local HTTP connection when the owning scan stops waiting.
         connection.close()
         raise
 
     if "error" in result:
-        raise urllib.error.URLError(result["error"])
+        error = result["error"]
+        code = getattr(error, "winerror", None) or getattr(error, "errno", None)
+        code_text = f", code {code}" if type(code) is int else ""
+        raise urllib.error.URLError(f"Ollama transport failed ({type(error).__name__}{code_text}).") from None
     status = int(result.get("status", 0))
-    if status < 200 or status >= 300:
-        detail = bytes(result.get("body") or b"").decode("utf-8", errors="replace")
-        raise urllib.error.URLError(f"Local Ollama returned HTTP {status}: {detail[:400]}")
-    return json.loads(bytes(result.get("body") or b"{}").decode("utf-8"))
+    if not 200 <= status < 300:
+        content_type = result.get("content_type")
+        summary = ollama_transport_summary(status, content_type, 0).rsplit(", ", 1)[0]
+        raise urllib.error.URLError(f"Local Ollama returned {summary}; error body was not read.")
+    return decode_ollama_envelope(
+        bytes(result.get("body") or b""), status=status, content_type=result.get("content_type")
+    )
 
 
 def ask_ollama_to_rank(
@@ -1037,6 +1174,7 @@ def ask_ollama_to_rank(
         return
 
     try:
+        report_process_progress("Sampling candidate video frames for visual review")
         image_data, visual_ids = build_candidate_visual_contact_sheet(video, candidates)
         if not image_data or not visual_ids:
             raise RuntimeError("SOE could not create a visual storyboard for candidate review.")
@@ -1099,27 +1237,44 @@ def ask_ollama_to_rank(
             "moment is genuinely clip-worthy from these sampled frames. Never promise views. "
             "Candidates:\n" + json.dumps(compact, ensure_ascii=False)
         )
-        body = json.dumps({
+        request = {
             "model": OLLAMA_MODEL,
             "prompt": prompt,
             "images": [image_data],
             "stream": False,
-            "format": "json",
+            "format": VISUAL_VERDICT_SCHEMA,
             "options": {"temperature": 0.1, "num_ctx": 8192},
-        }).encode("utf-8")
+        }
+        if OLLAMA_MODEL.split(":", 1)[0].lower() == "qwen3.5":
+            # This family's Ollama template supports disabling thinking. Ask
+            # for the verdict directly rather than consuming the output budget
+            # on hidden reasoning. Do not send this flag to unrelated models.
+            request["think"] = False
+        body = json.dumps(request).encode("utf-8")
 
         print(
             f"\nAsking local {OLLAMA_MODEL} to visually review "
             f"{len(review_candidates)} GTA highlight candidates..."
         )
-        result = _post_ollama_request(body)
-        raw = result.get("response", "{}")
-        parsed = json.loads(raw)
+        report_process_progress(f"Sending {len(review_candidates)} candidate(s) to local {OLLAMA_MODEL} for visual review")
         by_id = {candidate.index: candidate for candidate in review_candidates}
-        for item in parsed.get("rankings", []):
-            candidate = by_id.get(int(item.get("id", -1)))
-            if candidate is None:
-                continue
+        expected_ids = set(by_id)
+        try:
+            rankings = decode_visual_rankings(_post_ollama_request(body), expected_ids)
+        except VisualVerdictError as first:
+            check_process_cancelled()
+            print(f"Visual review response unusable; retrying once. ({first})")
+            report_process_progress("Local visual response was incomplete; retrying once")
+            request["prompt"] = prompt + "\nReturn only the complete rankings JSON; include every candidate ID exactly once."
+            try:
+                envelope = _post_ollama_request(
+                    json.dumps(request).encode("utf-8"), retry_timeout=VISUAL_RETRY_TIMEOUT,
+                )
+                rankings = decode_visual_rankings(envelope, expected_ids)
+            except VisualVerdictError as second:
+                raise VisualVerdictError(f"Visual verdict still unusable after one retry: {second}") from second
+        for item in rankings:
+            candidate = by_id[item["id"]]
             category = str(item.get("visual_category") or "unrelated_or_unclear").strip().lower()
             confidence = max(0.0, min(1.0, float(item.get("visual_confidence") or 0.0)))
             keep = item.get("keep") is True
@@ -1132,29 +1287,11 @@ def ask_ollama_to_rank(
                 candidate.reason = "Visual QA rejected: " + candidate.visual_reason
                 continue
 
-            rubric_limits = {
-                "hook": 16, "context": 12, "build": 12, "payoff": 18,
-                "emotion": 10, "standalone": 10, "pacing": 8,
-                "integrity": 8, "evidence": 6,
+            raw_breakdown = item["breakdown"]
+            breakdown = {
+                key: round(max(0.0, min(float(limit), float(raw_breakdown[key]))), 1)
+                for key, limit in VISUAL_RUBRIC_LIMITS.items()
             }
-            raw_breakdown = item.get("breakdown")
-            breakdown: dict[str, float] = {}
-            if isinstance(raw_breakdown, dict):
-                for key, limit in rubric_limits.items():
-                    try:
-                        breakdown[key] = round(
-                            max(0.0, min(float(limit), float(raw_breakdown.get(key, 0)))), 1
-                        )
-                    except (TypeError, ValueError):
-                        breakdown[key] = 0.0
-            complete_breakdown = isinstance(raw_breakdown, dict) and all(
-                key in raw_breakdown for key in rubric_limits
-            )
-            if not complete_breakdown:
-                candidate.visual_category = "unverified"
-                candidate.visual_confidence = 0.0
-                candidate.visual_reason = "The visual judge returned an incomplete score breakdown."
-                continue
 
             ai_score = sum(breakdown.values())
             candidate.ai_score = round(ai_score, 1)
@@ -1887,8 +2024,10 @@ def process_twitch_clip(
         check_process_cancelled()
         audio_path = out_dir / "source_audio_16k.wav"
         print(f"\nPolishing {source_platform} clip: {source_title or video.name} ({duration:.1f}s)")
+        report_process_progress("Preparing source audio")
         extract_audio(video, audio_path)
         check_process_cancelled()
+        report_process_progress("Transcribing speech locally")
         segments, words, _language = transcribe(audio_path)
         check_process_cancelled()
         transcript = " ".join(s.text for s in segments).strip()
@@ -1969,6 +2108,7 @@ def process_twitch_clip(
         apply_review_preferences([candidate])
         check_process_cancelled()
         ass_path = out_dir / "clip_01.ass"
+        report_process_progress("Verifying the creator facecam")
         from soe_facecam import detect_facecam_region
         try:
             facecam_region = detect_facecam_region(
@@ -1989,6 +2129,7 @@ def process_twitch_clip(
             f"({facecam_region.get('face_hits')}/{facecam_region.get('sample_count')} samples); "
             "adding it as a reaction inset."
         )
+        report_process_progress("Rendering the verified clip and captions")
         output_path = export_clip(
             video,
             candidate,
@@ -2092,19 +2233,23 @@ def process_video(video: Path, clip_seconds: int = DEFAULT_CLIP_SECONDS,
         print(f"SOE GTA CLIP FACTORY: {video.name}")
         print(f"Duration: {duration / 60:.1f} minutes")
         print("Extracting streamer audio...")
+        report_process_progress("Preparing source audio")
         extract_audio(video, audio_path)
         check_process_cancelled()
 
         print("Analyzing dialogue and speech timestamps...")
+        report_process_progress("Transcribing speech locally")
         segments, words, language = transcribe(audio_path)
         check_process_cancelled()
         print(f"Transcribed {len(segments)} speech segments. Language: {language}")
 
         print("Measuring audio peaks for reactions, impacts and gameplay events...")
+        report_process_progress("Measuring audio peaks")
         audio_profile = read_audio_energy_profile(audio_path)
         check_process_cancelled()
 
         print("Detecting visual scene changes...")
+        report_process_progress("Finding scene changes and candidate moments")
         scene_times = scene_boundaries(video)
         check_process_cancelled()
 
@@ -2157,6 +2302,7 @@ def process_video(video: Path, clip_seconds: int = DEFAULT_CLIP_SECONDS,
         apply_review_preferences(candidates)
         check_process_cancelled()
 
+        report_process_progress("Verifying creator facecam in reviewed candidates")
         # Verify the creator's persistent corner facecam before selecting clips.
         # Do this across the candidate pool so a weak top-ranked window cannot hide
         # a lower-ranked, genuinely usable reaction.
@@ -2201,6 +2347,7 @@ def process_video(video: Path, clip_seconds: int = DEFAULT_CLIP_SECONDS,
         exported = []
         for i, candidate in enumerate(selected, 1):
             check_process_cancelled()
+            report_process_progress(f"Rendering verified clip {i}/{len(selected)} with captions")
             result = export_clip(
                 video, candidate, words, i, out_dir,
                 facecam_region=facecam_regions.get(candidate.index),
