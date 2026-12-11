@@ -1,5 +1,10 @@
 name: SOE CI
 
+# New commits supersede older validation runs for the same branch.
+concurrency:
+  group: soe-ci-${{ github.ref }}
+  cancel-in-progress: true
+
 on:
   push:
     branches: [main]
