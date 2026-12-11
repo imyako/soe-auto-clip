@@ -4,6 +4,8 @@
 
 <img src="assets/soe-mark.svg" alt="SOE mark" width="68" />
 
+<img src="assets/soe-features.svg" alt="Static SOE feature strip: Auto Clip, AI Edit, Captions, Music and SFX, editorial score, YouTube publishing, and native Windows/macOS apps" width="100%" />
+
 # SOE — Stream Optimization Engine
 
 **A YaKo creator-studio product**
