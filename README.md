@@ -35,7 +35,7 @@ SOE is a local-first clip discovery and editing application. It scouts public GT
 | **Discovery** | Searches configured GTA creator/highlight queries and ranks public candidates by freshness and view momentum. |
 | **Moment analysis** | Combines transcript, pacing, scene changes, and audio-event evidence to identify candidate moments. |
 | **Vertical editing** | Builds short-form edits with captions and a mobile-first frame. |
-| **GTA learning** | Stores local keep/reject feedback and applies small, explainable preference adjustments to future rankings. |
+| **GTA learning** | Combines creator feedback with verified per-video YouTube Analytics after a minimum sample threshold; adjustments stay local, bounded, and explainable. |
 | **Shorts music research** | Reads public YouTube Shorts chart data and recommends tracks by clip style. The licensed track is selected in YouTube's Shorts Audio Picker. |
 | **Publishing** | Supports user-authorized YouTube uploads through the official Data API when the selected music workflow permits it. |
 | **Local dashboard** | Brings scouting status, outputs, music recommendations, publishing settings, and learning feedback together. |
@@ -71,15 +71,15 @@ Audience-performance learning is a separate milestone: SOE must connect the crea
 
 ## Windows installation
 
-### One-file installer
+### Windows application
 
-1. Install **Python 3.11 or newer**.
-2. Install **FFmpeg** and make sure both `ffmpeg` and `ffprobe` are available on PATH.
-3. Download and run **[INSTALL_SOE.bat](https://raw.githubusercontent.com/imyako/soe-auto-clip/main/INSTALL_SOE.bat)**.
-4. The installer downloads the latest stable Windows package, verifies its SHA-256 checksum, installs under your user profile, and creates a Start Menu shortcut.
-5. Launch SOE. The first run creates an isolated `.venv` and installs Python dependencies.
+1. Download **SOE-Setup.exe** from [the latest release](https://github.com/imyako/soe-auto-clip/releases/latest).
+2. Run the installer. It installs SOE, FFmpeg, FFprobe, and yt-dlp and creates a Start Menu shortcut.
+3. Open **SOE Auto-Clip** from the Start Menu. The shortcut checks for a verified update before launching the app.
 
-No administrator rights are normally required. An internet connection is required for the first setup and updates.
+You do not need to install Python or FFmpeg separately. SOE keeps settings, credentials, downloads, and rendered clips under your local application data so app updates do not overwrite them. The first transcription may download the selected Whisper model. A local Ollama installation is optional; SOE can continue without it.
+
+The repository's source/developer workflow remains available below for contributors who prefer to run the Python scripts directly.
 
 ### Run from a source checkout
 
@@ -96,23 +96,17 @@ SOE starts its first discovery and editing run shortly after launch. By default,
 ### YouTube discovery
 SOE's public YouTube discovery does not require connecting a YouTube account. It does not use browser cookies or bypass private, age-gated, DRM-protected, or sign-in-only sources. Only process sources you have permission to use.
 
-### Google / YouTube publishing
-1. Open [Google Cloud Credentials](https://console.cloud.google.com/apis/credentials).
-2. Select or create a project and enable **YouTube Data API v3**.
-3. Create an OAuth Client ID with application type **Desktop app**.
-4. Download the JSON file.
-5. In SOE, select the file and choose **Import file & connect Google**.
+### Google / YouTube publishing and learning
+YouTube requires channel-owner authorization. For automatic upload and audience learning, connect your channel once from SOE using a Google Desktop OAuth client. The Google Cloud project needs **YouTube Data API v3** and **YouTube Analytics API** enabled, with upload and read-only Analytics access authorized.
 
-SOE validates and stores the credential locally, then starts Google sign-in. Google still requires the one-time project and client creation. New uploads default to **Private**.
+SOE stores the credential and token locally. New uploads default to **Private**. When an upload succeeds, SOE links its output ID to the returned YouTube video ID and can collect per-video analytics without manual ID entry.
 
 ### Shorts music
-SOE can discover charting songs and recommend matches, but the official Shorts catalog is not exposed as a track-selection feature in the YouTube upload API. In **Official YouTube Shorts music** mode, SOE leaves the song out of the rendered file and holds API uploads so the creator can add the licensed song through YouTube's Shorts Audio Picker. Track availability and permitted duration vary. Local or original music modes have different upload behavior; only use music you own or are licensed to use.
+The default workflow generates an original instrumental and can automatically upload the finished edit through your authorized channel. SOE can also discover charting songs and recommend matches. The official Shorts catalogue is not exposed as a track-selection feature in the YouTube upload API; choosing **Official YouTube Shorts music** is an optional recommended exception that holds the clip for the creator to add licensed audio through YouTube's Shorts Audio Picker.
 
 ## The learning system
 
-SOE starts with **GTA-only preference learning**. The local learner records creator feedback and makes bounded ranking adjustments for clip styles. It is not currently retraining the underlying language or vision model.
-
-The next learning milestone is creator-authorized YouTube Analytics integration. The intended signals include engaged views, stayed-to-watch, average view duration, average percentage viewed, likes, shares, comments, and subscribers gained — only when the platform exposes the metric for the authorized channel. Missing metrics must remain missing, not be treated as zero.
+SOE uses two separate learning signals. Creator keep/reject feedback updates local style preferences. Audience-performance learning links each SOE output to a YouTube video, imports daily metrics for the first full day and first seven full reporting days, and compares clips within the local cohort. Audience adjustments remain off until at least five videos each have a complete seven-day report and at least 30 engaged views. Adjustments are bounded and sample-size weighted; missing metrics are never treated as zero. This updates ranking preferences, not the underlying language or vision model weights.
 
 See [SOE Clipping Skill](SOE_CLIPPING_SKILL.md) and [Learning Roadmap](docs/ROADMAP.md).
 
@@ -127,9 +121,13 @@ soe-auto-clip/
 ├── CHANGELOG.md
 ├── CONTRIBUTING.md
 ├── SECURITY.md
+├── soe_app.py                # Packaged Windows app entry point
+├── soe_bootstrap.py           # Verified automatic updater
+├── soe_paths.py               # Shared source/installed data paths
 ├── soe_twitch_auto_ingest.py
 ├── soe_clip_factory.py
 ├── soe_learning.py
+├── soe_youtube_analytics.py
 ├── soe_automation.py
 ├── soe_music_trends.py
 ├── soe_youtube_uploader.py
@@ -180,7 +178,7 @@ No license file has been published for this repository. GitHub visibility alone 
 
 ## Project status
 
-SOE is actively being developed. CI and package checks are automated, but those checks are not a substitute for validating the full editing and publishing workflow on the target Windows PC. Performance-based learning and reliable end-to-end editing remain active engineering milestones.
+SOE is actively being developed. The Windows release is built as a native app and a single installer, with bundled media utilities and a verified update check. CI and package checks are automated, but they are not a substitute for validating the full editing and publishing workflow on a real Windows PC.
 
 ---
 
