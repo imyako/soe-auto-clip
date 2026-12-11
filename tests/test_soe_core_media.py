@@ -101,6 +101,67 @@ class NativeMediaProbeTests(unittest.TestCase):
         self.assertEqual(result.stdout, "ffmpeg version test")
         self.assertEqual(run.call_args.args[0], ["ffmpeg", "-version"])
 
+    def test_build_candidate_windows_uses_one_rust_batch(self) -> None:
+        expected = [{
+            "id": 1, "start": 0.0, "end": 45.0,
+            "transcript": "Opening moment", "scene_changes": 2, "audio_score": 3.0,
+        }]
+        completed = SimpleNamespace(stdout=json.dumps(expected))
+        segments = [{"start": 0.0, "end": 15.0, "text": "Opening moment"}]
+        with patch.object(soe_core, "_engine_executable", return_value=Path("/fake/soe-core")), patch.object(
+            soe_core.subprocess, "run", return_value=completed
+        ) as run:
+            result = soe_core.build_candidate_windows(
+                duration=60.0,
+                clip_seconds=45,
+                segments=segments,
+                scene_times=[5.0, 20.0],
+                audio_profile={"rms": [1.0, 2.0], "p90": 2.0},
+            )
+        self.assertEqual(result, expected)
+        self.assertEqual(run.call_count, 1)
+        self.assertEqual(run.call_args.args[0][-1], "build-candidate-windows")
+        payload = json.loads(run.call_args.kwargs["input"])
+        self.assertEqual(payload["segments"], segments)
+        self.assertEqual(payload["scene_times"], [5.0, 20.0])
+
+    def test_build_candidate_windows_python_fallback_preserves_evidence(self) -> None:
+        segments = [
+            {"start": 0.0, "end": 20.0, "text": "Opening"},
+            {"start": 18.0, "end": 50.0, "text": "The payoff"},
+            {"start": 50.0, "end": 80.0, "text": "Final moment"},
+        ]
+        with patch.object(soe_core, "_engine_executable", return_value=None):
+            rows = soe_core.build_candidate_windows(
+                duration=80.0,
+                clip_seconds=45,
+                segments=segments,
+                scene_times=[10.0, 20.0, 40.0, 55.0],
+                audio_profile={"rms": [10.0] * 80, "p90": 10.0},
+            )
+        self.assertEqual(len(rows), 4)
+        self.assertEqual(rows[0]["transcript"], "Opening The payoff")
+        self.assertEqual(rows[0]["scene_changes"], 3)
+        self.assertEqual(rows[0]["audio_score"], 2.0)
+        self.assertEqual(rows[-1]["start"], 35.0)
+        self.assertEqual(rows[-1]["transcript"], "The payoff Final moment")
+
+    def test_build_candidate_windows_falls_back_on_invalid_rust_output(self) -> None:
+        segments = [{"start": 0.0, "end": 20.0, "text": "First scene"}]
+        completed = SimpleNamespace(stdout="[]")
+        with patch.object(soe_core, "_engine_executable", return_value=Path("/fake/soe-core")), patch.object(
+            soe_core.subprocess, "run", return_value=completed
+        ):
+            rows = soe_core.build_candidate_windows(
+                duration=60.0,
+                clip_seconds=45,
+                segments=segments,
+                scene_times=[],
+                audio_profile={},
+            )
+        self.assertEqual(len(rows), 2)
+        self.assertEqual(rows[0]["transcript"], "First scene")
+
     def test_probe_media_rejects_missing_file(self) -> None:
         with tempfile.TemporaryDirectory() as folder:
             missing = Path(folder) / "missing.mp4"
