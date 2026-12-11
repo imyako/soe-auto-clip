@@ -16,10 +16,10 @@ SOE is a Windows-first gaming clip discovery, editing, and publishing applicatio
 ## First-time Windows setup
 
 1. Install Python 3.11+ and FFmpeg (including `ffprobe`) and ensure they are on PATH.
-2. Download the SOE source files from this repository into one folder.
-3. Run `START_SOE.bat`. It checks for a stable update, creates `.venv`, installs or updates the Python dependencies, and starts the local dashboard. Dependency installation is skipped on later launches unless `requirements.txt` changes.
+2. Download and run the one-file [`INSTALL_SOE.bat`](https://raw.githubusercontent.com/imyako/soe-auto-clip/main/INSTALL_SOE.bat). It downloads the latest Windows package, verifies its SHA-256 checksum, installs under your user profile without administrator rights, creates a Start Menu shortcut, and starts SOE.
+3. On first launch, SOE creates its isolated `.venv` and installs the Python dependencies. This requires an internet connection; dependency installation is skipped on later launches unless `requirements.txt` changes.
 
-The first dependency setup requires an internet connection. FFmpeg is a separate Windows program and must be installed on the system; SOE warns when `ffmpeg` or `ffprobe` is missing.
+FFmpeg is a separate Windows program and must be installed on the system; SOE warns when `ffmpeg` or `ffprobe` is missing.
 
 The updater checks the latest stable GitHub Release. If no release exists yet, it safely starts the current local copy. Once a release is published, it verifies the SHA-256 asset, backs up replaced files, preserves local settings/media/credentials, and installs the release.
 
