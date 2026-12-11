@@ -14,7 +14,7 @@ There is no separate Homebrew, Python, FFmpeg, FFprobe, yt-dlp, or Deno installa
 
 **Opening SOE does not start a scan.** The dashboard loads and waits for you to click **Scan**. Scheduled scouting is disabled by default; you can explicitly enable a 1, 3, 6, 12, or 24-hour interval in the dashboard. After you enable a schedule, its first run waits the full selected interval.
 
-The **SOE setup check** panel reports whether the bundled yt-dlp, Deno, FFmpeg, FFprobe, and native Rust core are ready, including executable versions. YouTube discovery uses `Contents/MacOS/tools/yt-dlp` with the bundled `Contents/MacOS/tools/deno` runtime. The dashboard includes **Test YouTube discovery**, a metadata-only check that does not download or edit videos. Twitch discovery and processing are optional and require a valid connected Twitch account.
+The **SOE setup check** panel reports whether the bundled yt-dlp, Deno, FFmpeg, FFprobe, and native Rust core are ready, including executable versions. YouTube discovery uses `Contents/MacOS/tools/yt-dlp` with the bundled `Contents/MacOS/tools/deno` runtime. The dashboard includes **Test YouTube discovery**, a metadata-only check that does not download or edit videos. Twitch discovery reads the public GTA VI category clip directory, and public clip downloads use yt-dlp. Neither step requires a Twitch account, Client ID, OAuth token, or channel permissions.
 
 The Whisper speech model is downloaded automatically the first time SOE starts editing a clip. This download is separate from source discovery. A local Ollama installation is optional; transcript-based ranking remains available without it.
 
