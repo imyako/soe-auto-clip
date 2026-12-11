@@ -486,8 +486,11 @@ def search_youtube_with_diagnostics(
     """Search YouTube without suppressing extractor errors and explain empty results."""
     if sort_by not in {"relevance", "date"}:
         raise ValueError("YouTube search sort must be relevance or date.")
-    prefix = "ytsearchdate" if sort_by == "date" else "ytsearch"
-    search_url = f"{prefix}{YT_RESULTS_PER_QUERY}:{query}"
+    # yt-dlp does not expose ytsearchdate as a valid URL scheme in all
+    # bundled builds. Use the supported ytsearch extractor for both modes;
+    # publication dates are validated and newest-first ranking is applied
+    # locally after metadata is returned.
+    search_url = f"ytsearch{YT_RESULTS_PER_QUERY}:{query}"
     command = yt_dlp_command() + youtube_runtime_args() + [
         "--skip-download", "--dump-single-json",
         "--quiet", "--no-progress",

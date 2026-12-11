@@ -24,7 +24,7 @@ class DiscoveryTests(unittest.TestCase):
         self.assertGreater(item['trend_score'], item['raw_trend_score'])
         self.assertEqual(item['views'], 1200)
 
-    def test_date_sort_uses_yt_dlp_date_search_and_explicit_deno(self):
+    def test_date_sort_uses_supported_search_extractor_and_explicit_deno(self):
         completed = subprocess.CompletedProcess(['yt-dlp'], 0, '{}', '')
         with (
             patch.object(backend, 'yt_dlp_command', return_value=['yt-dlp']),
@@ -36,7 +36,8 @@ class DiscoveryTests(unittest.TestCase):
         args = run.call_args.args[0]
         self.assertIn('--js-runtimes', args)
         self.assertIn('deno:/app/tools/deno', args)
-        self.assertIn(f'ytsearchdate{backend.YT_RESULTS_PER_QUERY}:GTA 6 funny moments', args)
+        self.assertIn(f'ytsearch{backend.YT_RESULTS_PER_QUERY}:GTA 6 funny moments', args)
+        self.assertFalse(any(str(arg).startswith("ytsearchdate") for arg in args))
         self.assertNotIn('--ignore-errors', args)
         self.assertNotIn('--no-warnings', args)
 

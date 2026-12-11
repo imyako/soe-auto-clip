@@ -1063,6 +1063,23 @@ def build_technical_qa_record(
     }
 
 
+def build_vertical_video_filter(ass_name: str, burn_captions: bool = True) -> str:
+    """Build a full-frame 9:16 edit instead of the legacy blurred-background layout.
+
+    Landscape footage is center-cropped to fill the vertical canvas. Portrait
+    footage is scaled to fill with no duplicate blurred layer or inset frame.
+    Subject-aware crop tracking can refine the crop center in a later pass.
+    """
+    filters = [
+        "scale=1080:1920:force_original_aspect_ratio=increase:flags=lanczos",
+        "crop=1080:1920",
+        "setsar=1",
+    ]
+    if burn_captions:
+        filters.append(f"subtitles={ass_name}:original_size=1080x1920")
+    return "[0:v]" + ",".join(filters) + "[v]"
+
+
 def export_clip(video: Path, clip: Candidate, words: list[dict[str, Any]], index: int, out_dir: Path) -> Path:
     ass_name = f"clip_{index:02d}.ass"
     ass_path = out_dir / ass_name
@@ -1078,18 +1095,10 @@ def export_clip(video: Path, clip: Candidate, words: list[dict[str, Any]], index
     if words:
         write_srt(words, clip.start, clip.end, srt_path)
 
-    # Preserve the complete horizontal gameplay frame in a centered foreground;
-    # use a blurred full-screen duplicate as the vertical background.
-    video_filter = "[bgv][fgv]overlay=(W-w)/2:(H-h)/2"
-    if not source_captions:
-        video_filter += f",subtitles={ass_name}:original_size=1080x1920"
-    filter_complex = (
-        "[0:v]split=2[bg][fg];"
-        "[bg]scale=1080:1920:force_original_aspect_ratio=increase,"
-        "crop=1080:1920,gblur=sigma=24:steps=2,eq=brightness=-0.12:saturation=0.78[bgv];"
-        "[fg]scale=1080:1080:force_original_aspect_ratio=decrease:flags=lanczos[fgv];"
-        f"{video_filter}[v]"
-    )
+    # New full-frame vertical treatment: no blurred duplicate and no inset
+    # landscape panel. Keep source-burned captions untouched; otherwise burn
+    # SOE's timed captions inside the platform-safe area.
+    filter_complex = build_vertical_video_filter(ass_name, burn_captions=not source_captions)
     clip_duration = max(0.1, clip.end - clip.start)
     music_mode = configured_music_mode()
     music_volume = configured_music_volume()

@@ -12,11 +12,25 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 from soe_clip_factory import (  # noqa: E402
     Candidate,
     build_technical_qa_record,
+    build_vertical_video_filter,
     source_segment_fingerprint,
 )
 
 
 class RenderTechnicalQATests(unittest.TestCase):
+    def test_new_vertical_editor_fills_frame_without_blurred_inset_layers(self) -> None:
+        filters = build_vertical_video_filter("clip_01.ass", burn_captions=True)
+        self.assertIn("scale=1080:1920:force_original_aspect_ratio=increase", filters)
+        self.assertIn("crop=1080:1920", filters)
+        self.assertIn("subtitles=clip_01.ass", filters)
+        self.assertNotIn("gblur", filters)
+        self.assertNotIn("split=2", filters)
+        self.assertNotIn("overlay=", filters)
+
+    def test_vertical_editor_can_preserve_source_burned_captions(self) -> None:
+        filters = build_vertical_video_filter("clip_01.ass", burn_captions=False)
+        self.assertNotIn("subtitles=", filters)
+
     def setUp(self) -> None:
         self.temp = tempfile.TemporaryDirectory()
         self.root = Path(self.temp.name)
