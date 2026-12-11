@@ -36,6 +36,19 @@ class ScanCancellationTests(unittest.TestCase):
         stop_tree.assert_called_once_with(process)
         process.communicate.assert_called_once()
 
+    def test_cancel_flag_set_while_communicate_returns_is_not_a_render_failure(self) -> None:
+        process = Mock()
+        process.returncode = -9
+        process.communicate.return_value = ("", "")
+
+        cancel_checks = iter([False, True])
+        soe_core.configure_process_control(cancel_checker=lambda: next(cancel_checks))
+        with patch("soe_core.subprocess.Popen", return_value=process), patch(
+            "soe_core._stop_command_tree"
+        ):
+            with self.assertRaisesRegex(InterruptedError, "Scan cancelled by user"):
+                soe_core._run_observed_command(["fake-media-tool"], timeout=5)
+
     def test_observed_tool_process_respects_timeout(self) -> None:
         process = Mock()
         process.poll.return_value = None
