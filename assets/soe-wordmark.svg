@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 330" role="img" aria-labelledby="title desc">
+  <title id="title">SOE — Stream Optimization Engine</title>
+  <desc id="desc">Metallic SOE wordmark with a violet orbital ring and the Stream Optimization Engine tagline.</desc>
+  <defs>
+    <linearGradient id="silver" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#fff"/><stop offset=".45" stop-color="#bfc4d7"/><stop offset=".72" stop-color="#f6f1ff"/><stop offset="1" stop-color="#8586a6"/>
+    </linearGradient>
+    <linearGradient id="violet" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#e5caff"/><stop offset=".55" stop-color="#a66bff"/><stop offset="1" stop-color="#6846db"/>
+    </linearGradient>
+    <filter id="softGlow" x="-20%" y="-35%" width="140%" height="170%">
+      <feGaussianBlur stdDeviation="5" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge>
+    </filter>
+  </defs>
+  <path d="M156 156C230 5 684 -4 838 118c44 35 48 76 15 104" fill="none" stroke="url(#violet)" stroke-width="9" stroke-linecap="round" opacity=".9" filter="url(#softGlow)"/>
+  <path d="M155 166C265 240 735 240 845 166" fill="none" stroke="url(#violet)" stroke-width="5" stroke-linecap="round" opacity=".82"/>
+  <text x="500" y="190" text-anchor="middle" font-family="Arial Black,Arial,Helvetica,sans-serif" font-size="168" font-weight="900" font-style="italic" letter-spacing="7" fill="url(#silver)" stroke="#6a5a8d" stroke-width="1.5" paint-order="stroke">SOE</text>
+  <path d="M462 55l15-29 23 22 24-34 24 37" fill="none" stroke="url(#violet)" stroke-width="7" stroke-linecap="round" stroke-linejoin="round" filter="url(#softGlow)"/>
+  <path d="M488 75l12 13 12-13" fill="none" stroke="#d7c0ff" stroke-width="4" stroke-linecap="round"/>
+  <text x="500" y="300" text-anchor="middle" font-family="Arial,Helvetica,sans-serif" font-size="22" font-weight="700" letter-spacing="8" fill="#d8d5e8">STREAM OPTIMIZATION ENGINE</text>
+</svg>
