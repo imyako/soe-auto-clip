@@ -35,7 +35,7 @@ packaging references and both platform builds before moving a bundled file.
 - Do not push feature work or bug fixes directly to `main`; every bug fix goes through a PR.
 - Do not rewrite or force-push the shared `main` history.
 - Keep one PR focused on one user-visible outcome.
-- Release builds must not delete older releases or tags. Older installers are rollback artifacts.
+- Preserve stable releases and source tags as rollback targets. After a replacement Preview passes startup checks and both installer downloads are verified, retire only the superseded public Preview release entries. Do not delete their tags, alter Latest, or change an installed app or its data.
 - Do not publish a release until the relevant CI and packaging jobs pass.
 
 ## Quality bar
