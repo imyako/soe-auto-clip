@@ -11,7 +11,7 @@ class ReleasePackagingTests(unittest.TestCase):
         workflow = (ROOT / ".github" / "workflows" / "release.yml").read_text(encoding="utf-8")
         self.assertIn('$denoVersion = "v2.9.9"', workflow)
         self.assertIn('DENO_VERSION="v2.9.9"', workflow)
-        self.assertIn("DENO_ARCH=\"aarch64\"", workflow)
+        self.assertIn("DENO_ARCH=\\"aarch64\\"", workflow)
         self.assertIn('deno-$DENO_ARCH-apple-darwin', workflow)
         self.assertIn("deno-x86_64-pc-windows-msvc", workflow)
         self.assertIn('efdeb5d780faba02b4af2dddaaae6b360c188f97f0e43774df56e0240b7aeade', workflow)
@@ -28,19 +28,26 @@ class ReleasePackagingTests(unittest.TestCase):
     def test_installer_and_macos_bundle_include_deno(self) -> None:
         installer = (ROOT / "installer" / "SOE.iss").read_text(encoding="utf-8")
         workflow = (ROOT / ".github" / "workflows" / "release.yml").read_text(encoding="utf-8")
-        self.assertIn(r'Source: "..\dist\tools\deno.exe"', installer)
+        self.assertIn(r'Source: "..\\dist\\tools\\deno.exe"', installer)
         self.assertIn('cp "$DENO_EXTRACT/deno" "$APP_MACOS/tools/deno"', workflow)
         self.assertIn('chmod +x "$APP_MACOS/tools/yt-dlp" "$APP_MACOS/tools/deno"', workflow)
+
+    def _assert_current_discovery_smoke(self, workflow: str, smoke: str) -> None:
+        self.assertIn("python scripts/youtube_discovery_smoke.py", workflow)
+        self.assertIn("--js-runtimes", smoke)
+        self.assertIn("--skip-download", smoke)
+        self.assertIn('"search_query": "GTA 6 gameplay"', smoke)
+        self.assertIn('"sp": "EgIIAw=="', smoke)
+        self.assertIn('"youtube:approximate_date"', smoke)
+        self.assertIn('"--playlist-items"', smoke)
+        self.assertNotIn("ytsearch3:GTA 6 gameplay", smoke)
 
     def test_windows_release_invokes_shared_bundled_youtube_smoke(self) -> None:
         workflow = (ROOT / ".github" / "workflows" / "release.yml").read_text(encoding="utf-8")
         smoke = (ROOT / "scripts" / "youtube_discovery_smoke.py").read_text(encoding="utf-8")
-        self.assertIn("python scripts/youtube_discovery_smoke.py", workflow)
         self.assertIn("--yt-dlp dist/tools/yt-dlp.exe", workflow)
         self.assertIn("--deno dist/tools/deno.exe", workflow)
-        self.assertIn("ytsearch3:GTA 6 gameplay", smoke)
-        self.assertIn("--js-runtimes", smoke)
-        self.assertIn("--skip-download", smoke)
+        self._assert_current_discovery_smoke(workflow, smoke)
 
     def test_release_stays_draft_until_all_platform_assets_are_present(self) -> None:
         workflow = (ROOT / ".github" / "workflows" / "release.yml").read_text(encoding="utf-8")
@@ -50,7 +57,7 @@ class ReleasePackagingTests(unittest.TestCase):
         self.assertIn('--target $target', workflow)
         self.assertNotIn('softprops/action-gh-release', workflow)
         self.assertIn("needs: macos-package", workflow)
-        self.assertIn("gh release edit \"$CURRENT_TAG\" --repo \"$REPOSITORY\" --draft=false --latest", workflow)
+        self.assertIn('gh release edit "$CURRENT_TAG" --repo "$REPOSITORY" --draft=false --latest', workflow)
         self.assertIn("SOE-Setup.exe", workflow)
         self.assertIn("SOE-macOS-arm64.zip", workflow)
         self.assertIn("SOE-macOS-x64.zip", workflow)
@@ -58,12 +65,9 @@ class ReleasePackagingTests(unittest.TestCase):
     def test_macos_release_invokes_shared_bundled_youtube_smoke(self) -> None:
         workflow = (ROOT / ".github" / "workflows" / "release.yml").read_text(encoding="utf-8")
         smoke = (ROOT / "scripts" / "youtube_discovery_smoke.py").read_text(encoding="utf-8")
-        self.assertIn("python scripts/youtube_discovery_smoke.py", workflow)
         self.assertIn('--yt-dlp "$APP_MACOS/tools/yt-dlp"', workflow)
         self.assertIn('--deno "$APP_MACOS/tools/deno"', workflow)
-        self.assertIn("ytsearch3:GTA 6 gameplay", smoke)
-        self.assertIn("--js-runtimes", smoke)
-        self.assertIn("--skip-download", smoke)
+        self._assert_current_discovery_smoke(workflow, smoke)
         self.assertIn("no usable YouTube search entries", smoke)
 
     def test_macos_packaged_smoke_reports_logs_before_failing(self) -> None:
