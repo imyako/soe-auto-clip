@@ -217,7 +217,7 @@ def _python_audio_profile(media_path: Path) -> dict[str, Any]:
 
 
 def audio_profile(path: str | Path) -> dict[str, Any]:
-    """Compute one-second WAV RMS/peak windows in Rust, with a NumPy fallback."""
+    """Compute one-second WAV RMS/peak windows in Rust, with a standard-library fallback."""
     media_path = Path(path).expanduser()
     if not media_path.is_file():
         raise FileNotFoundError(f"Audio file not found: {media_path}")
