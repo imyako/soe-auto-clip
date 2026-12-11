@@ -74,6 +74,9 @@ class Candidate:
     style_tags: list[str]
     audio_score: float
     score_breakdown: dict[str, float] = field(default_factory=dict)
+    visual_category: str = "unverified"
+    visual_confidence: float = 0.0
+    visual_reason: str = ""
 
 
 
@@ -687,18 +690,19 @@ def make_candidates(
                 reaction = {"score": 0.0, "signals": []}
         reaction_score = float(reaction.get("score") or 0.0)
         strong_reaction = reaction.get("strong_reaction") is True
+        # SOE's default editorial profile is creator reactions, not generic GTA
+        # gameplay. Never send ordinary gameplay/story dialogue to the exporter.
         if not strong_reaction:
-            # Reaction mode is deliberately strict: gameplay/cutscene dialogue,
-            # audio peaks, and generic commentary are not streamer reactions.
             continue
         style_tags = infer_style_tags(
             transcript, float(window["end"]) - float(window["start"]), cuts
         )
-        score = min(100.0, score + reaction_score * 2.5)
-        reaction_label = ", ".join(str(value) for value in reaction.get("signals", [])[:3])
-        reason = "streamer reaction" + (f": {reaction_label}" if reaction_label else "") + "; " + reason
-        if "streamer_reaction" not in style_tags:
-            style_tags.append("streamer_reaction")
+        if strong_reaction:
+            score = min(100.0, score + reaction_score * 2.5)
+            reaction_label = ", ".join(str(value) for value in reaction.get("signals", [])[:3])
+            reason = "creator reaction: " + (reaction_label or "strong reaction speech") + "; " + reason
+            if "streamer_reaction" not in style_tags:
+                style_tags.append("streamer_reaction")
         if score <= 0:
             continue
         candidates.append(Candidate(
@@ -714,19 +718,141 @@ def make_candidates(
             audio_score=audio_score
         ))
 
-    reaction_candidates = [
-        candidate for candidate in candidates
-        if "streamer_reaction" in candidate.style_tags
-    ]
-    # SOE is configured for creator-reaction edits, not generic gameplay
-    # recaps. Do not silently fall back to cutscenes or random windows.
-    if not reaction_candidates:
-        return []
-    candidates = reaction_candidates
+    # Keep both gameplay and creator-reaction candidates. The visual editorial
+    # judge will distinguish a memorable event from routine story/gameplay filler.
 
     candidates.sort(key=lambda candidate: candidate.heuristic_score, reverse=True)
     # Keep AI review bounded even for multi-hour streams.
     return candidates[:120]
+
+
+def build_candidate_visual_contact_sheet(
+    video: Path,
+    candidates: list[Candidate],
+    *,
+    max_candidates: int = 12,
+) -> tuple[str, list[int]]:
+    """Create a labeled visual storyboard for local multimodal editorial review.
+
+    Each candidate card contains four frames sampled across its own time range.
+    The sheet is sent to the local vision model together with candidate IDs and
+    transcripts so ordinary cutscene setup can be distinguished from an actual
+    gameplay event, funny beat, story payoff, or creator reaction.
+    """
+    import base64
+    import cv2
+    import numpy as np
+
+    selected = sorted(
+        candidates, key=lambda item: item.heuristic_score, reverse=True
+    )[:max(1, int(max_candidates))]
+    if not selected:
+        return "", []
+
+    frame_w, frame_h = 160, 90
+    frame_gap = 7
+    card_pad = 9
+    label_h = 22
+    card_w = card_pad * 2 + frame_w * 4 + frame_gap * 3
+    card_h = card_pad * 2 + label_h + frame_h
+    outer_gap = 12
+    columns = 2
+    rows = (len(selected) + columns - 1) // columns
+    canvas = np.full(
+        (outer_gap + rows * (card_h + outer_gap),
+         outer_gap + columns * (card_w + outer_gap), 3),
+        28, dtype=np.uint8,
+    )
+    capture = cv2.VideoCapture(str(video))
+    if not capture.isOpened():
+        capture.release()
+        raise RuntimeError(f"Could not open source video for visual review: {video.name}")
+
+    try:
+        fps = float(capture.get(cv2.CAP_PROP_FPS) or 0.0)
+        frame_count = int(capture.get(cv2.CAP_PROP_FRAME_COUNT) or 0)
+        if fps <= 0.0 or frame_count <= 0:
+            raise RuntimeError("Source video has no usable frame timeline for visual review.")
+
+        sample_fractions = (0.12, 0.38, 0.62, 0.88)
+        for position, candidate in enumerate(selected):
+            check_process_cancelled()
+            col = position % columns
+            row = position // columns
+            x0 = outer_gap + col * (card_w + outer_gap)
+            y0 = outer_gap + row * (card_h + outer_gap)
+            cv2.rectangle(
+                canvas, (x0, y0), (x0 + card_w, y0 + card_h),
+                (48, 48, 58), thickness=-1,
+            )
+            cv2.putText(
+                canvas,
+                f"CANDIDATE {candidate.index}  {candidate.start:.1f}-{candidate.end:.1f}s",
+                (x0 + card_pad, y0 + 16),
+                cv2.FONT_HERSHEY_SIMPLEX, 0.42, (238, 238, 248), 1,
+                cv2.LINE_AA,
+            )
+            span = max(0.1, candidate.end - candidate.start)
+            for frame_index, fraction in enumerate(sample_fractions):
+                check_process_cancelled()
+                timestamp = candidate.start + span * fraction
+                capture.set(cv2.CAP_PROP_POS_MSEC, timestamp * 1000.0)
+                ok, frame = capture.read()
+                if ok and frame is not None:
+                    height, width = frame.shape[:2]
+                    target_ratio = frame_w / frame_h
+                    if width > 0 and height > 0:
+                        scale = max(frame_w / width, frame_h / height)
+                        resized = cv2.resize(
+                            frame,
+                            (max(frame_w, int(width * scale)),
+                             max(frame_h, int(height * scale))),
+                            interpolation=cv2.INTER_AREA,
+                        )
+                        ry, rx = resized.shape[:2]
+                        sx = max(0, (rx - frame_w) // 2)
+                        sy = max(0, (ry - frame_h) // 2)
+                        tile = resized[sy:sy + frame_h, sx:sx + frame_w].copy()
+                    else:
+                        tile = np.zeros((frame_h, frame_w, 3), dtype=np.uint8)
+                else:
+                    tile = np.zeros((frame_h, frame_w, 3), dtype=np.uint8)
+                    cv2.putText(
+                        tile, "NO FRAME", (28, 48), cv2.FONT_HERSHEY_SIMPLEX,
+                        0.42, (190, 190, 190), 1, cv2.LINE_AA,
+                    )
+                tile_x = x0 + card_pad + frame_index * (frame_w + frame_gap)
+                tile_y = y0 + label_h + card_pad
+                canvas[tile_y:tile_y + frame_h, tile_x:tile_x + frame_w] = tile
+                cv2.putText(
+                    canvas, f"{timestamp:.1f}s",
+                    (tile_x + 4, tile_y + frame_h - 5),
+                    cv2.FONT_HERSHEY_SIMPLEX, 0.32, (255, 255, 255), 1,
+                    cv2.LINE_AA,
+                )
+        ok, encoded = cv2.imencode(
+            ".jpg", canvas, [int(cv2.IMWRITE_JPEG_QUALITY), 82]
+        )
+        if not ok:
+            raise RuntimeError("OpenCV could not encode the candidate visual storyboard.")
+        return base64.b64encode(encoded.tobytes()).decode("ascii"), [
+            candidate.index for candidate in selected
+        ]
+    finally:
+        capture.release()
+
+
+VISUAL_ACCEPT_CATEGORIES = {"creator_reaction"}
+
+
+def visual_candidate_is_acceptable(candidate: Candidate) -> bool:
+    """Only export visually verified creator reactions in the default profile."""
+    return (
+        candidate.visual_category in VISUAL_ACCEPT_CATEGORIES
+        and "streamer_reaction" in candidate.style_tags
+        and candidate.visual_confidence >= 0.70
+        and bool(candidate.visual_reason.strip())
+    )
 
 
 def _post_ollama_request(body: bytes) -> dict[str, Any]:
@@ -778,90 +904,170 @@ def _post_ollama_request(body: bytes) -> dict[str, Any]:
     return json.loads(bytes(result.get("body") or b"{}").decode("utf-8"))
 
 
-def ask_ollama_to_rank(candidates: list[Candidate]) -> None:
+def ask_ollama_to_rank(
+    candidates: list[Candidate],
+    *,
+    video: Path | None = None,
+) -> None:
+    """Score candidate moments with transcript plus actual sampled video frames."""
     if not candidates:
         return
-    compact = [
-        {"id": c.index, "transcript": c.transcript[:900], "initial_score": c.heuristic_score,
-         "style_tags": c.style_tags, "audio_event_score": c.audio_score}
-        for c in candidates if c.transcript
-    ][:15]
-    if not compact:
+    for candidate in candidates:
+        candidate.visual_category = "unverified"
+        candidate.visual_confidence = 0.0
+        candidate.visual_reason = ""
+
+    if video is None:
+        print("Visual editorial review skipped: no source video was supplied.")
         return
+
     try:
-        from soe_skills import skill_context
-        editorial_skills = skill_context(
-            ["clip-selection", "short-form-editor", "captions", "audio-finishing", "rights-and-publishing", "performance-learning"],
-            max_chars=4200,
+        image_data, visual_ids = build_candidate_visual_contact_sheet(video, candidates)
+        if not image_data or not visual_ids:
+            raise RuntimeError("SOE could not create a visual storyboard for candidate review.")
+        candidates_by_id = {candidate.index: candidate for candidate in candidates}
+        review_candidates = [candidates_by_id[item_id] for item_id in visual_ids]
+        compact = [
+            {
+                "id": c.index,
+                "start_seconds": round(c.start, 2),
+                "end_seconds": round(c.end, 2),
+                "transcript": c.transcript[:900],
+                "initial_score": c.heuristic_score,
+                "style_tags": c.style_tags,
+                "audio_event_score": c.audio_score,
+            }
+            for c in review_candidates
+        ]
+        try:
+            from soe_skills import skill_context
+            editorial_skills = skill_context(
+                ["clip-selection", "short-form-editor", "captions", "audio-finishing",
+                 "rights-and-publishing", "performance-learning"],
+                max_chars=4200,
+            )
+        except (ImportError, OSError, ValueError) as exc:
+            print(f"[SOE skills] Using built-in editorial rubric: {exc}")
+            editorial_skills = ""
+
+        prompt = (
+            editorial_skills + "\n\n"
+            "You are SOE's GTA VI short-form visual editor. Judge the actual video moments, "
+            "not keyword matches or transcript phrasing. You receive one storyboard contact "
+            "sheet: each labeled CANDIDATE card contains four chronological frames sampled "
+            "across that candidate's exact time window. Match the card ID to the candidate "
+            "record with the same id. The transcript and numeric audio score are supporting "
+            "context only; the frames are the primary evidence for what is happening. "
+            "A visible, persistent corner facecam is REQUIRED for this default creator-"
+            "reaction profile. The transcript must contain strong creator-reaction speech; "
+            "the frames must show the creator reacting in a way that fits that speech. "
+            "ACCEPT only creator_reaction: a visible creator reaction, not a game character "
+            "speaking, shouting, laughing, or reacting in a cutscene. "
+            "REJECT gameplay-only clips, action highlights without a creator reaction, "
+            "ordinary story scenes, Jason/Lucia couple scenes, exposition, routine driving, "
+            "generic narration, unrelated footage, and unclear moments. Never mistake an "
+            "in-game face or dialogue for a creator webcam or creator reaction. Do not infer "
+            "the speaker from mixed audio unless the visible facecam supports the reaction. "
+            "Score the full editorial story with hook clarity (16), context (12), "
+            "build/tension (12), payoff (18), emotional value (10), standalone clarity "
+            "(10), pacing (8), integrity (8), and evidence strength (6). "
+            "Return JSON only in this exact shape: "
+            "{\"rankings\":[{\"id\":1,\"keep\":true,"
+            "\"visual_category\":\"creator_reaction\",\"visual_confidence\":0.92,"
+            "\"visual_reason\":\"short description of the visible moment\","
+            "\"score\":80,\"breakdown\":{\"hook\":13,\"context\":10,"
+            "\"build\":9,\"payoff\":15,\"emotion\":8,\"standalone\":8,"
+            "\"pacing\":7,\"integrity\":7,\"evidence\":3},"
+            "\"reason\":\"brief evidence-based editorial reason\"}]}. "
+            "Use one ranking for every supplied candidate. Keep must be false for every "
+            "REJECT category. Confidence is 0.0–1.0 and measures certainty that the "
+            "moment is genuinely clip-worthy from these sampled frames. Never promise views. "
+            "Candidates:\n" + json.dumps(compact, ensure_ascii=False)
         )
-    except (ImportError, OSError, ValueError) as exc:
-        print(f"[SOE skills] Using built-in editorial rubric: {exc}")
-        editorial_skills = ""
-    prompt = (
-        editorial_skills + "\n\n" +
-        "You are SOE's short-form editorial judge. Rank complete moments, not catchy phrases. "
-        "You receive transcript text, a rule-based initial score, style tags, and a numeric "
-        "audio-energy score only. You do NOT receive video frames or actual audio; never claim "
-        "to see a visual event or hear a specific sound. Score only supported evidence. "
-        "Use this 100-point rubric: hook clarity 0-16, context 0-12, build/tension 0-12, "
-        "payoff 0-18, emotional value 0-10, standalone clarity 0-10, pacing 0-8, "
-        "integrity/no misleading edit 0-8, evidence strength 0-6. Penalize filler openings, "
-        "missing context, repeated setup, unresolved promises, weak endings, and unsupported "
-        "claims. 'Wait for it' earns no hook credit unless the moment delivers. Preserve the "
-        "full payoff; do not optimize for shock alone. Return JSON only: "
-        "{\"rankings\":[{\"id\":1,\"score\":80,\"breakdown\":{\"hook\":13,\"context\":10,"
-        "\"build\":9,\"payoff\":15,\"emotion\":8,\"standalone\":8,\"pacing\":7,"
-        "\"integrity\":7,\"evidence\":3},\"reason\":\"brief evidence-based reason\"}]}. "
-        "Breakdown values must stay within their stated limits and add to the score. "
-        "Never promise viral views. Candidates:\n" + json.dumps(compact, ensure_ascii=False)
-    )
-    body = json.dumps({
-        "model": OLLAMA_MODEL,
-        "prompt": prompt,
-        "stream": False,
-        "format": "json",
-        "options": {"temperature": 0.1, "num_ctx": 8192}
-    }).encode("utf-8")
-    try:
-        print(f"\nAsking local {OLLAMA_MODEL} to review the strongest moments...")
+        body = json.dumps({
+            "model": OLLAMA_MODEL,
+            "prompt": prompt,
+            "images": [image_data],
+            "stream": False,
+            "format": "json",
+            "options": {"temperature": 0.1, "num_ctx": 8192},
+        }).encode("utf-8")
+
+        print(
+            f"\nAsking local {OLLAMA_MODEL} to visually review "
+            f"{len(review_candidates)} GTA highlight candidates..."
+        )
         result = _post_ollama_request(body)
         raw = result.get("response", "{}")
         parsed = json.loads(raw)
-        by_id = {c.index: c for c in candidates}
+        by_id = {candidate.index: candidate for candidate in review_candidates}
         for item in parsed.get("rankings", []):
             candidate = by_id.get(int(item.get("id", -1)))
-            if candidate:
-                rubric_limits = {
-                    "hook": 16, "context": 12, "build": 12, "payoff": 18,
-                    "emotion": 10, "standalone": 10, "pacing": 8,
-                    "integrity": 8, "evidence": 6,
-                }
-                raw_breakdown = item.get("breakdown")
-                breakdown: dict[str, float] = {}
-                if isinstance(raw_breakdown, dict):
-                    for key, limit in rubric_limits.items():
-                        try:
-                            breakdown[key] = round(max(0.0, min(float(limit), float(raw_breakdown.get(key, 0)))), 1)
-                        except (TypeError, ValueError):
-                            breakdown[key] = 0.0
-                complete_breakdown = isinstance(raw_breakdown, dict) and all(
-                    key in raw_breakdown for key in rubric_limits
-                )
-                if not complete_breakdown:
-                    # An incomplete model response is not a valid calibrated score.
-                    # Keep the deterministic score instead of guessing missing dimensions.
-                    continue
-                ai_score = sum(breakdown.values())
-                candidate.ai_score = round(ai_score, 1)
-                candidate.score_breakdown = breakdown
-                candidate.final_score = round(
-                    candidate.heuristic_score * 0.45 + ai_score * 0.55, 1
-                )
-                candidate.reason = str(item.get("reason", candidate.reason))[:240]
-    except (urllib.error.URLError, TimeoutError, ValueError, KeyError, TypeError) as exc:
-        print(f"Local AI review unavailable; keeping transcript-based ranking. ({exc})")
-    candidates.sort(key=lambda c: c.final_score, reverse=True)
+            if candidate is None:
+                continue
+            category = str(item.get("visual_category") or "unrelated_or_unclear").strip().lower()
+            confidence = max(0.0, min(1.0, float(item.get("visual_confidence") or 0.0)))
+            keep = item.get("keep") is True
+            visual_reason = str(item.get("visual_reason") or item.get("reason") or "").strip()[:240]
+            if category not in VISUAL_ACCEPT_CATEGORIES or not keep or confidence < 0.58:
+                candidate.visual_category = "rejected"
+                candidate.visual_confidence = confidence
+                candidate.visual_reason = visual_reason or "The sampled frames did not show a strong standalone highlight."
+                candidate.final_score = 0.0
+                candidate.reason = "Visual QA rejected: " + candidate.visual_reason
+                continue
 
+            rubric_limits = {
+                "hook": 16, "context": 12, "build": 12, "payoff": 18,
+                "emotion": 10, "standalone": 10, "pacing": 8,
+                "integrity": 8, "evidence": 6,
+            }
+            raw_breakdown = item.get("breakdown")
+            breakdown: dict[str, float] = {}
+            if isinstance(raw_breakdown, dict):
+                for key, limit in rubric_limits.items():
+                    try:
+                        breakdown[key] = round(
+                            max(0.0, min(float(limit), float(raw_breakdown.get(key, 0)))), 1
+                        )
+                    except (TypeError, ValueError):
+                        breakdown[key] = 0.0
+            complete_breakdown = isinstance(raw_breakdown, dict) and all(
+                key in raw_breakdown for key in rubric_limits
+            )
+            if not complete_breakdown:
+                candidate.visual_category = "unverified"
+                candidate.visual_confidence = 0.0
+                candidate.visual_reason = "The visual judge returned an incomplete score breakdown."
+                continue
+
+            ai_score = sum(breakdown.values())
+            candidate.ai_score = round(ai_score, 1)
+            candidate.score_breakdown = breakdown
+            candidate.visual_category = category
+            candidate.visual_confidence = confidence
+            candidate.visual_reason = visual_reason
+            candidate.final_score = round(
+                candidate.heuristic_score * 0.35
+                + ai_score * 0.45
+                + confidence * 100.0 * 0.20,
+                1,
+            )
+            candidate.reason = (
+                f"{category.replace('_', ' ')}: {visual_reason}; "
+                + str(item.get("reason") or candidate.reason)[:180]
+            )[:420]
+    except InterruptedError:
+        raise
+    except (urllib.error.URLError, TimeoutError, ValueError, KeyError, TypeError, RuntimeError, OSError) as exc:
+        print(f"Visual AI review unavailable; SOE will not auto-export unverified moments. ({exc})")
+        for candidate in candidates:
+            candidate.visual_category = "unverified"
+            candidate.visual_confidence = 0.0
+            candidate.visual_reason = str(exc)[:240]
+            candidate.final_score = 0.0
+
+    candidates.sort(key=lambda c: c.final_score, reverse=True)
 
 def candidate_quality_threshold(candidates: list[Candidate]) -> float:
     """Derive a conservative cutoff from the current candidate score distribution.
@@ -1491,12 +1697,16 @@ def write_report(candidates: list[Candidate], path: Path) -> None:
         writer = csv.writer(handle)
         writer.writerow([
             "rank", "start_seconds", "end_seconds", "editorial_potential",
-            "heuristic_score", "local_ai_score", "audio_event_score", "ai_score_breakdown", "reason", "transcript"
+            "heuristic_score", "local_ai_score", "audio_event_score",
+            "visual_category", "visual_confidence", "visual_reason",
+            "ai_score_breakdown", "reason", "transcript"
         ])
         for rank, c in enumerate(candidates, 1):
             writer.writerow([
                 rank, round(c.start, 2), round(c.end, 2), c.final_score,
-                c.heuristic_score, c.ai_score, c.audio_score, json.dumps(c.score_breakdown, ensure_ascii=False), c.reason, c.transcript
+                c.heuristic_score, c.ai_score, c.audio_score,
+                c.visual_category, c.visual_confidence, c.visual_reason,
+                json.dumps(c.score_breakdown, ensure_ascii=False), c.reason, c.transcript
             ])
 
 
@@ -1598,8 +1808,10 @@ def process_twitch_clip(
         if has_reaction:
             reaction_signals = reaction_context.get("signals") or detected_reaction.get("signals") or []
             reaction_label = ", ".join(str(value) for value in reaction_signals[:3]) or reaction_transcript[:90]
-            reason = "streamer reaction: " + (reaction_label or "speech-confirmed reaction") + "; " + reason
+            reason = "creator reaction: " + (reaction_label or "speech-confirmed reaction") + "; " + reason
             score += reaction_score * 2.5
+        else:
+            reason = "GTA gameplay/story candidate for visual highlight review; " + reason
 
         score = max(0.0, min(100.0, score + audio_score))
         tags = infer_style_tags(transcript, duration, len(scene_times))
@@ -1617,10 +1829,14 @@ def process_twitch_clip(
             style_tags=tags,
             audio_score=audio_score
         )
-        if transcript:
-            check_process_cancelled()
-            ask_ollama_to_rank([candidate])
-            check_process_cancelled()
+        check_process_cancelled()
+        ask_ollama_to_rank([candidate], video=video)
+        check_process_cancelled()
+        if not visual_candidate_is_acceptable(candidate):
+            raise RuntimeError(
+                "SOE skipped this source: the sampled frames did not verify a strong gameplay, "
+                "comedy, story-payoff, or creator-reaction moment."
+            )
         apply_review_preferences([candidate])
         check_process_cancelled()
         ass_path = out_dir / "clip_01.ass"
@@ -1638,11 +1854,8 @@ def process_twitch_clip(
                 print("No persistent corner webcam was found in this source.")
         except Exception as face_error:
             print(f"Face-camera detection unavailable: {str(face_error)[:180]}")
-        if not facecam_region:
-            raise RuntimeError(
-                "Rejected as gameplay-only footage: SOE could not verify a persistent corner facecam. "
-                "Reaction exports require both a clear creator reaction and a visible webcam."
-            )
+        if facecam_region:
+            print("SOE found an optional corner facecam; adding it without obscuring the gameplay.")
         output_path = export_clip(
             video,
             candidate,
@@ -1665,6 +1878,9 @@ def process_twitch_clip(
                 "audio_event_score": candidate.audio_score,
                 "ai_score": candidate.ai_score,
                 "score_breakdown": candidate.score_breakdown,
+                "visual_category": candidate.visual_category,
+                "visual_confidence": candidate.visual_confidence,
+                "visual_reason": candidate.visual_reason,
                 "music": (
                     json.loads(output_path.with_suffix(".render.json").read_text(encoding="utf-8")).get("music", {})
                     if output_path.with_suffix(".render.json").is_file() else {}
@@ -1689,7 +1905,7 @@ def process_twitch_clip(
                 "facecam": {
                     "detected": bool(facecam_region),
                     "region": facecam_region,
-                    "layout": "gameplay_with_facecam_inset" if facecam_region else "gameplay_center_crop",
+                    "layout": "gameplay_with_optional_facecam" if facecam_region else "gameplay_only",
                 },
                 "processing_note": "SOE processed this source for local evaluation. Confirm permission and applicable platform terms before redistribution."
             }], indent=2, ensure_ascii=False),
@@ -1779,22 +1995,55 @@ def process_video(video: Path, clip_seconds: int = DEFAULT_CLIP_SECONDS,
         )
         if not candidates:
             raise RuntimeError(
-                "No qualifying streamer-reaction moments were found. SOE requires explicit reaction speech; "
-                "ordinary gameplay, cutscene dialogue, and audio peaks alone are rejected."
+                "SOE could not locate likely highlight moments in this source. "
+                "No transcript hook, audio event, or scene-based candidate was strong enough."
             )
-        print(f"Found {len(candidates)} candidate moments.")
+        print(f"Found {len(candidates)} candidate moments. Building visual storyboards...")
         check_process_cancelled()
-        ask_ollama_to_rank(candidates)
+        ask_ollama_to_rank(candidates, video=video)
         check_process_cancelled()
+        candidates = [candidate for candidate in candidates if visual_candidate_is_acceptable(candidate)]
+        if not candidates:
+            raise RuntimeError(
+                "No verified creator reactions were found. SOE requires strong reaction speech "
+                "and matching visual evidence; ordinary gameplay, Jason/Lucia story scenes, "
+                "and generic narration are intentionally skipped."
+            )
         apply_review_preferences(candidates)
+        check_process_cancelled()
+
+        # Verify the creator's persistent corner facecam before selecting clips.
+        # Do this across the candidate pool so a weak top-ranked window cannot hide
+        # a lower-ranked, genuinely usable reaction.
+        from soe_facecam import detect_facecam_region
+        facecam_regions: dict[int, dict[str, Any] | None] = {}
+        facecam_verified: list[Candidate] = []
+        for candidate in candidates:
+            check_process_cancelled()
+            try:
+                region = detect_facecam_region(
+                    video, start_seconds=candidate.start, end_seconds=candidate.end
+                )
+            except Exception as face_error:
+                print(f"Creator facecam verification unavailable for candidate {candidate.index}: {str(face_error)[:180]}")
+                region = None
+            if region:
+                facecam_regions[candidate.index] = region
+                facecam_verified.append(candidate)
+        candidates = facecam_verified
+        if not candidates:
+            raise RuntimeError(
+                "SOE found reaction-like speech, but no candidate had a verified corner facecam. "
+                "The source was skipped rather than exporting gameplay or in-game dialogue."
+            )
         check_process_cancelled()
         write_report(candidates, out_dir / "candidate_report.csv")
 
         selected = select_non_overlapping(candidates, clip_count)
         if not selected:
-            raise RuntimeError("No non-overlapping moments could be selected.")
+            raise RuntimeError("No non-overlapping verified creator reactions could be selected.")
 
-        print("\nSelected GTA moments:")
+        print("\nSelected verified creator reactions:")
         for i, candidate in enumerate(selected, 1):
             print(
                 f"  {i}. {candidate.start:7.1f}s–{candidate.end:7.1f}s "
@@ -1802,37 +2051,13 @@ def process_video(video: Path, clip_seconds: int = DEFAULT_CLIP_SECONDS,
                 f"| audio {candidate.audio_score:4.1f} | {candidate.reason}"
             )
 
-        print("\nRendering verified reaction clips with timed captions and NVENC...")
-        from soe_facecam import detect_facecam_region
-        facecam_regions: dict[int, dict[str, Any]] = {}
-        for candidate in selected:
-            check_process_cancelled()
-            try:
-                region = detect_facecam_region(
-                    video, start_seconds=candidate.start, end_seconds=candidate.end
-                )
-            except Exception as face_error:
-                print(f"Face-camera detection unavailable for candidate {candidate.index}: {str(face_error)[:180]}")
-                region = None
-            if region:
-                facecam_regions[candidate.index] = region
-            else:
-                print(
-                    f"Rejecting candidate {candidate.index}: no persistent corner webcam "
-                    "was visible during that reaction."
-                )
-        selected = [candidate for candidate in selected if candidate.index in facecam_regions]
-        if not selected:
-            raise RuntimeError(
-                "No reaction candidate contained a verifiable corner facecam. "
-                "SOE skipped this source instead of exporting generic gameplay."
-            )
+        print("\nRendering verified creator-reaction clips with timed captions and NVENC...")
         exported = []
         for i, candidate in enumerate(selected, 1):
             check_process_cancelled()
-            facecam_region = facecam_regions[candidate.index]
             result = export_clip(
-                video, candidate, words, i, out_dir, facecam_region=facecam_region
+                video, candidate, words, i, out_dir,
+                facecam_region=facecam_regions.get(candidate.index),
             )
             check_process_cancelled()
             exported.append(result)
@@ -1851,6 +2076,9 @@ def process_video(video: Path, clip_seconds: int = DEFAULT_CLIP_SECONDS,
                     "audio_event_score": clip.audio_score,
                     "ai_score": clip.ai_score,
                     "score_breakdown": clip.score_breakdown,
+                    "visual_category": clip.visual_category,
+                    "visual_confidence": clip.visual_confidence,
+                    "visual_reason": clip.visual_reason,
                     "music": (
                         json.loads(path.with_suffix(".render.json").read_text(encoding="utf-8")).get("music", {})
                         if path.with_suffix(".render.json").is_file() else {}
@@ -1867,9 +2095,9 @@ def process_video(video: Path, clip_seconds: int = DEFAULT_CLIP_SECONDS,
                     "transcript": clip.transcript,
                     "style_tags": clip.style_tags,
                     "facecam": {
-                        "detected": True,
+                        "detected": bool(facecam_regions.get(clip.index)),
                         "region": facecam_regions.get(clip.index),
-                        "layout": "gameplay_with_verified_corner_facecam",
+                        "layout": "gameplay_with_optional_facecam" if facecam_regions.get(clip.index) else "gameplay_only",
                     },
                     "source": source_metadata or {}
                 }
