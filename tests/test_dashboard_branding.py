@@ -21,6 +21,7 @@ class DashboardBrandingTests(unittest.TestCase):
         self.assertIn("YouTube account: not connected", html)
         self.assertIn("Twitch · Not connected", html)
         self.assertIn("YaKo graphite studio theme", html)
+        self.assertGreater(html.index('id="soe-graphite-overrides"'), html.index('id="soe-static-brand-system"'))
         self.assertIn(".review-actions{display:grid;grid-template-columns:repeat(3,minmax(0,1fr))", html)
         self.assertIn("async function testYouTubeDiscovery()", script)
         self.assertIn('"/api/diagnostics/youtube"', script)
