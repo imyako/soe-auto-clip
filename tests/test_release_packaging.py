@@ -32,6 +32,29 @@ class ReleasePackagingTests(unittest.TestCase):
         self.assertIn('cp "$DENO_EXTRACT/deno" "$APP_MACOS/tools/deno"', workflow)
         self.assertIn('chmod +x "$APP_MACOS/tools/yt-dlp" "$APP_MACOS/tools/deno"', workflow)
 
+    def test_windows_ffmpeg_bundle_uses_pinned_checksum_verified_fallbacks(self) -> None:
+        workflow = (ROOT / ".github" / "workflows" / "release.yml").read_text(encoding="utf-8")
+        self.assertIn("function Get-VerifiedRemoteFile", workflow)
+        self.assertIn("Get-FileHash $Destination -Algorithm SHA256", workflow)
+        self.assertIn("Get-VerifiedRemoteFile $ffmpegSources $ffmpegZip", workflow)
+        self.assertIn(
+            "https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/download/autobuild-2026-12-11-12-45/ffmpeg-N-129876-gaf226e2171-win64-gpl-shared.zip",
+            workflow,
+        )
+        self.assertIn("ee0d8ea9fb1ba7058a5d8d775c717034d998243976d83a52868511719df5b917", workflow)
+        self.assertIn(
+            "https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-win64-gpl-shared.zip",
+            workflow,
+        )
+        self.assertIn("91089f6e9930ba877b16e65ac3363a0bcf1a28273ed3ed89eb1d71df9813da9c", workflow)
+        self.assertIn(
+            "https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/download/autobuild-2026-12-10-15-30/ffmpeg-N-129786-g3166f4523b-win64-gpl-shared.zip",
+            workflow,
+        )
+        self.assertIn("44855fa2ae10fffb4e1dc69d652c4735a0031125865725b807430e84259f2663", workflow)
+        self.assertNotIn("www.gyan.dev/ffmpeg/builds", workflow)
+
+
     def test_windows_release_invokes_shared_bundled_youtube_smoke(self) -> None:
         workflow = (ROOT / ".github" / "workflows" / "release.yml").read_text(encoding="utf-8")
         smoke = (ROOT / "scripts" / "youtube_discovery_smoke.py").read_text(encoding="utf-8")

@@ -144,13 +144,53 @@ jobs:
           python scripts/youtube_discovery_smoke.py --yt-dlp dist/tools/yt-dlp.exe --deno dist/tools/deno.exe
           if ($LASTEXITCODE -ne 0) { throw "Bundled yt-dlp + Deno runtime smoke test failed." }
 
+          function Get-VerifiedRemoteFile([object[]]$Sources, [string]$Destination) {
+            $lastError = $null
+            foreach ($source in $Sources) {
+              for ($attempt = 1; $attempt -le 3; $attempt++) {
+                try {
+                  Write-Host "Downloading pinned FFmpeg archive $($source.Url) (attempt $attempt/3)"
+                  Invoke-WebRequest -UseBasicParsing -Uri $source.Url -OutFile $Destination -TimeoutSec 300
+                  if (-not (Test-Path $Destination) -or (Get-Item $Destination).Length -lt 1000000) {
+                    throw "Downloaded FFmpeg archive is missing or unexpectedly small."
+                  }
+                  $actualHash = (Get-FileHash $Destination -Algorithm SHA256).Hash.ToLowerInvariant()
+                  if ($actualHash -ne $source.Sha256) {
+                    throw "FFmpeg SHA-256 mismatch. Expected $($source.Sha256); got $actualHash."
+                  }
+                  Write-Host "Verified FFmpeg archive SHA-256: $actualHash"
+                  return
+                } catch {
+                  $lastError = $_
+                  Write-Warning "FFmpeg source failed: $lastError"
+                  Remove-Item $Destination -Force -ErrorAction SilentlyContinue
+                  if ($attempt -lt 3) {
+                    Start-Sleep -Seconds ([Math]::Min(8 * $attempt, 20))
+                  }
+                }
+              }
+            }
+            throw "All pinned FFmpeg archive sources failed. Last error: $lastError"
+          }
+
           $ffmpegZip = Join-Path $env:TEMP "ffmpeg-windows.zip"
           $ffmpegExtract = Join-Path $env:TEMP "soe-ffmpeg"
           Remove-Item $ffmpegExtract -Recurse -Force -ErrorAction SilentlyContinue
-          Get-RemoteFile @(
-            "https://github.com/BtbN/FFmpeg-Builds/releases/latest/download/ffmpeg-master-latest-win64-gpl-shared.zip",
-            "https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip"
-          ) $ffmpegZip
+          $ffmpegSources = @(
+            @{
+              Url = "https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/download/autobuild-2026-12-11-12-45/ffmpeg-N-129876-gaf226e2171-win64-gpl-shared.zip"
+              Sha256 = "ee0d8ea9fb1ba7058a5d8d775c717034d998243976d83a52868511719df5b917"
+            },
+            @{
+              Url = "https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-win64-gpl-shared.zip"
+              Sha256 = "91089f6e9930ba877b16e65ac3363a0bcf1a28273ed3ed89eb1d71df9813da9c"
+            },
+            @{
+              Url = "https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/download/autobuild-2026-12-10-15-30/ffmpeg-N-129786-g3166f4523b-win64-gpl-shared.zip"
+              Sha256 = "44855fa2ae10fffb4e1dc69d652c4735a0031125865725b807430e84259f2663"
+            }
+          )
+          Get-VerifiedRemoteFile $ffmpegSources $ffmpegZip
           Expand-Archive -Path $ffmpegZip -DestinationPath $ffmpegExtract -Force
 
           $ffmpeg = Get-ChildItem $ffmpegExtract -Filter ffmpeg.exe -Recurse | Select-Object -First 1
