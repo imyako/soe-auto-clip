@@ -905,90 +905,175 @@ def _post_ollama_request(body: bytes) -> dict[str, Any]:
     return json.loads(bytes(result.get("body") or b"{}").decode("utf-8"))
 
 
-def ask_ollama_to_rank(candidates: list[Candidate]) -> None:
+def ask_ollama_to_rank(
+    candidates: list[Candidate],
+    *,
+    video: Path | None = None,
+) -> None:
+    """Score candidate moments with transcript plus actual sampled video frames."""
     if not candidates:
         return
-    compact = [
-        {"id": c.index, "transcript": c.transcript[:900], "initial_score": c.heuristic_score,
-         "style_tags": c.style_tags, "audio_event_score": c.audio_score}
-        for c in candidates if c.transcript
-    ][:15]
-    if not compact:
+    for candidate in candidates:
+        candidate.visual_category = "unverified"
+        candidate.visual_confidence = 0.0
+        candidate.visual_reason = ""
+
+    if video is None:
+        print("Visual editorial review skipped: no source video was supplied.")
         return
+
     try:
-        from soe_skills import skill_context
-        editorial_skills = skill_context(
-            ["clip-selection", "short-form-editor", "captions", "audio-finishing", "rights-and-publishing", "performance-learning"],
-            max_chars=4200,
+        image_data, visual_ids = build_candidate_visual_contact_sheet(video, candidates)
+        if not image_data or not visual_ids:
+            raise RuntimeError("SOE could not create a visual storyboard for candidate review.")
+        candidates_by_id = {candidate.index: candidate for candidate in candidates}
+        review_candidates = [candidates_by_id[item_id] for item_id in visual_ids]
+        compact = [
+            {
+                "id": c.index,
+                "start_seconds": round(c.start, 2),
+                "end_seconds": round(c.end, 2),
+                "transcript": c.transcript[:900],
+                "initial_score": c.heuristic_score,
+                "style_tags": c.style_tags,
+                "audio_event_score": c.audio_score,
+            }
+            for c in review_candidates
+        ]
+        try:
+            from soe_skills import skill_context
+            editorial_skills = skill_context(
+                ["clip-selection", "short-form-editor", "captions", "audio-finishing",
+                 "rights-and-publishing", "performance-learning"],
+                max_chars=4200,
+            )
+        except (ImportError, OSError, ValueError) as exc:
+            print(f"[SOE skills] Using built-in editorial rubric: {exc}")
+            editorial_skills = ""
+
+        prompt = (
+            editorial_skills + "\n\n"
+            "You are SOE's GTA VI short-form visual editor. Judge the actual video moments, "
+            "not keyword matches or transcript phrasing. You receive one storyboard contact "
+            "sheet: each labeled CANDIDATE card contains four chronological frames sampled "
+            "across that candidate's exact time window. Match the card ID to the candidate "
+            "record with the same id. The transcript and numeric audio score are supporting "
+            "context only; the frames are the primary evidence for what is happening. "
+            "A facecam is OPTIONAL. Strong gameplay highlights and good story moments are "
+            "valid even when no streamer webcam is present. "
+            "ACCEPT categories only when the frames show a clear, entertaining standalone "
+            "moment: action_highlight (chase, fight, stunt, escape, crash, spectacle), "
+            "funny_or_unexpected (genuine visual comedy or surprise), clutch_or_fail "
+            "(clear close call, win, loss, mistake or fail), story_payoff (a memorable "
+            "reveal, confrontation, joke, twist or emotional payoff), or creator_reaction "
+            "(a visible creator reaction that fits the speech). "
+            "REJECT ordinary_story_scene (routine walking, couple scenes, exposition, "
+            "travel or dialogue without a payoff), routine_gameplay (normal driving or "
+            "movement with no notable event), unrelated_or_unclear, and any candidate "
+            "whose frames do not show why it is worth watching. A story scene is valid "
+            "only when the sampled frames and dialogue support an actual payoff, not just "
+            "because named characters appear. Never mistake a game character for a creator "
+            "webcam. Do not invent an event that is not visible. "
+            "Score the full editorial story with hook clarity (16), context (12), "
+            "build/tension (12), payoff (18), emotional value (10), standalone clarity "
+            "(10), pacing (8), integrity (8), and evidence strength (6). "
+            "Return JSON only in this exact shape: "
+            "{\"rankings\":[{\"id\":1,\"keep\":true,"
+            "\"visual_category\":\"action_highlight\",\"visual_confidence\":0.92,"
+            "\"visual_reason\":\"short description of the visible moment\","
+            "\"score\":80,\"breakdown\":{\"hook\":13,\"context\":10,"
+            "\"build\":9,\"payoff\":15,\"emotion\":8,\"standalone\":8,"
+            "\"pacing\":7,\"integrity\":7,\"evidence\":3},"
+            "\"reason\":\"brief evidence-based editorial reason\"}]}. "
+            "Use one ranking for every supplied candidate. Keep must be false for every "
+            "REJECT category. Confidence is 0.0–1.0 and measures certainty that the "
+            "moment is genuinely clip-worthy from these sampled frames. Never promise views. "
+            "Candidates:\n" + json.dumps(compact, ensure_ascii=False)
         )
-    except (ImportError, OSError, ValueError) as exc:
-        print(f"[SOE skills] Using built-in editorial rubric: {exc}")
-        editorial_skills = ""
-    prompt = (
-        editorial_skills + "\n\n" +
-        "You are SOE's short-form editorial judge. Rank complete moments, not catchy phrases. "
-        "You receive transcript text, a rule-based initial score, style tags, and a numeric "
-        "audio-energy score only. You do NOT receive video frames or actual audio; never claim "
-        "to see a visual event or hear a specific sound. Score only supported evidence. "
-        "Use this 100-point rubric: hook clarity 0-16, context 0-12, build/tension 0-12, "
-        "payoff 0-18, emotional value 0-10, standalone clarity 0-10, pacing 0-8, "
-        "integrity/no misleading edit 0-8, evidence strength 0-6. Penalize filler openings, "
-        "missing context, repeated setup, unresolved promises, weak endings, and unsupported "
-        "claims. 'Wait for it' earns no hook credit unless the moment delivers. Preserve the "
-        "full payoff; do not optimize for shock alone. Return JSON only: "
-        "{\"rankings\":[{\"id\":1,\"score\":80,\"breakdown\":{\"hook\":13,\"context\":10,"
-        "\"build\":9,\"payoff\":15,\"emotion\":8,\"standalone\":8,\"pacing\":7,"
-        "\"integrity\":7,\"evidence\":3},\"reason\":\"brief evidence-based reason\"}]}. "
-        "Breakdown values must stay within their stated limits and add to the score. "
-        "Never promise viral views. Candidates:\n" + json.dumps(compact, ensure_ascii=False)
-    )
-    body = json.dumps({
-        "model": OLLAMA_MODEL,
-        "prompt": prompt,
-        "stream": False,
-        "format": "json",
-        "options": {"temperature": 0.1, "num_ctx": 8192}
-    }).encode("utf-8")
-    try:
-        print(f"\nAsking local {OLLAMA_MODEL} to review the strongest moments...")
+        body = json.dumps({
+            "model": OLLAMA_MODEL,
+            "prompt": prompt,
+            "images": [image_data],
+            "stream": False,
+            "format": "json",
+            "options": {"temperature": 0.1, "num_ctx": 8192},
+        }).encode("utf-8")
+
+        print(
+            f"\nAsking local {OLLAMA_MODEL} to visually review "
+            f"{len(review_candidates)} GTA highlight candidates..."
+        )
         result = _post_ollama_request(body)
         raw = result.get("response", "{}")
         parsed = json.loads(raw)
-        by_id = {c.index: c for c in candidates}
+        by_id = {candidate.index: candidate for candidate in review_candidates}
         for item in parsed.get("rankings", []):
             candidate = by_id.get(int(item.get("id", -1)))
-            if candidate:
-                rubric_limits = {
-                    "hook": 16, "context": 12, "build": 12, "payoff": 18,
-                    "emotion": 10, "standalone": 10, "pacing": 8,
-                    "integrity": 8, "evidence": 6,
-                }
-                raw_breakdown = item.get("breakdown")
-                breakdown: dict[str, float] = {}
-                if isinstance(raw_breakdown, dict):
-                    for key, limit in rubric_limits.items():
-                        try:
-                            breakdown[key] = round(max(0.0, min(float(limit), float(raw_breakdown.get(key, 0)))), 1)
-                        except (TypeError, ValueError):
-                            breakdown[key] = 0.0
-                complete_breakdown = isinstance(raw_breakdown, dict) and all(
-                    key in raw_breakdown for key in rubric_limits
-                )
-                if not complete_breakdown:
-                    # An incomplete model response is not a valid calibrated score.
-                    # Keep the deterministic score instead of guessing missing dimensions.
-                    continue
-                ai_score = sum(breakdown.values())
-                candidate.ai_score = round(ai_score, 1)
-                candidate.score_breakdown = breakdown
-                candidate.final_score = round(
-                    candidate.heuristic_score * 0.45 + ai_score * 0.55, 1
-                )
-                candidate.reason = str(item.get("reason", candidate.reason))[:240]
-    except (urllib.error.URLError, TimeoutError, ValueError, KeyError, TypeError) as exc:
-        print(f"Local AI review unavailable; keeping transcript-based ranking. ({exc})")
-    candidates.sort(key=lambda c: c.final_score, reverse=True)
+            if candidate is None:
+                continue
+            category = str(item.get("visual_category") or "unrelated_or_unclear").strip().lower()
+            confidence = max(0.0, min(1.0, float(item.get("visual_confidence") or 0.0)))
+            keep = item.get("keep") is True
+            visual_reason = str(item.get("visual_reason") or item.get("reason") or "").strip()[:240]
+            if category not in VISUAL_ACCEPT_CATEGORIES or not keep or confidence < 0.58:
+                candidate.visual_category = "rejected"
+                candidate.visual_confidence = confidence
+                candidate.visual_reason = visual_reason or "The sampled frames did not show a strong standalone highlight."
+                candidate.final_score = 0.0
+                candidate.reason = "Visual QA rejected: " + candidate.visual_reason
+                continue
 
+            rubric_limits = {
+                "hook": 16, "context": 12, "build": 12, "payoff": 18,
+                "emotion": 10, "standalone": 10, "pacing": 8,
+                "integrity": 8, "evidence": 6,
+            }
+            raw_breakdown = item.get("breakdown")
+            breakdown: dict[str, float] = {}
+            if isinstance(raw_breakdown, dict):
+                for key, limit in rubric_limits.items():
+                    try:
+                        breakdown[key] = round(
+                            max(0.0, min(float(limit), float(raw_breakdown.get(key, 0)))), 1
+                        )
+                    except (TypeError, ValueError):
+                        breakdown[key] = 0.0
+            complete_breakdown = isinstance(raw_breakdown, dict) and all(
+                key in raw_breakdown for key in rubric_limits
+            )
+            if not complete_breakdown:
+                candidate.visual_category = "unverified"
+                candidate.visual_confidence = 0.0
+                candidate.visual_reason = "The visual judge returned an incomplete score breakdown."
+                continue
+
+            ai_score = sum(breakdown.values())
+            candidate.ai_score = round(ai_score, 1)
+            candidate.score_breakdown = breakdown
+            candidate.visual_category = category
+            candidate.visual_confidence = confidence
+            candidate.visual_reason = visual_reason
+            candidate.final_score = round(
+                candidate.heuristic_score * 0.35
+                + ai_score * 0.45
+                + confidence * 100.0 * 0.20,
+                1,
+            )
+            candidate.reason = (
+                f"{category.replace('_', ' ')}: {visual_reason}; "
+                + str(item.get("reason") or candidate.reason)[:180]
+            )[:420]
+    except InterruptedError:
+        raise
+    except (urllib.error.URLError, TimeoutError, ValueError, KeyError, TypeError, RuntimeError, OSError) as exc:
+        print(f"Visual AI review unavailable; SOE will not auto-export unverified moments. ({exc})")
+        for candidate in candidates:
+            candidate.visual_category = "unverified"
+            candidate.visual_confidence = 0.0
+            candidate.visual_reason = str(exc)[:240]
+            candidate.final_score = 0.0
+
+    candidates.sort(key=lambda c: c.final_score, reverse=True)
 
 def candidate_quality_threshold(candidates: list[Candidate]) -> float:
     """Derive a conservative cutoff from the current candidate score distribution.
