@@ -721,7 +721,10 @@ def candidate_quality_threshold(candidates: list[Candidate]) -> float:
         return 101.0
     median = statistics.median(scores)
     deviation = statistics.median(abs(score - median) for score in scores)
-    return round(max(45.0, median + 0.5 * deviation), 1)
+    # A hard 45-point floor can reject every candidate in quieter gameplay
+    # captures even when the best moments are usable. Keep a quality floor,
+    # but let the score distribution determine the cutoff above that floor.
+    return round(max(35.0, median + 0.25 * deviation), 1)
 
 
 def select_non_overlapping(candidates: list[Candidate], count: int) -> list[Candidate]:
