@@ -977,7 +977,7 @@ def run_visual_ai_setup() -> None:
         )
         request = urllib.request.Request(
             ollama_api_base() + "/api/pull",
-            data=json.dumps({"name": DEFAULT_VISUAL_AI_MODEL, "stream": True}).encode("utf-8"),
+            data=json.dumps({"model": DEFAULT_VISUAL_AI_MODEL, "stream": True}).encode("utf-8"),
             headers={"Content-Type": "application/json", "Accept": "application/x-ndjson"},
             method="POST",
         )
