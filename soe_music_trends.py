@@ -78,7 +78,7 @@ class _ChartParser(HTMLParser):
 
 
 def _clean(value: str) -> str:
-    return re.sub(r"\\s+", " ", value).strip(" ,|")
+    return re.sub(r"\s+", " ", value).strip(" ,|")
 
 
 def _cell_text(cell: dict[str, Any]) -> str:
@@ -86,7 +86,7 @@ def _cell_text(cell: dict[str, Any]) -> str:
 
 
 def _int(value: str, default: int = 0) -> int:
-    match = re.search(r"\\d+", value.replace(",", ""))
+    match = re.search(r"\d+", value.replace(",", ""))
     return int(match.group()) if match else default
 
 
