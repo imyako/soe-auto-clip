@@ -87,6 +87,9 @@ py -3 soe_setup.py
 
 ## Dashboard setup
 
+### Automatic scouting
+SOE starts its first discovery and editing run shortly after launch. By default, it repeats every **6 hours** while the desktop app is open. The dashboard lets you pause/resume future scheduled runs and choose a 1, 3, 6, 12, or 24-hour cadence. Pausing automation does not interrupt an export already in progress; manual scans remain available.
+
 ### YouTube discovery
 SOE's public YouTube discovery does not require connecting a YouTube account. It does not use browser cookies or bypass private, age-gated, DRM-protected, or sign-in-only sources. Only process sources you have permission to use.
 
