@@ -171,6 +171,16 @@ jobs:
             Copy-Item $license.FullName $destination -Force
           }
 
+      - name: Smoke-test packaged SOE dashboard and bundled tools
+        if: ${{ env.SKIP_RELEASE != 'true' }}
+        shell: pwsh
+        run: |
+          $env:SOE_HEADLESS_SMOKE_TEST = "1"
+          & (Join-Path (Get-Location) "dist/SOE.exe")
+          $exitCode = $LASTEXITCODE
+          Remove-Item Env:SOE_HEADLESS_SMOKE_TEST -ErrorAction SilentlyContinue
+          if ($exitCode -ne 0) { throw "Packaged SOE startup/API smoke test failed with exit code $exitCode." }
+
       - name: Prepare installer metadata
         if: ${{ env.SKIP_RELEASE != 'true' }}
         shell: pwsh
@@ -330,6 +340,7 @@ jobs:
             --yt-dlp "$APP_MACOS/tools/yt-dlp" \
             --deno "$APP_MACOS/tools/deno"
           cp assets/twitch_auto.html "$APP_MACOS/assets/twitch_auto.html"
+          SOE_HEADLESS_SMOKE_TEST=1 "$APP_MACOS/SOE"
           cp THIRD_PARTY_NOTICES.txt "dist/SOE.app/Contents/Resources/THIRD_PARTY_NOTICES.txt"
           codesign --force --deep --sign - dist/SOE.app
           ditto -c -k --sequesterRsrc --keepParent dist/SOE.app "dist/SOE-macOS-${{ matrix.arch }}.zip"
