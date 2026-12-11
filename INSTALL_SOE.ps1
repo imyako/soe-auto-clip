@@ -1,5 +1,5 @@
 param(
-    [string]$InstallDir = (Join-Path $env:LOCALAPPDATA "Programs\SOE")
+    [string]$InstallDir = $(if ($env:SOE_INSTALL_DIR) { $env:SOE_INSTALL_DIR } else { Join-Path $env:LOCALAPPDATA "Programs\SOE" })
 )
 
 $ErrorActionPreference = "Stop"
