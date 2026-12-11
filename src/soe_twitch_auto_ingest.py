@@ -1072,7 +1072,7 @@ class Handler(BaseHTTPRequestHandler):
                             "transcript": record.get("transcript") or ""
                         })
             outputs.sort(key=lambda x: Path(x.get("path") or "").stat().st_mtime if Path(x.get("path") or "").is_file() else 0, reverse=True)
-            self.send_json(200, {"clips": outputs[:100]})
+            self.send_json(200, {"clips": outputs[:100], "output_dir": str(CLIPS_ROOT)})
             return
         if parsed.path == "/twitch/callback":
             query = urllib.parse.parse_qs(parsed.query)
@@ -1335,6 +1335,18 @@ class Handler(BaseHTTPRequestHandler):
             preferences["music_mode"] = mode
             save_json(REVIEW_DIR / "preferences.json", preferences)
             self.send_json(200, {"ok": True, "volume": round(volume, 3), "mode": mode})
+            return
+        if path == "/api/open-clips-folder":
+            try:
+                CLIPS_ROOT.mkdir(parents=True, exist_ok=True)
+                if os.name == "nt":
+                    os.startfile(str(CLIPS_ROOT))
+                else:
+                    import webbrowser
+                    webbrowser.open(CLIPS_ROOT.as_uri())
+                self.send_json(200, {"ok": True, "path": str(CLIPS_ROOT)})
+            except Exception as exc:
+                self.send_json(500, {"error": f"Could not open the clips folder: {exc}"})
             return
         if path == "/api/scan":
             if SCAN_MUTEX.locked():
