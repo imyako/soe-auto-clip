@@ -14,6 +14,14 @@ Notable user-facing changes are recorded here. Dates use UTC.
 
 ## Unreleased
 
+### Fixed
+- YouTube discovery now passes a pinned, checksum-verified Deno runtime to yt-dlp on Windows and macOS.
+- Removed silent extractor-error suppression; empty scans now expose raw-entry, filter, and extractor diagnostics.
+- Added a one-click metadata-only YouTube discovery test in the dashboard and version reporting for the bundled tools.
+
+### Improved
+- Added Rust Core 0.4.0 PCM16 WAV audio profiling; the editor now computes one-second RMS/peak windows in Rust with a tested NumPy fallback.
+
 ### Improved
 - Consolidated runtime modules under `src/` and moved the dashboard into `assets/`.
 - Replaced the old batch/PowerShell launchers in the public root with the single Windows installer workflow.
