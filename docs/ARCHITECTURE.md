@@ -21,7 +21,7 @@
 
 - Runtime user data is stored under `review_data/`, `downloads/`, `clips/`, `music/`, `upload_queue/`, and related local folders.
 - OAuth credentials and tokens remain local. Never add them to Git.
-- Rust SOE Core is the primary engine for local media indexing, structured media inspection (by invoking FFprobe), PCM16 WAV RMS/peak profiling, deterministic transcript-window scoring, and overlap-aware candidate-window preparation. The Python bridge calls Rust first and falls back to equivalent Python/NumPy/FFprobe operations only when the native command is unavailable, rejects an unsupported WAV format, or fails.
+- Rust SOE Core is the primary engine for local media indexing, structured media inspection (by invoking FFprobe), PCM16 WAV RMS/peak profiling, deterministic transcript-window scoring, and overlap-aware candidate-window preparation. The Python bridge calls Rust first and falls back to equivalent dependency-free Python/FFprobe operations only when the native command is unavailable, rejects an unsupported WAV format, or fails.
 - Faster-Whisper, local Ollama, OAuth, and platform APIs remain Python integration boundaries for now. FFmpeg/FFprobe remain the optimized media decode/encode tools invoked by SOE Core or its compatibility adapter; they are not reimplemented in Rust.
 - FFmpeg remains responsible for audio/video decoding and clip rendering; Rust SOE Core launches FFmpeg and returns its exit status and diagnostics. Python executes FFmpeg directly only when the native core is unavailable or fails to launch.
 - Learning profile is stored in `review_data/clipping_learning.json`; SOE-to-YouTube output links and reporting windows are stored in `review_data/youtube_uploads.json`.
