@@ -23,7 +23,10 @@ WHISPER_MODEL = "small"
 DEFAULT_CLIP_SECONDS = 45
 DEFAULT_CLIP_COUNT = 3
 from soe_paths import CLIPS_ROOT, ROOT, TOOLS_ROOT
-from soe_core import audio_profile, build_candidate_windows, probe_media, run_ffmpeg_command, scan_media_files, score_candidates
+from soe_core import (
+    audio_profile, build_candidate_windows, check_process_cancelled, probe_media,
+    run_ffmpeg_command, scan_media_files, score_candidates,
+)
 
 OUTPUT_ROOT = CLIPS_ROOT
 VERTICAL_EDIT_LAYOUT = "single_source_center_crop_full_frame"
@@ -1321,7 +1324,9 @@ def process_twitch_clip(video: Path, broadcaster_name: str, clip_id: str,
     safe_platform = re.sub(r"[^A-Za-z0-9_-]+", "_", source_platform).strip("_") or "Source"
     out_dir = OUTPUT_ROOT / f"{safe_platform}_{safe_broadcaster}_{safe_clip}"
     out_dir.mkdir(parents=True, exist_ok=True)
+    check_process_cancelled()
     duration = ffprobe_duration(video)
+    check_process_cancelled()
     if duration < 5 or duration > 65:
         reason = RuntimeError(f"Unsupported short-source duration: {duration:.1f}s (supported range: 5–65s).")
         write_processing_error(out_dir, video.name, reason)
@@ -1329,12 +1334,17 @@ def process_twitch_clip(video: Path, broadcaster_name: str, clip_id: str,
         return False
 
     try:
+        check_process_cancelled()
         audio_path = out_dir / "source_audio_16k.wav"
         print(f"\nPolishing {source_platform} clip: {source_title or video.name} ({duration:.1f}s)")
         extract_audio(video, audio_path)
+        check_process_cancelled()
         segments, words, language = transcribe(audio_path)
+        check_process_cancelled()
         audio_profile = read_audio_energy_profile(audio_path)
+        check_process_cancelled()
         scene_times = scene_boundaries(video)
+        check_process_cancelled()
         transcript = " ".join(s.text for s in segments).strip()
         audio_score = score_audio_window(audio_profile, 0, duration)
         if transcript:
@@ -1357,10 +1367,14 @@ def process_twitch_clip(video: Path, broadcaster_name: str, clip_id: str,
             audio_score=audio_score
         )
         if transcript:
+            check_process_cancelled()
             ask_ollama_to_rank([candidate])
+            check_process_cancelled()
         apply_review_preferences([candidate])
+        check_process_cancelled()
         ass_path = out_dir / "clip_01.ass"
         output_path = export_clip(video, candidate, words, 1, out_dir)
+        check_process_cancelled()
         (out_dir / "selected_clips.json").write_text(
             json.dumps([{
                 "file": str(output_path),
@@ -1399,6 +1413,8 @@ def process_twitch_clip(video: Path, broadcaster_name: str, clip_id: str,
         )
         print(f"Created vertical GTA/gaming short: {output_path}")
         return True
+    except InterruptedError:
+        raise
     except Exception as exc:
         write_processing_error(out_dir, video.name, exc)
         print(f"Could not polish {source_platform} clip {clip_id}: {type(exc).__name__}: {exc}")
@@ -1435,22 +1451,28 @@ def process_video(video: Path, clip_seconds: int = DEFAULT_CLIP_SECONDS,
     audio_path = out_dir / "source_audio_16k.wav"
 
     try:
+        check_process_cancelled()
         duration = ffprobe_duration(video)
+        check_process_cancelled()
         print(f"\n{'=' * 64}")
         print(f"SOE GTA CLIP FACTORY: {video.name}")
         print(f"Duration: {duration / 60:.1f} minutes")
         print("Extracting streamer audio...")
         extract_audio(video, audio_path)
+        check_process_cancelled()
 
         print("Analyzing dialogue and speech timestamps...")
         segments, words, language = transcribe(audio_path)
+        check_process_cancelled()
         print(f"Transcribed {len(segments)} speech segments. Language: {language}")
 
         print("Measuring audio peaks for reactions, impacts and gameplay events...")
         audio_profile = read_audio_energy_profile(audio_path)
+        check_process_cancelled()
 
         print("Detecting visual scene changes...")
         scene_times = scene_boundaries(video)
+        check_process_cancelled()
 
         (out_dir / "transcript.json").write_text(
             json.dumps({
@@ -1477,8 +1499,11 @@ def process_video(video: Path, clip_seconds: int = DEFAULT_CLIP_SECONDS,
                 "too short, or have no detectable dialogue, audio peaks or scene changes."
             )
         print(f"Found {len(candidates)} candidate moments.")
+        check_process_cancelled()
         ask_ollama_to_rank(candidates)
+        check_process_cancelled()
         apply_review_preferences(candidates)
+        check_process_cancelled()
         write_report(candidates, out_dir / "candidate_report.csv")
 
         selected = select_non_overlapping(candidates, clip_count)
@@ -1496,7 +1521,9 @@ def process_video(video: Path, clip_seconds: int = DEFAULT_CLIP_SECONDS,
         print("\nRendering vertical clips with timed captions and NVENC...")
         exported = []
         for i, candidate in enumerate(selected, 1):
+            check_process_cancelled()
             result = export_clip(video, candidate, words, i, out_dir)
+            check_process_cancelled()
             exported.append(result)
             print(f"  Created: {result}")
 
@@ -1539,6 +1566,8 @@ def process_video(video: Path, clip_seconds: int = DEFAULT_CLIP_SECONDS,
         print("Review the clips before publishing. Scores are editorial rankings, not view guarantees.")
         return True
 
+    except InterruptedError:
+        raise
     except FileNotFoundError as exc:
         write_processing_error(out_dir, video.name, exc)
         print(f"Required program not found: {exc}")
