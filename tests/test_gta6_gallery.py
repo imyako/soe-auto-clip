@@ -19,8 +19,8 @@ class GTA6FocusTests(unittest.TestCase):
         self.assertTrue(backend.is_gta6_candidate_title("Grand Theft Auto VI gameplay"))
         self.assertTrue(backend.is_gta6_candidate_title("GTA 6 vs GTA 5 comparison"))
 
-    def test_generic_title_from_gta6_specific_search_is_not_rejected(self) -> None:
-        self.assertTrue(backend.is_gta6_candidate_title("The most unexpected ending"))
+    def test_ambiguous_titles_are_rejected(self) -> None:
+        self.assertFalse(backend.is_gta6_candidate_title("The most unexpected ending"))
 
 
 class ClipGalleryTests(unittest.TestCase):
