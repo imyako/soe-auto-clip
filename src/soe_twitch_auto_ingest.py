@@ -43,10 +43,12 @@ UPLOAD_QUEUE_DIR = ROOT / "upload_queue"
 YT_ARCHIVE_FILE = REVIEW_DIR / "youtube_download_archive.json"
 TWITCH_CLIP_ARCHIVE_FILE = REVIEW_DIR / "twitch_public_clip_archive.json"
 YT_DISCOVERY_QUERIES = [
-    "GTA 6 streamer reactions facecam",
-    "GTA 6 streamers react funny moments",
-    "GTA 6 streamer rage scream surprise",
-    "GTA 6 roleplay streamer reactions",
+    "GTA 6 best moments gameplay highlights",
+    "GTA 6 funny unexpected moments fails",
+    "GTA 6 crazy police chases stunts escapes",
+    "GTA 6 streamer reactions funny moments",
+    "GTA 6 memorable story mission moments",
+    "GTA 6 viral gameplay clips",
 ]
 SCAN_DAYS = 7
 LOCK = threading.Lock()
@@ -271,19 +273,34 @@ def is_gta6_candidate_title(title: str) -> bool:
     return bool(GTA_VI_TITLE_RE.search(str(title or "")))
 
 
-def is_reaction_source_candidate(item: dict[str, Any]) -> bool:
-    """Require metadata that points to creator reaction content before downloading."""
+def is_editorial_source_candidate(item: dict[str, Any]) -> bool:
+    """Keep GTA VI source candidates likely to contain a clip-worthy moment."""
     title = str(item.get("title") or "").casefold()
     description = str(item.get("description") or "").casefold()
     text = title + " " + description
-    intent_terms = (
+    positive_intent = (
         "streamer reaction", "streamer reacts", "streamer react", "reaction",
-        "reacts to", "reacted to", "facecam", "funny moments", "funny moment",
+        "reacts to", "reacted to", "facecam", "funny moment", "funny moments",
         "rage", "screams", "screaming", "jump scare", "scared", "surprised",
-        "hilarious", "unexpected", "no way", "fails", "fail compilation",
-        "twitch clips", "stream highlights", "roleplay reaction", "gta rp",
+        "hilarious", "unexpected", "no way", "fail", "fails", "clutch",
+        "police chase", "car chase", "chase", "escape", "stunt", "crash",
+        "crazy moment", "best moments", "best moment", "gameplay highlights",
+        "gameplay highlight", "viral clip", "viral clips", "memorable moment",
+        "mission moment", "story payoff", "easter egg", "secret location",
+        "twitch clips", "stream highlights", "gta rp", "roleplay",
     )
-    return any(term in text for term in intent_terms)
+    low_value_only = (
+        "new update", "update explained", "official trailer", "teaser trailer",
+        "release date", "review", "benchmark", "graphics comparison",
+        "jason and lucia couple", "relationship explained",
+    )
+    has_intent = any(term in text for term in positive_intent)
+    is_only_news_or_setup = any(term in title for term in low_value_only)
+    return has_intent and not is_only_news_or_setup
+
+
+# Backwards-compatible alias for callers/tests from earlier development builds.
+is_reaction_source_candidate = is_editorial_source_candidate
 
 
 TWITCH_GQL_CLIENT_ID = "ue6666qo983tsx6so1t0vnawi233wa"
@@ -874,22 +891,21 @@ def discover_youtube_videos() -> list[dict[str, Any]]:
                 f"older than {MAX_YOUTUBE_AGE_DAYS} days: {search_totals['stale_filtered']}; "
                 f"missing upload date: {search_totals['missing_date_filtered']})."
             )
-    reaction_ready = [
-        item for item in diversified if is_reaction_source_candidate(item)
+    editorial_ready = [
+        item for item in diversified if is_editorial_source_candidate(item)
     ]
-    search_totals["reaction_intent_filtered"] = len(diversified) - len(reaction_ready)
-    search_totals["reaction_intent_accepted"] = len(reaction_ready)
-    if diversified and not reaction_ready:
+    search_totals["editorial_intent_filtered"] = len(diversified) - len(editorial_ready)
+    search_totals["editorial_intent_accepted"] = len(editorial_ready)
+    if diversified and not editorial_ready:
         errors.append(
-            "GTA VI videos were found, but none indicated streamer reactions, facecam, "
-            "funny moments, or reaction-focused roleplay in their title/description. "
-            "SOE skipped them instead of downloading generic story/gameplay footage."
+            "GTA VI videos were found, but none showed a clear highlight/reaction/action intent "
+            "in their metadata. SOE skipped broad updates and low-value setup footage."
         )
     with LOCK:
         STATE["youtube_discovery_diagnostics"] = dict(search_totals)
         if errors:
             STATE["errors"] = (STATE.get("errors") or []) + errors[:12]
-    return reaction_ready
+    return editorial_ready
 
 def update_youtube_reference_feed(videos: list[dict[str, Any]]) -> None:
     existing = load_json(REFERENCE_FILE, [])
