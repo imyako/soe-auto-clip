@@ -32,6 +32,7 @@ Source: "..\dist\SOE.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\dist\SOE-Updater.exe"; DestDir: "{app}"; Flags: ignoreversion onlyifdoesntexist
 Source: "..\dist\SOE-release.txt"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\dist\tools\yt-dlp.exe"; DestDir: "{app}\tools"; Flags: ignoreversion
+Source: "..\dist\tools\deno.exe"; DestDir: "{app}\tools"; Flags: ignoreversion
 Source: "..\dist\tools\ffmpeg\*"; DestDir: "{app}\tools\ffmpeg"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "..\THIRD_PARTY_NOTICES.txt"; DestDir: "{app}"; Flags: ignoreversion
 
