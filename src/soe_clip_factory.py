@@ -463,6 +463,52 @@ def transcribe(audio_path: Path) -> tuple[list[SpeechSegment], list[dict[str, An
         return run_model(cpu_model)
 
 
+def reaction_timeline_markers(
+    words: list[dict[str, Any]],
+    clip_start: float,
+    clip_end: float,
+) -> list[dict[str, Any]]:
+    """Locate strong reaction phrases in word-level source timestamps."""
+    try:
+        from soe_live_stream import STRONG_REACTION_PHRASES
+    except ImportError:
+        return []
+    rows: list[dict[str, Any]] = []
+    for item in words:
+        try:
+            start = float(item["start"])
+            end = float(item["end"])
+            token = str(item.get("word") or "").strip()
+        except (KeyError, TypeError, ValueError):
+            continue
+        if not token or end <= clip_start or start >= clip_end:
+            continue
+        normalized = " ".join(re.findall(r"[a-z']+", token.casefold()))
+        if normalized:
+            rows.append({"start": start, "end": end, "token": normalized})
+    markers: list[dict[str, Any]] = []
+    phrases = sorted(STRONG_REACTION_PHRASES, key=lambda value: len(value.split()), reverse=True)
+    consumed_until = -1
+    for index in range(len(rows)):
+        if index < consumed_until:
+            continue
+        for phrase in phrases:
+            parts = phrase.split()
+            window = rows[index:index + len(parts)]
+            if len(window) != len(parts) or [row["token"] for row in window] != parts:
+                continue
+            if any(window[pos]["start"] - window[pos - 1]["end"] > 0.75 for pos in range(1, len(window))):
+                continue
+            start = max(clip_start, window[0]["start"])
+            end = min(clip_end, window[-1]["end"])
+            if end <= start:
+                continue
+            markers.append({"start": round(start - clip_start, 3), "end": round(end - clip_start, 3), "phrase": phrase})
+            consumed_until = index + len(parts)
+            break
+    return markers
+
+
 def scene_boundaries(video: Path) -> list[float]:
     try:
         check_process_cancelled()
@@ -718,8 +764,7 @@ def make_candidates(
             audio_score=audio_score
         ))
 
-    # Keep both gameplay and creator-reaction candidates. The visual editorial
-    # judge will distinguish a memorable event from routine story/gameplay filler.
+    # Only strong creator-reaction speech reaches visual review in the default profile.
 
     candidates.sort(key=lambda candidate: candidate.heuristic_score, reverse=True)
     # Keep AI review bounded even for multi-hour streams.
@@ -2079,6 +2124,7 @@ def process_video(video: Path, clip_seconds: int = DEFAULT_CLIP_SECONDS,
                     "visual_category": clip.visual_category,
                     "visual_confidence": clip.visual_confidence,
                     "visual_reason": clip.visual_reason,
+                    "reaction_timeline": reaction_timeline_markers(words, clip.start, clip.end),
                     "music": (
                         json.loads(path.with_suffix(".render.json").read_text(encoding="utf-8")).get("music", {})
                         if path.with_suffix(".render.json").is_file() else {}
