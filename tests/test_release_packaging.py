@@ -21,7 +21,7 @@ class ReleasePackagingTests(unittest.TestCase):
     def test_installer_and_macos_bundle_include_deno(self) -> None:
         installer = (ROOT / "installer" / "SOE.iss").read_text(encoding="utf-8")
         workflow = (ROOT / ".github" / "workflows" / "release.yml").read_text(encoding="utf-8")
-        self.assertIn('Source: "..\\\\dist\\\\tools\\\\deno.exe"', installer)
+        self.assertIn(r'Source: "..\\dist\\tools\\deno.exe"', installer)
         self.assertIn('cp "$DENO_EXTRACT/deno" "$APP_MACOS/tools/deno"', workflow)
         self.assertIn('chmod +x "$APP_MACOS/tools/yt-dlp" "$APP_MACOS/tools/deno"', workflow)
 
