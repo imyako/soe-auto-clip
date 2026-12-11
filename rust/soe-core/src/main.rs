@@ -361,7 +361,7 @@ fn run() -> Result<(), String> {
         return Ok(());
     }
     if command != OsStr::new("scan-files") {
-        return Err("unknown command; expected scan-files, probe-media, score-candidates, run-ffmpeg, or --version".to_string());
+        return Err("unknown command; expected scan-files, probe-media, audio-profile, score-candidates, run-ffmpeg, or --version".to_string());
     }
 
     let directory = arguments.next().map(PathBuf::from)
