@@ -85,6 +85,12 @@ footer{max-width:1050px;margin:16px auto;padding:0 20px 30px;font-size:11px;colo
  <div class="muted">SOE saves finished vertical videos to clips/. In official Shorts music mode, choose a recommended trending sound in YouTube’s Shorts Audio Picker before publishing. Downloaded YouTube sources are kept in downloads/YouTube for inspection.</div>
  <div class="status" id="outputs">Checking finished clips…</div>
 </section>
+<section class="panel wide">
+ <h2>7 · GTA AI learning</h2>
+ <div class="muted">SOE starts by learning GTA clip preferences from your keep/reject feedback. It makes small, explainable ranking adjustments and keeps the learning profile on this PC. YouTube performance analytics will be added as a separate evidence source.</div>
+ <div class="status" id="learningStatus">Loading GTA learning profile…</div>
+ <div class="actionrow"><button onclick="loadLearning()">Refresh learning</button></div>
+</section>
 </div>
 </main>
 <footer>SOE's discovery score is a relative heuristic, not a promise of viral views. It does not use login cookies or bypass private, age-gated, DRM-protected, or sign-in-only videos. Use sources you are allowed to download and process; review applicable rights before publishing.</footer>
@@ -217,8 +223,27 @@ async function loadOutputs(){
  try{
   const r=await fetch("/api/outputs",{cache:"no-store"});const d=await r.json();
   const clips=(d.clips||[]).filter(c=>["Twitch","YouTube"].includes(String(c.source?.platform||""))||/^(Twitch|YouTube)_/i.test(String(c.folder||""))||/^(Twitch|YouTube)_/i.test(String(c.id||"")));
-  el("outputs").textContent=clips.length?clips.map(c=>`${c.name} · ${c.score??"—"}/100 · ${c.source?.platform||"local source"}`).join("\n"):"No processed outputs yet. SOE writes edited videos to the clips folder.";
+  el("outputs").innerHTML=clips.length?clips.slice(0,30).map(c=>{
+   const tags=encodeURIComponent(JSON.stringify(c.style_tags||[]));
+   return `<div class="clip" style="margin:8px 0"><b>${esc(c.name)}</b><div class="meta">${esc(c.source?.platform||"source")} · score ${esc(c.score??"—")}/100 · tags: ${esc((c.style_tags||[]).join(", ")||"none")}</div><div class="actionrow"><button onclick="clipFeedback('keep','${tags}')">Keep this style</button><button onclick="clipFeedback('reject','${tags}')">Not this style</button></div></div>`;
+  }).join(""):"No processed outputs yet. SOE writes edited videos to the clips folder.";
  }catch(e){el("outputs").textContent="Could not read finished clips from the local backend. The edited files remain in the clips folder."}
 }
-loadUploadSettings();loadMusicSettings();loadMusicTrends();refreshStatus();setInterval(refreshStatus,5000);
+async function clipFeedback(choice,encodedTags){
+ try{
+  const tags=JSON.parse(decodeURIComponent(encodedTags));
+  const r=await fetch("/api/learning/feedback",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({choice,tags})});
+  const d=await r.json();if(!r.ok)throw new Error(d.error||"Feedback failed");
+  el("learningStatus").textContent="Learned from your "+choice+" feedback. "+d.feedback_count+" total feedback entries. Ranking adjustment for these tags: "+d.adjustment+".";
+  await loadLearning();
+ }catch(e){el("learningStatus").textContent="Could not save feedback: "+e.message}
+}
+async function loadLearning(){
+ try{
+  const r=await fetch("/api/learning",{cache:"no-store"});const d=await r.json();
+  const tags=(d.tags||[]).map(t=>t.tag+": "+t.kept+" kept / "+t.rejected+" rejected").join("\n");
+  el("learningStatus").textContent="Learning scope: GTA only\nMode: local preference learning\nFeedback entries: "+(d.feedback_count||0)+"\n"+(tags||"No feedback yet. Use Keep this style or Not this style on finished clips.\n")+(d.last_updated?"\nLast learned: "+new Date(d.last_updated).toLocaleString():"");
+ }catch(e){el("learningStatus").textContent="Learning profile unavailable: "+e.message}
+}
+loadUploadSettings();loadMusicSettings();loadMusicTrends();loadLearning();refreshStatus();setInterval(refreshStatus,5000);
 </script></body></html>
