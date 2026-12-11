@@ -83,17 +83,15 @@ def detect_facecam_region(
             if len(found) == 0:
                 continue
 
-            # Keep the largest face in each sampled frame. The persistent
-            # webcam face generally wins over smaller faces in the game image.
-            x, y, face_width, face_height = max(found, key=lambda item: int(item[2]) * int(item[3]))
             inv_scale = 1.0 / scale
-            detections.append({
-                "frame": float(frame_index),
-                "cx": (float(x) + float(face_width) / 2.0) * inv_scale,
-                "cy": (float(y) + float(face_height) / 2.0) * inv_scale,
-                "w": float(face_width) * inv_scale,
-                "h": float(face_height) * inv_scale,
-            })
+            for x, y, face_width, face_height in found:
+                detections.append({
+                    "frame": float(frame_index),
+                    "cx": (float(x) + float(face_width) / 2.0) * inv_scale,
+                    "cy": (float(y) + float(face_height) / 2.0) * inv_scale,
+                    "w": float(face_width) * inv_scale,
+                    "h": float(face_height) * inv_scale,
+                })
 
         if successful_samples < max(4, math.ceil(sample_count * 0.5)) or not detections:
             return None
@@ -115,6 +113,8 @@ def detect_facecam_region(
             else:
                 best_cluster.append(item)
 
+        # Prefer a face that persists at a stable screen location across
+        # sampled moments, rather than the largest face in one gameplay frame.
         cluster = max(
             clusters,
             key=lambda items: (
@@ -123,7 +123,7 @@ def detect_facecam_region(
             ),
         )
         hits = len({int(item["frame"]) for item in cluster})
-        minimum_hits = max(3, math.ceil(successful_samples * 0.2))
+        minimum_hits = max(3, math.ceil(successful_samples * 0.25))
         if hits < minimum_hits:
             return None
 
