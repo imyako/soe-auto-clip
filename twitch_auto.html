@@ -1,0 +1,95 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>SOE GTA Auto-Clipper</title>
+<style>
+:root{color-scheme:dark;--bg:#090d14;--panel:#121b29;--line:#29394e;--mint:#7ae3c7;--muted:#9dafc4;--red:#f17d92}
+*{box-sizing:border-box}body{margin:0;background:radial-gradient(ellipse at 50% -20%,#1d344a 0,#090d14 55%);color:#edf4fb;font-family:Segoe UI,Arial,sans-serif}
+header{height:70px;border-bottom:1px solid #233148;background:#090e17ed;display:flex;align-items:center;justify-content:space-between;padding:0 26px;position:sticky;top:0}
+.brand{display:flex;gap:11px;align-items:center;font-weight:850;letter-spacing:.06em}.logo{width:36px;height:36px;border-radius:11px;background:linear-gradient(135deg,#74e4c6,#7e99ff);display:grid;place-items:center;color:#071511}.sub{font-size:11px;color:var(--muted);letter-spacing:0;font-weight:500}
+main{max-width:1050px;margin:28px auto;padding:0 20px}.hero{display:flex;align-items:center;justify-content:space-between;gap:20px;margin-bottom:20px}.hero h1{margin:0 0 6px;font-size:29px}.hero p{margin:0;color:var(--muted);font-size:13px}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:16px}.panel{background:#111a27;border:1px solid var(--line);border-radius:17px;padding:18px;box-shadow:0 12px 36px #0003}.panel h2{font-size:16px;margin:0 0 11px}.muted{font-size:12px;color:var(--muted);line-height:1.55}
+input{width:100%;background:#080f19;border:1px solid #394a60;color:#eef;padding:12px;border-radius:10px;margin:10px 0;font-size:13px}
+button{border:1px solid #40536d;background:#202e42;color:#eff;border-radius:10px;padding:11px 14px;font-size:12px;font-weight:800;cursor:pointer}button.primary{background:#79e3c6;color:#071710;border-color:#79e3c6}button:disabled{opacity:.5;cursor:wait}
+.actionrow{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}.badge{display:inline-block;border:1px solid #3d665f;background:#102923;color:#8ce7d0;padding:6px 9px;border-radius:99px;font-size:11px}
+.status{padding:15px;border:1px solid #2a3a50;background:#0b131e;border-radius:12px;font-size:13px;line-height:1.55;color:#c8d5e4;white-space:pre-wrap}
+.cards{display:grid;grid-template-columns:repeat(2,1fr);gap:11px;margin-top:14px}.clip{background:#0d1520;border:1px solid #2a3b50;border-radius:12px;padding:12px;min-width:0}.clip h3{font-size:13px;line-height:1.3;margin:0 0 6px}.clip .meta{font-size:11px;color:var(--muted);line-height:1.5}.clip a{color:#9bbcff;text-decoration:none}
+.steps{display:grid;gap:7px;margin-top:12px}.step{font-size:12px;color:#c4d1e0;padding:9px 10px;background:#0b131e;border-radius:9px;border:1px solid #202d40}
+.wide{grid-column:1/-1}.small{font-size:11px;color:#8194ab;margin-top:10px;line-height:1.55}
+footer{max-width:1050px;margin:16px auto;padding:0 20px 30px;font-size:11px;color:#7e90a6;line-height:1.5}
+@media(max-width:760px){.grid{grid-template-columns:1fr}.wide{grid-column:auto}.hero{align-items:flex-start;flex-direction:column}header{padding:0 14px}}
+</style></head><body>
+<header><div class="brand"><div class="logo">S</div><div>SOE <span style="color:#7ae3c7">MULTI-SOURCE AUTO-CLIPPER · v0.8</span><div class="sub">DISCOVER · DOWNLOAD · ANALYZE · EDIT LOCALLY</div></div></div><span id="conn" class="badge">Not connected</span></header>
+<main>
+<div class="hero"><div><h1>GTA Clip Factory</h1><p>SOE automatically finds GTA videos on YouTube, downloads selected results, analyzes moments, and edits vertical shorts. Twitch is optional.</p></div><button class="primary" id="scan" onclick="scan()">↻ Scan and edit now</button></div>
+<div class="grid">
+<section class="panel">
+ <h2>1 · Sources and optional Twitch link</h2>
+ <div class="muted">YouTube discovery and downloading run automatically without linking an account. Twitch can be connected as an additional source if you want SOE to fetch clips from channels your account can manage.</div>
+ <a href="https://dev.twitch.tv/console/apps" target="_blank" style="color:#9bbcff;font-size:12px">Open Twitch Developer Console ↗</a>
+ <div class="steps">
+  <div class="step">App type: <b>Public</b></div>
+  <div class="step">OAuth Redirect URL: <b>http://localhost:8766/twitch/callback</b></div>
+  <div class="step">Requested permissions: <b>editor:manage:clips</b> and <b>channel:manage:clips</b></div>
+ </div>
+ <input id="clientId" autocomplete="off" placeholder="Optional Twitch application Client ID">
+ <div class="actionrow"><button class="primary" id="connect" onclick="connect()">Connect Twitch (optional)</button><button onclick="disconnect()">Disconnect</button></div>
+ <div class="small">SOE saves the Client ID and OAuth tokens locally in review_data. Never share twitch_auth.json. YouTube auto-discovery does not use your Google login or browser cookies. Twitch is optional and remains limited to clips your connected account can fetch.</div>
+</section>
+<section class="panel">
+ <h2>2 · Automatic scouting and editing status</h2>
+ <div class="status" id="status">Checking SOE…</div>
+ <div class="actionrow"><button onclick="refreshStatus()">Refresh status</button><a href="http://127.0.0.1:8765" target="_blank"><button>Open For You learning feed ↗</button></a></div>
+ <div class="small">SOE searches several GTA creator/highlight queries, ranks candidates by freshness and view momentum, downloads up to three new YouTube sources per scan, then sends them to the local editor. Twitch is an optional second source.</div>
+</section>
+<section class="panel wide">
+ <h2>3 · Recent GTA discoveries across sources</h2>
+ <div class="muted">The discovery list includes YouTube and Twitch results. YouTube sources are queued for the local test editor; Twitch file retrieval remains dependent on your linked channel permissions.</div>
+ <div class="cards" id="clips"></div>
+</section>
+<section class="panel wide">
+ <h2>4 · Finished edits</h2>
+ <div class="muted">SOE writes finished vertical videos to clips/ and makes them available in your For You review feed. Downloaded YouTube sources are kept in downloads/YouTube so you can inspect them.</div>
+ <div class="status" id="outputs">Checking finished clips…</div>
+</section>
+</div>
+</main>
+<footer>SOE's discovery score is a relative heuristic, not a promise of viral views. It does not use login cookies or bypass private, age-gated, DRM-protected, or sign-in-only videos. Use sources you are allowed to download and process; review applicable rights before publishing.</footer>
+<script>
+const el=id=>document.getElementById(id);
+function esc(v){return String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]))}
+function compact(n){if(n==null)return "—";n=Number(n);return n>1e6?(n/1e6).toFixed(1)+"M":n>1000?(n/1000).toFixed(1)+"K":String(n)}
+async function connect(){
+ const id=el("clientId").value.trim();if(!id){alert("Enter the Twitch Client ID from your Public Twitch app.");return}
+ el("connect").disabled=true;el("connect").textContent="Opening Twitch…";
+ try{const r=await fetch("/api/connect",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({client_id:id})});const d=await r.json();if(!r.ok)throw new Error(d.error);location.href=d.auth_url}
+ catch(e){alert(e.message);el("connect").disabled=false;el("connect").textContent="Connect Twitch (optional)"}
+}
+async function disconnect(){await fetch("/api/disconnect",{method:"POST",headers:{"Content-Type":"application/json"},body:"{}"});refreshStatus()}
+async function scan(){
+ el("scan").disabled=true;el("scan").textContent="Scanning…";
+ try{await fetch("/api/scan",{method:"POST",headers:{"Content-Type":"application/json"},body:"{}"});await refreshStatus()}
+ catch(e){el("status").textContent=e.message}
+}
+async function refreshStatus(){
+ try{
+  const s=await(await fetch("/api/status",{cache:"no-store"})).json();
+  el("conn").textContent=s.connected?`Connected: ${s.login||"Twitch"}`:"Not connected";
+  el("status").textContent=`${s.state.message}\n\nPublic videos/clips found: ${s.state.found||0}\nDownloaded: ${s.state.downloaded||0}\nEdited: ${s.state.processed||0}\nTwitch: ${s.connected?"connected (optional source)":"not connected (optional)"}\nLast updated: ${s.state.updated_at?new Date(s.state.updated_at).toLocaleString():"—"}${s.state.errors?.length?"\n\nNotes:\n"+s.state.errors.join("\n"):""}`;
+  el("scan").disabled=["running","searching","downloading","processing"].includes(s.state.status);
+  if(!el("scan").disabled)el("scan").textContent="↻ Scan and edit now";
+  await loadClips();await loadOutputs();
+ }catch(e){el("status").textContent="Could not connect to SOE: "+e.message}
+}
+async function loadClips(){
+ try{
+  const d=await(await fetch("/api/references",{cache:"no-store"})).json();
+  el("clips").innerHTML=(d.clips||[]).slice(0,24).map(c=>`<div class="clip"><h3>${esc(c.title||"GTA video")}</h3><div class="meta">${esc(c.platform||"Source")} · ${esc(c.creator||c.broadcaster_name||"Creator")} · ${compact(c.views??c.view_count)} views · ${Math.round(Number(c.duration||0))}s<br>Trend signal: ${c.trend_score??"—"}/100</div><div style="margin-top:8px"><a href="${esc(c.url)}" target="_blank">Watch source ↗</a></div></div>`).join("")||'<div class="status">No GTA discoveries yet. Start a scan.</div>';
+ }catch(e){}
+}
+async function loadOutputs(){
+ try{
+  const r=await fetch("/api/outputs",{cache:"no-store"});const d=await r.json();
+  const clips=(d.clips||[]).filter(c=>/^(Twitch|YouTube)_/i.test(String(c.folder||""))||/^(Twitch|YouTube)_/i.test(String(c.id||"")));
+  el("outputs").textContent=clips.length?clips.map(c=>`${c.name} · ${c.score??"—"}/100 · ${c.source?.platform||"local source"}`).join("\n"):"No processed outputs yet. SOE writes edited videos to the clips folder.";
+ }catch(e){el("outputs").textContent="Start the SOE For You feed on port 8765 to list finished edits here. The edited files still live in the clips folder."}
+}
+refreshStatus();setInterval(refreshStatus,5000);
+</script></body></html>
