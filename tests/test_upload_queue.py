@@ -71,6 +71,29 @@ class UploadQueueTests(unittest.TestCase):
             "GTA highlight", "Creator"
         ), 0)
 
+    def test_official_shorts_music_mode_holds_api_upload_jobs(self) -> None:
+        self.make_manifest(
+            "youtube_shorts_mode",
+            {
+                "source": {
+                    "platform": "YouTube",
+                    "video_id": "yt-shorts-789",
+                    "url": "https://www.youtube.com/watch?v=yt-shorts-789",
+                    "title": "GTA Shorts edit",
+                }
+            },
+        )
+        (self.review / "preferences.json").write_text(
+            '{"music_mode":"shorts_library"}', encoding="utf-8"
+        )
+        count = backend.enqueue_processed_outputs(
+            "YouTube", "yt-shorts-789",
+            "https://www.youtube.com/watch?v=yt-shorts-789",
+            "GTA Shorts edit", "Creator"
+        )
+        self.assertEqual(count, 0)
+        self.assertEqual(list(self.queue.glob("*.json")), [])
+
     def test_twitch_short_manifest_is_queued(self) -> None:
         self.make_manifest(
             "Twitch_creator_clip",
