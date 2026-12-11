@@ -60,7 +60,7 @@ class RenderTechnicalQATests(unittest.TestCase):
         self.temp.cleanup()
 
     def build(self, media: dict | None = None) -> dict:
-        with patch("soe_clip_factory.OUTPUT_ROOT", self.output_root):
+        with patch("soe_clip_factory.OUTPUT_ROOT", self.output_root), patch("soe_clip_factory.run_checked"):
             return build_technical_qa_record(
                 output_path=self.output,
                 source_video=self.source,
@@ -82,6 +82,45 @@ class RenderTechnicalQATests(unittest.TestCase):
         self.assertTrue(qa["captions"]["safe_area_verified"])
         self.assertTrue(all(qa["checks"].values()))
         self.assertFalse(qa["duplicate_check"]["duplicate_detected"])
+
+    def test_full_decode_integrity_runs_on_the_rendered_file(self) -> None:
+        with patch("soe_clip_factory.OUTPUT_ROOT", self.output_root), patch("soe_clip_factory.run_checked") as run:
+            qa = build_technical_qa_record(
+                output_path=self.output,
+                source_video=self.source,
+                clip=self.clip,
+                media_details=self.media,
+                expected_audio=True,
+                captions_expected=True,
+                source_captions_detected=False,
+                ass_path=self.ass,
+                srt_path=self.srt,
+            )
+        self.assertTrue(qa["checks"]["full_decode_integrity"])
+        self.assertEqual(qa["output"]["full_decode_integrity"], "passed")
+        args = run.call_args.args[0]
+        self.assertIn("-xerror", args)
+        self.assertEqual(args[-2:], ["null", "-"])
+
+    def test_decode_error_fails_the_export_qa_record(self) -> None:
+        failure = __import__("subprocess").CalledProcessError(
+            1, ["ffmpeg"], stderr="invalid packet"
+        )
+        with patch("soe_clip_factory.OUTPUT_ROOT", self.output_root), patch(
+            "soe_clip_factory.run_checked", side_effect=failure
+        ):
+            with self.assertRaisesRegex(RuntimeError, "full audio/video decode integrity"):
+                build_technical_qa_record(
+                    output_path=self.output,
+                    source_video=self.source,
+                    clip=self.clip,
+                    media_details=self.media,
+                    expected_audio=True,
+                    captions_expected=True,
+                    source_captions_detected=False,
+                    ass_path=self.ass,
+                    srt_path=self.srt,
+                )
 
     def test_rejects_non_vertical_output(self) -> None:
         media = {
