@@ -113,7 +113,7 @@ footer{color:#9287a5}
   </div>
  </div>
  <div class="status" id="status">Checking SOE…</div>
- <div class="actionrow"><button onclick="refreshStatus()">Refresh status</button><button onclick="openClipsFolder()">Open Videos\\clips</button><span class="muted">Live status shows what SOE is currently doing.</span></div> <div class="status" id="setupHealth" style="margin-top:12px">Checking Mac app setup…</div>
+ <div class="actionrow"><button onclick="refreshStatus()">Refresh status</button><button onclick="openClipsFolder()">Open Videos\\clips</button><button id="testYoutube" onclick="testYouTubeDiscovery()">Test YouTube discovery</button><span class="muted">A safe search test checks YouTube without downloading or editing.</span></div> <div class="status" id="setupHealth" style="margin-top:12px">Checking Mac app setup…</div>
  <div class="actionrow"><button onclick="refreshHealth()">Check SOE setup</button><span class="muted">Checks the bundled tools; no manual installation should be needed.</span></div>
  <div class="small">Manual Scan is the default. Scheduled scans are optional and stay paused until you explicitly enable them. The scan checks YouTube and Twitch when connected.</div>
 </section>
@@ -441,7 +441,7 @@ async function refreshHealth(){
  try{
   const r=await fetch("/api/health",{cache:"no-store"});const d=await r.json();if(!r.ok)throw new Error(d.error||"Setup check failed");
   const tools=d.tools||{};
-  const row=(name,key)=>{const item=tools[key]||{};return (item.ready?"✓ ":"✕ ")+name+": "+(item.ready?"ready":"missing")+(item.path?" · "+item.path:"");};
+  const row=(name,key)=>{const item=tools[key]||{};const state=item.ready?("ready"+(item.version?" · "+item.version:"")):"missing";return (item.ready?"✓ ":"✕ ")+name+": "+state+(item.path?" · "+item.path:"");};
   const missing=Object.keys(tools).filter(key=>!tools[key]?.ready);
   el("setupHealth").textContent=(d.packaged?"SOE packaged app":"SOE development run")+" · "+d.platform+"\n"+
    row("YouTube discovery (yt-dlp)","yt_dlp")+"\n"+row("Video encoder (FFmpeg)","ffmpeg")+"\n"+
@@ -451,6 +451,33 @@ async function refreshHealth(){
    "\n"+(d.first_run_note||"")+"\nDiagnostics: "+(d.log_file||"SOE logs");
  }catch(e){el("setupHealth").textContent="Could not run SOE setup check: "+e.message}
 }
+async function testYouTubeDiscovery(){
+ const button=el("testYoutube");
+ if(button){button.disabled=true;button.textContent="Testing YouTube…";}
+ try{
+  const r=await fetch("/api/diagnostics/youtube",{method:"POST",headers:{"Content-Type":"application/json"},body:"{}"});
+  const d=await r.json();
+  if(!r.ok)throw new Error(d.error||"YouTube discovery test failed");
+  const stats=d.diagnostics||{};
+  const lines=[
+   "YouTube discovery test: "+Number(d.candidate_count||0)+" eligible candidates.",
+   "Raw search entries: "+Number(stats.entries_seen||0),
+   "Filtered: "+Number(stats.invalid_id||0)+" invalid IDs, "+Number(stats.duration_filtered||0)+" duration, "+Number(stats.title_filtered||0)+" title.",
+   "yt-dlp: "+(d.yt_dlp||"not found"),
+   "Deno: "+(d.deno||"not found")
+  ];
+  if(stats.warning)lines.push("Warning: "+stats.warning);
+  if(!Number(d.candidate_count||0))lines.push("No eligible results were returned. This test did not download or edit anything.");
+  el("setupHealth").textContent+="\\n\\n"+lines.join("\\n");
+  showToast(Number(d.candidate_count||0)?"YouTube discovery test found candidates.":"YouTube search returned no eligible candidates.",Number(d.candidate_count||0)?"success":"warning");
+ }catch(e){
+  el("setupHealth").textContent+="\\n\\nYouTube discovery test failed: "+e.message;
+  showToast("YouTube discovery test failed: "+e.message,"error");
+ }finally{
+  if(button){button.disabled=false;button.textContent="Test YouTube discovery";}
+ }
+}
+
 async function refreshStatus(){
  try{
   const s=await(await fetch("/api/status",{cache:"no-store"})).json();
