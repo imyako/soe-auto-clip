@@ -288,6 +288,37 @@ class UploadQueueTests(unittest.TestCase):
             uploader.save_oauth_client_json(json.dumps(valid), target)
             self.assertEqual(json.loads(target.read_text(encoding="utf-8")), valid)
 
+    def test_youtube_destination_has_one_owner_and_never_duplicates_posts(self) -> None:
+        connected_upload_post = {
+            "enabled": True,
+            "has_api_key": True,
+            "profile": "creator-profile",
+            "platforms": ["tiktok", "youtube", "instagram"],
+        }
+        self.assertEqual(
+            uploader.resolve_youtube_destination(connected_upload_post),
+            "upload_post",
+        )
+
+        # The native API remains the owner when Upload-Post is disabled,
+        # disconnected, missing a profile, or not configured for YouTube.
+        for settings in (
+            {**connected_upload_post, "enabled": False},
+            {**connected_upload_post, "has_api_key": False},
+            {**connected_upload_post, "profile": ""},
+            {**connected_upload_post, "platforms": ["tiktok", "instagram"]},
+            None,
+        ):
+            with self.subTest(settings=settings):
+                self.assertEqual(
+                    uploader.resolve_youtube_destination(settings),
+                    "youtube_api",
+                )
+
+    def test_youtube_destination_falls_back_to_native_when_secure_settings_are_unavailable(self) -> None:
+        with patch("soe_upload_post.load_settings", side_effect=RuntimeError("Keychain unavailable")):
+            self.assertEqual(uploader.youtube_destination_owner(), "youtube_api")
+
     def test_youtube_settings_default_to_private(self) -> None:
         settings_path = self.root / "youtube_settings.json"
         review_dir = self.root / "review_settings"
