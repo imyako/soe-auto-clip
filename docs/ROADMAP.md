@@ -23,8 +23,8 @@
 ## P0 — Reliability before more features
 
 - [ ] Complete end-to-end Windows and macOS editing tests with representative permitted GTA 6 sources.
-- [ ] Add a per-output technical QA record (ffprobe, duration, aspect ratio, audio, caption-safe bounds, duplicate check).
-- [ ] Persist candidate-level score breakdowns, stable output IDs, and edit recipes for every clip.
+- [x] Add a per-output technical QA record (ffprobe, duration, aspect ratio, audio, caption-safe bounds, duplicate check).
+- [x] Persist candidate-level score breakdowns, stable output IDs, and edit recipes for every clip.
 - [ ] Fix all processing failure classes surfaced by diagnostic logs.
 - [ ] Verify rendered output duration, dimensions, audio, captions, and decode integrity.
 - [x] Include the YouTube Analytics runtime module in the verified Windows package contents.
