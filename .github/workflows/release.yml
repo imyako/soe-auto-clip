@@ -392,9 +392,9 @@ jobs:
         run: |
           set -euo pipefail
           release_tags="$(gh release list --repo "$REPOSITORY" --limit 100 --json tagName --jq '.[].tagName')"
-          mapfile -t old_tags < <(printf '%s\\n' "$release_tags" | grep '^soe-build-' | grep -Fxv "$CURRENT_TAG" || true)
-          for tag in "${old_tags[@]}"; do
+          while IFS= read -r tag; do
+            [[ "$tag" == soe-build-* && "$tag" != "$CURRENT_TAG" ]] || continue
             echo "Removing superseded build release: $tag"
             gh release delete "$tag" --repo "$REPOSITORY" --cleanup-tag --yes
-          done
+          done <<< "$release_tags"
           echo "The latest complete Windows/macOS build remains: $CURRENT_TAG"
