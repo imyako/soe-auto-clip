@@ -16,17 +16,23 @@ class UploadQueueTests(unittest.TestCase):
         self.root = Path(self.temp.name)
         self.clips = self.root / "clips"
         self.queue = self.root / "upload_queue"
+        self.review = self.root / "review_data"
+        self.review.mkdir()
+        (self.review / "preferences.json").write_text('{"music_mode":"local"}', encoding="utf-8")
         self.clips.mkdir()
         self.root_patch = patch.object(backend, "ROOT", self.root)
+        self.review_patch = patch.object(backend, "REVIEW_DIR", self.review)
         self.queue_patch = patch.object(backend, "UPLOAD_QUEUE_DIR", self.queue)
         self.state_patch = patch.object(backend, "set_state")
         self.root_patch.start()
+        self.review_patch.start()
         self.queue_patch.start()
         self.state_patch.start()
 
     def tearDown(self) -> None:
         self.state_patch.stop()
         self.queue_patch.stop()
+        self.review_patch.stop()
         self.root_patch.stop()
         self.temp.cleanup()
 
@@ -112,12 +118,12 @@ class UploadQueueTests(unittest.TestCase):
             with patch.object(uploader, "QUEUE_DIR", queue), \
                  patch.object(uploader, "CLIENT_FILE", client_file), \
                  patch.object(uploader, "TOKEN_FILE", token_file), \
-                 patch.object(uploader, "load_upload_settings", return_value={"auto_upload": False, "privacy": "private"}), \
+                 patch.object(uploader, "load_upload_settings", return_value={"auto_upload": False, "privacy": "private", "music_mode": "local"}), \
                  patch.object(uploader, "youtube_service", return_value=object()):
                 with self.assertRaises(StopWorker):
                     uploader.upload_queue_worker(messages.append, connect_event=event)
             self.assertIn(
-                "YouTube channel authorization is complete. SOE is ready for automatic uploads.",
+                "YouTube channel authorization is complete.",
                 messages
             )
 
@@ -154,10 +160,13 @@ class UploadQueueTests(unittest.TestCase):
 
     def test_youtube_settings_default_to_private(self) -> None:
         settings_path = self.root / "youtube_settings.json"
-        with patch.object(uploader, "SETTINGS_FILE", settings_path):
+        review_dir = self.root / "review_settings"
+        review_dir.mkdir()
+        with patch.object(uploader, "SETTINGS_FILE", settings_path), patch.object(uploader, "REVIEW_DIR", review_dir):
             settings = uploader.load_upload_settings()
         self.assertTrue(settings["auto_upload"])
         self.assertEqual(settings["privacy"], "private")
+        self.assertEqual(settings["music_mode"], "shorts_library")
 
 
 if __name__ == "__main__":
