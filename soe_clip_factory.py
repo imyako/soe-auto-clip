@@ -87,6 +87,16 @@ def has_audio_stream(video: Path) -> bool:
     return bool(result.stdout.strip())
 
 
+def configured_music_mode() -> str:
+    """shorts_library keeps the exported clip ready for YouTube's official sound picker."""
+    try:
+        preferences = json.loads(PREFERENCES_FILE.read_text(encoding="utf-8"))
+        mode = str(preferences.get("music_mode", "shorts_library"))
+    except (OSError, json.JSONDecodeError, AttributeError, TypeError):
+        mode = "shorts_library"
+    return mode if mode in {"shorts_library", "local", "original"} else "shorts_library"
+
+
 def configured_music_volume() -> float:
     """Read the local music-bed level; zero disables soundtrack mixing."""
     try:
@@ -707,15 +717,18 @@ def export_clip(video: Path, clip: Candidate, words: list[dict[str, Any]], index
         f"subtitles={ass_name}:original_size=1080x1920[v]"
     )
     clip_duration = max(0.1, clip.end - clip.start)
+    music_mode = configured_music_mode()
     music_volume = configured_music_volume()
-    music_track = choose_music_track()
+    music_track = choose_music_track() if music_mode == "local" else None
     music_style = None
-    if music_volume > 0 and music_track is None:
+    if music_mode == "original" and music_volume > 0:
         music_track, music_style = generate_original_soundtrack(
             clip_duration, out_dir / "SOE_original_soundtrack.wav",
             clip.style_tags, clip.transcript
         )
         print(f"SOE generated an original {music_style} soundtrack for this clip.")
+    elif music_mode == "shorts_library":
+        print("Shorts library mode: leaving the final song choice to YouTube's official Shorts audio picker.")
     audio_map = "0:a?"
     if music_track:
         if music_style is None:
