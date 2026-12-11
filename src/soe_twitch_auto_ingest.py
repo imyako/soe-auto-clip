@@ -2253,7 +2253,8 @@ class Handler(BaseHTTPRequestHandler):
                 return
             YOUTUBE_CONNECT_REQUEST.set()
             message = "Google sign-in request sent to the publishing worker. SOE will show the result here."
-            set_state(youtube_upload_status=message, notification={"kind": "info", "message": message})
+            # Account progress belongs in the status panel, not the persistent toast slot.
+            set_state(youtube_upload_status=message, notification=None)
             self.send_json(202, {"ok": True, "message": message})
             return
         if path == "/api/youtube/settings":
@@ -2368,6 +2369,11 @@ class Handler(BaseHTTPRequestHandler):
                 STATE["status"] = "cancelling"
                 STATE["message"] = "Stopping the active search, download or render…"
                 STATE["cancel_requested"] = True
+                # Dismiss any stale dashboard toast (including old Google OAuth notices).
+                STATE["notification"] = None
+                STATE["updated_at"] = datetime.now(timezone.utc).isoformat()
+                snapshot = dict(STATE)
+            save_json(STATUS_FILE, snapshot)
             with PROCESS_LOCK:
                 proc = ACTIVE_PROCESS
             if proc is not None:
