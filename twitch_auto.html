@@ -36,7 +36,7 @@ footer{max-width:1050px;margin:16px auto;padding:0 20px 30px;font-size:11px;colo
 <section class="panel">
  <h2>2 · Automatic scouting and editing status</h2>
  <div class="status" id="status">Checking SOE…</div>
- <div class="actionrow"><button onclick="refreshStatus()">Refresh status</button><a href="http://127.0.0.1:8765" target="_blank"><button>Open For You learning feed ↗</button></a></div>
+ <div class="actionrow"><button onclick="refreshStatus()">Refresh status</button><span class="muted">Finished edits are listed below.</span></div>
  <div class="small">SOE searches several GTA creator/highlight queries, ranks candidates by freshness and view momentum, downloads up to three new YouTube sources per scan, then sends them to the local editor. Twitch is an optional second source.</div>
 </section>
 <section class="panel">
@@ -60,7 +60,7 @@ footer{max-width:1050px;margin:16px auto;padding:0 20px 30px;font-size:11px;colo
 </section>
 <section class="panel wide">
  <h2>5 · Finished edits</h2>
- <div class="muted">SOE writes finished vertical videos to clips/ and makes them available in your For You review feed. Downloaded YouTube sources are kept in downloads/YouTube so you can inspect them.</div>
+ <div class="muted">SOE writes finished vertical videos to clips/. Add audio you own or are licensed to use to music/; SOE will randomly select a track and mix it under the original game audio. Downloaded YouTube sources are kept in downloads/YouTube for inspection.</div>
  <div class="status" id="outputs">Checking finished clips…</div>
 </section>
 </div>
@@ -121,7 +121,7 @@ async function loadClips(){
 async function loadOutputs(){
  try{
   const r=await fetch("/api/outputs",{cache:"no-store"});const d=await r.json();
-  const clips=(d.clips||[]).filter(c=>/^(Twitch|YouTube)_/i.test(String(c.folder||""))||/^(Twitch|YouTube)_/i.test(String(c.id||"")));
+  const clips=(d.clips||[]).filter(c=>["Twitch","YouTube"].includes(String(c.source?.platform||""))||/^(Twitch|YouTube)_/i.test(String(c.folder||""))||/^(Twitch|YouTube)_/i.test(String(c.id||"")));
   el("outputs").textContent=clips.length?clips.map(c=>`${c.name} · ${c.score??"—"}/100 · ${c.source?.platform||"local source"}`).join("\n"):"No processed outputs yet. SOE writes edited videos to the clips folder.";
  }catch(e){el("outputs").textContent="Start the SOE For You feed on port 8765 to list finished edits here. The edited files still live in the clips folder."}
 }
