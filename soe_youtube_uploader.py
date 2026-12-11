@@ -6,7 +6,7 @@ import time
 from pathlib import Path
 from typing import Any
 
-ROOT = Path(__file__).resolve().parent
+from soe_paths import ROOT
 REVIEW_DIR = ROOT / "review_data"
 QUEUE_DIR = ROOT / "upload_queue"
 TOKEN_FILE = REVIEW_DIR / "youtube_token.json"
