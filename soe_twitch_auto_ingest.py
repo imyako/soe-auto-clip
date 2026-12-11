@@ -839,6 +839,43 @@ def scheduler() -> None:
         due_at = None
 
 
+def find_output_clip(clip_id: str) -> dict[str, Any] | None:
+    """Find a locally rendered SOE output by its stable clip identifier."""
+    clips_root = ROOT / "clips"
+    if not clips_root.exists():
+        return None
+    for manifest in clips_root.rglob("selected_clips.json"):
+        try:
+            records = json.loads(manifest.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            continue
+        if not isinstance(records, list):
+            continue
+        for record in records:
+            if not isinstance(record, dict):
+                continue
+            raw_path = Path(str(record.get("file") or "")).expanduser()
+            if not str(raw_path):
+                continue
+            output_path = raw_path if raw_path.is_absolute() else ROOT / raw_path
+            generated_id = str(record.get("clip_id") or hashlib.sha256(
+                str(output_path.resolve()).encode("utf-8")
+            ).hexdigest()[:24])
+            if generated_id != clip_id or not output_path.is_file():
+                continue
+            try:
+                duration = max(0.0, float(record.get("end", 0)) - float(record.get("start", 0)))
+            except (TypeError, ValueError):
+                duration = None
+            return {
+                "clip_id": generated_id,
+                "style_tags": record.get("style_tags") if isinstance(record.get("style_tags"), list) else [],
+                "clip_duration": duration,
+                "editorial_score": record.get("editorial_potential_score"),
+            }
+    return None
+
+
 class Handler(BaseHTTPRequestHandler):
     def log_message(self, fmt: str, *args: Any) -> None:
         print("[SOE Twitch] " + (fmt % args))
@@ -1084,6 +1121,59 @@ class Handler(BaseHTTPRequestHandler):
                 return
             self.send_json(200, result)
             return
+        if path == "/api/learning/link-youtube":
+            clip_id = str(data.get("clip_id") or "").strip()
+            raw_video = str(data.get("video_id") or "").strip()
+            parsed_url = urllib.parse.urlparse(raw_video)
+            video_id = raw_video
+            if parsed_url.scheme or parsed_url.netloc:
+                host = (parsed_url.hostname or "").lower()
+                if host in {"youtu.be", "www.youtu.be"}:
+                    video_id = parsed_url.path.strip("/").split("/")[0]
+                elif host in {"youtube.com", "www.youtube.com", "m.youtube.com"}:
+                    query_id = urllib.parse.parse_qs(parsed_url.query).get("v", [""])[0]
+                    path_parts = [part for part in parsed_url.path.split("/") if part]
+                    video_id = query_id or (path_parts[1] if len(path_parts) > 1 and path_parts[0] in {"shorts", "embed"} else "")
+                else:
+                    video_id = ""
+            if not re.fullmatch(r"[A-Za-z0-9_-]{11}", video_id):
+                self.send_json(400, {"error": "Enter a valid YouTube video URL or 11-character video ID."})
+                return
+            clip = find_output_clip(clip_id)
+            if not clip:
+                self.send_json(404, {"error": "That SOE clip could not be found in the local clips folder."})
+                return
+            try:
+                from soe_youtube_uploader import youtube_service
+                service = youtube_service()
+                video_response = service.videos().list(part="snippet,status", id=video_id).execute()
+                videos = video_response.get("items") or []
+                if not videos:
+                    self.send_json(404, {"error": "YouTube did not return that video for the connected account."})
+                    return
+                channels_response = service.channels().list(part="id", mine=True).execute()
+                channels = channels_response.get("items") or []
+                channel_ids = {str(item.get("id") or "") for item in channels}
+                snippet = videos[0].get("snippet") or {}
+                if not snippet.get("channelId") or snippet.get("channelId") not in channel_ids:
+                    self.send_json(403, {"error": "That video does not belong to the currently connected YouTube channel."})
+                    return
+                from soe_youtube_analytics import record_uploaded_video
+                linked = record_uploaded_video(
+                    clip["clip_id"],
+                    video_id,
+                    style_tags=clip["style_tags"],
+                    clip_duration=clip["clip_duration"],
+                    editorial_score=clip["editorial_score"],
+                    uploaded_at=snippet.get("publishedAt"),
+                )
+                self.send_json(200, {
+                    **linked,
+                    "message": "Verified and linked your channel video to this SOE clip."
+                })
+            except Exception as exc:
+                self.send_json(400, {"error": str(exc)[:360]})
+            return
         if path == "/api/learning/analytics/sync":
             try:
                 from soe_youtube_analytics import analytics_summary, sync_analytics
@@ -1091,7 +1181,7 @@ class Handler(BaseHTTPRequestHandler):
                 if not before.get("linked_videos"):
                     self.send_json(200, {
                         **before,
-                        "message": "No SOE-uploaded clips are linked yet. Analytics sync will be available after SOE uploads a finished clip."
+                        "message": "No linked YouTube videos yet. Use Link YouTube video on a finished SOE clip after publishing it."
                     })
                     return
                 from soe_youtube_uploader import youtube_analytics_service
