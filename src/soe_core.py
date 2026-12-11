@@ -379,8 +379,17 @@ def build_candidate_windows(
                 creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0) if os.name == "nt" else 0,
             )
             windows = json.loads(result.stdout)
+            expected_window_count = 0
+            if float(duration) > int(clip_seconds):
+                hop = max(10, min(18, int(clip_seconds) // 3))
+                max_start = int(float(duration) - int(clip_seconds))
+                expected_starts = list(range(0, max_start + 1, hop))
+                if not expected_starts or expected_starts[-1] != max_start:
+                    expected_starts.append(max_start)
+                expected_window_count = len(expected_starts)
             valid = (
                 isinstance(windows, list)
+                and len(windows) == expected_window_count
                 and all(
                     isinstance(row, dict)
                     and row.get("id") == index
