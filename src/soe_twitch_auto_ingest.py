@@ -247,7 +247,7 @@ def twitch_public_graphql(variables: dict[str, Any]) -> dict[str, Any]:
         },
         method="POST",
     )
-    with urllib.request.urlopen(request, timeout=25) as response:
+    with urllib.request.urlopen(request, timeout=8) as response:
         payload = json.loads(response.read().decode("utf-8"))
     raise_if_cancelled()
     if not isinstance(payload, list) or not payload or not isinstance(payload[0], dict):
