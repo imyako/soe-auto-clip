@@ -322,6 +322,24 @@ jobs:
           cp "$DENO_EXTRACT/deno" "$APP_MACOS/tools/deno"
           chmod +x "$APP_MACOS/tools/yt-dlp" "$APP_MACOS/tools/deno" "$APP_MACOS/tools/ffmpeg/ffmpeg" "$APP_MACOS/tools/ffmpeg/ffprobe"
           "$APP_MACOS/tools/deno" --version
+          "$APP_MACOS/tools/yt-dlp" --version
+          echo "Running metadata-only YouTube discovery smoke test with the bundled Deno runtime."
+          "$APP_MACOS/tools/yt-dlp" \
+            --js-runtimes "deno:$APP_MACOS/tools/deno" \
+            --skip-download --dump-single-json --quiet --no-progress --no-playlist --socket-timeout 20 \
+            "ytsearch3:GTA 6 gameplay" > "$RUNNER_TEMP/soe-youtube-discovery-smoke.json"
+          python - "$RUNNER_TEMP/soe-youtube-discovery-smoke.json" <<'PY'
+          import json
+          import sys
+          from pathlib import Path
+
+          payload = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
+          entries = payload.get("entries", []) if isinstance(payload, dict) else []
+          entries = [entry for entry in entries if isinstance(entry, dict) and entry.get("id")]
+          if not entries:
+              raise SystemExit("Bundled yt-dlp + Deno YouTube smoke test returned no search entries.")
+          print(f"YouTube metadata smoke test passed: {len(entries)} raw entries.")
+          PY
           cp assets/twitch_auto.html "$APP_MACOS/assets/twitch_auto.html"
           cp THIRD_PARTY_NOTICES.txt "dist/SOE.app/Contents/Resources/THIRD_PARTY_NOTICES.txt"
           codesign --force --deep --sign - dist/SOE.app
