@@ -486,15 +486,24 @@ def search_youtube_with_diagnostics(
     """Search YouTube without suppressing extractor errors and explain empty results."""
     if sort_by not in {"relevance", "date"}:
         raise ValueError("YouTube search sort must be relevance or date.")
-    # yt-dlp does not expose ytsearchdate as a valid URL scheme in all
-    # bundled builds. Use the supported ytsearch extractor for both modes;
-    # publication dates are validated and newest-first ranking is applied
-    # locally after metadata is returned.
-    search_url = f"ytsearch{YT_RESULTS_PER_QUERY}:{query}"
+    if sort_by == "date":
+        # Use yt-dlp's supported YouTube search-URL extractor with YouTube's
+        # current "Upload date: This week" filter. YouTube removed the old
+        # chronological sort control, so SOE applies an exact local newest-first
+        # sort after filtering the returned upload dates.
+        search_url = "https://www.youtube.com/results?" + urllib.parse.urlencode({
+            "search_query": query,
+            "sp": "EgIIAw==",
+        })
+        playlist_options = ["--playlist-items", f"1:{YT_RESULTS_PER_QUERY}"]
+    else:
+        search_url = f"ytsearch{YT_RESULTS_PER_QUERY}:{query}"
+        playlist_options = ["--no-playlist"]
     command = yt_dlp_command() + youtube_runtime_args() + [
         "--skip-download", "--dump-single-json",
         "--quiet", "--no-progress",
-        "--no-playlist", "--socket-timeout", "12", search_url
+        "--extractor-args", "youtube:approximate_date",
+        "--socket-timeout", "12", *playlist_options, search_url
     ]
     result = run_cancellable(command, timeout=35)
     raw = (result.stdout or "").strip()

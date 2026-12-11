@@ -52,6 +52,11 @@ class DashboardApiSmokeTests(unittest.TestCase):
         self.assertIn('class="studio-library-rail"', html)
         self.assertIn('class="studio-player-column"', html)
         self.assertIn('class="studio-inspector"', html)
+        self.assertIn('id="workspaceGrid"', html)
+        self.assertIn('function initWorkspaceNavigation()', html)
+        self.assertIn('initWorkspaceNavigation();', html)
+        self.assertIn('aspect-ratio:9/16', html)
+        self.assertIn('width:min(100%,42vh,365px)', html)
 
     def test_health_endpoint_reports_runtime_contract(self) -> None:
         status, payload = self.get_json("/api/health")

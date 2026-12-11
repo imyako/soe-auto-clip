@@ -1207,12 +1207,15 @@ def export_clip(video: Path, clip: Candidate, words: list[dict[str, Any]], index
         srt_path=srt_path,
     )
     edit_recipe = {
-        "version": 1,
+        "version": 2,
         "source_segment_id": technical_qa["duplicate_check"]["source_segment_id"],
         "source_start_seconds": round(clip.start, 3),
         "source_end_seconds": round(clip.end, 3),
         "canvas": {"width": 1080, "height": 1920, "aspect_ratio": "9:16"},
-        "layout": "centered_source_with_blurred_full_frame_background",
+        "layout": "single_source_center_crop_full_frame",
+        "crop_mode": "center_crop",
+        "video_layers": 1,
+        "blurred_background": False,
         "captions": {
             "burned_in_by_soe": bool(words) and not source_captions,
             "srt_sidecar": bool(words),
