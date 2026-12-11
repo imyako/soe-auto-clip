@@ -14,7 +14,6 @@ import time
 import tempfile
 import threading
 import urllib.error
-import urllib.request
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any
@@ -727,9 +726,6 @@ def ask_ollama_to_rank(candidates: list[Candidate]) -> None:
         "format": "json",
         "options": {"temperature": 0.1, "num_ctx": 8192}
     }).encode("utf-8")
-    request = urllib.request.Request(
-        OLLAMA_URL, data=body, headers={"Content-Type": "application/json"}
-    )
     try:
         print(f"\nAsking local {OLLAMA_MODEL} to review the strongest moments...")
         result = _post_ollama_request(body)
