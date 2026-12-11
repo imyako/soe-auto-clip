@@ -7,6 +7,7 @@ SOE uses a dark graphite foundation, high-contrast silver typography, and a rest
 - `assets/soe-mark.svg` — square static mark for app icons and compact placements.
 - `assets/soe-wordmark.svg` — scalable static wordmark.
 - `assets/soe-readme-hero.svg` — static repository hero artwork.
+- `assets/soe-features.svg` — static product feature strip.
 - `assets/soe-studio-preview.svg` — static illustration of the desktop workspace.
 - `assets/soe-workflow.svg` — static four-stage product pipeline.
 
