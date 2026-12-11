@@ -22,6 +22,7 @@ class DashboardBrandingTests(unittest.TestCase):
         self.assertIn("Twitch · Not connected", html)
         self.assertIn("YaKo graphite studio theme", html)
         self.assertIn("A YAKO PRODUCT", html)
+        self.assertNotIn("BY YAKO", html)
         self.assertIn("A YaKo product", html)
         readme = (ROOT / "README.md").read_text(encoding="utf-8")
         self.assertIn("**A YaKo product**", readme)
