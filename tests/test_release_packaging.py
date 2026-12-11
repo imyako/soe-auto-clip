@@ -36,7 +36,8 @@ class ReleasePackagingTests(unittest.TestCase):
         workflow = (ROOT / ".github" / "workflows" / "release.yml").read_text(encoding="utf-8")
         self.assertIn("ytsearch3:GTA 6 gameplay", workflow)
         self.assertIn('deno:dist/tools/deno.exe', workflow)
-        self.assertIn("Windows YouTube metadata smoke", workflow)
+        self.assertIn('dist/tools/yt-dlp.exe --js-runtimes "deno:dist/tools/deno.exe"', workflow)
+        self.assertIn("metadata-only YouTube discovery smoke test", workflow)
 
     def test_release_stays_draft_until_all_platform_assets_are_present(self) -> None:
         workflow = (ROOT / ".github" / "workflows" / "release.yml").read_text(encoding="utf-8")
