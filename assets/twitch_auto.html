@@ -179,6 +179,7 @@ footer{max-width:none;margin:0;padding:18px 26px 25px 250px;border-top:1px solid
   <nav class="nav-menu">
    <button type="button" class="nav-item active" data-view-button="studio"><span class="nav-icon">▣</span><span>Editor Studio</span></button>
    <button type="button" class="nav-item" data-view-button="discover"><span class="nav-icon">⌕</span><span>Discover</span></button>
+   <button type="button" class="nav-item" data-view-button="live"><span class="nav-icon">◉</span><span>Live Monitor</span></button>
    <button type="button" class="nav-item" data-view-button="audio"><span class="nav-icon">♫</span><span>Audio &amp; Music</span></button>
    <button type="button" class="nav-item" data-view-button="publish"><span class="nav-icon">↗</span><span>Publishing</span></button>
    <button type="button" class="nav-item" data-view-button="learn"><span class="nav-icon">◉</span><span>AI Learning</span></button>
@@ -205,6 +206,23 @@ footer{max-width:none;margin:0;padding:18px 26px 25px 250px;border-top:1px solid
  <input id="clientId" autocomplete="off" placeholder="Optional Twitch application Client ID">
  <div class="actionrow"><button class="primary" id="connect" onclick="connect()">Connect Twitch (optional)</button><button onclick="disconnect()">Disconnect</button></div>
  <div class="small">SOE saves the Client ID and OAuth tokens locally in review_data. Never share twitch_auth.json. YouTube auto-discovery does not use your Google login or browser cookies. Twitch is optional and remains limited to clips your connected account can fetch.</div>
+</section>
+<section class="panel wide" id="liveMonitorPanel" data-view="live">
+ <h2>Live Twitch monitor</h2>
+ <div class="muted">Enter a public Twitch channel. SOE keeps a short rolling buffer, watches for meaningful audio and public-chat spikes, and sends detected moments through the existing clip editor. Live monitoring is independent from Manual Scan and Scheduled Scans.</div>
+ <label for="liveChannelUrl" class="muted">Twitch channel URL or channel name</label>
+ <input id="liveChannelUrl" autocomplete="off" placeholder="https://www.twitch.tv/channelname">
+ <div class="actionrow" style="margin-top:10px">
+  <label for="liveBufferMinutes" class="muted">Rolling buffer</label>
+  <select id="liveBufferMinutes" style="width:auto;min-width:130px;margin:0">
+   <option value="3">3 minutes</option><option value="5" selected>5 minutes</option><option value="10">10 minutes</option>
+  </select>
+  <button class="primary" id="liveStart" onclick="startLiveMonitor()">Start live monitor</button>
+  <button id="liveStop" onclick="stopLiveMonitor()" disabled>Stop monitor</button>
+ </div>
+ <label style="display:block;margin:13px 0 7px;font-size:12px;color:#c9bed5"><input id="liveRightsConfirm" type="checkbox"> I own this stream or have permission to record, edit, and create clips from it.</label>
+ <div class="status" id="liveStatus" aria-live="polite">Live monitoring is off. SOE will not connect to a stream until you start it here.</div>
+ <div class="small">The first version monitors one Twitch channel at a time. It uses the public stream and chat feed, does not need your Twitch password, and keeps recordings locally in a bounded buffer. Finished clips enter the SOE editor and remain subject to the existing rights and publishing approvals.</div>
 </section>
 <section class="panel" id="scoutingPanel" data-view="discover">
  <h2>Automatic scouting and editing status</h2>
@@ -363,6 +381,7 @@ let validatedOAuthJson="";
 const VIEW_META={
  studio:["SOE WORKSPACE / 01","Editor Studio","Review your finished edits, inspect the AI decisions, and choose what stays in your library."],
  discover:["SOE WORKSPACE / 02","Discover","Find new GTA VI moments across YouTube and connected Twitch sources. Scanning stays manual unless you enable a schedule."],
+ live:["SOE WORKSPACE / 07","Live Monitor","Monitor a Twitch channel with a separate rolling buffer. Live capture does not start automatically or interrupt your scheduled scans."],
  audio:["SOE WORKSPACE / 03","Audio & Music","Tune original soundtrack generation, licensed local tracks, and Shorts music research."],
  publish:["SOE WORKSPACE / 04","Publishing","Manage YouTube authorization, upload preferences, approvals, and the publishing queue."],
  learn:["SOE WORKSPACE / 05","AI Learning","Review how creator feedback and eligible audience analytics shape SOE's editorial ranking."],
@@ -576,6 +595,55 @@ async function scan(){
  el("scan").disabled=true;el("cancel").disabled=false;el("scan").textContent="Scanning…";
  try{const r=await fetch("/api/scan",{method:"POST",headers:{"Content-Type":"application/json"},body:"{}"});if(!r.ok)throw new Error("Scan request failed ("+r.status+")");await refreshStatus()}
  catch(e){el("status").textContent=e.message;el("scan").disabled=false;el("cancel").disabled=true;el("scan").textContent="Scan now"}
+}
+function formatLiveDuration(value){
+ const seconds=Math.max(0,Number(value)||0);const h=Math.floor(seconds/3600);const m=Math.floor((seconds%3600)/60);const s=Math.floor(seconds%60);
+ return h?String(h)+":"+String(m).padStart(2,"0")+":"+String(s).padStart(2,"0"):String(m).padStart(2,"0")+":"+String(s).padStart(2,"0");
+}
+async function refreshLiveMonitor(){
+ try{
+  const r=await fetch("/api/live",{cache:"no-store"});const d=await r.json();if(!r.ok)throw new Error(d.error||"Could not read live monitor status.");
+  const active=!!d.active;
+  el("liveStart").disabled=active;
+  el("liveStop").disabled=!active;
+  const status=String(d.status||"idle").toUpperCase();
+  const lines=[
+   status+" · "+(d.channel||"No channel selected"),
+   d.title||"",
+   "Elapsed: "+formatLiveDuration(d.elapsed_seconds)+" · Rolling buffer: "+formatLiveDuration(d.buffer_seconds)+" / "+formatLiveDuration(d.buffer_limit_seconds),
+   "Public chat: "+(d.chat_connected?"connected":"not connected")+" · Messages observed: "+Number(d.chat_messages||0),
+   "Moments detected: "+Number(d.trigger_count||0)+" · Clips created: "+Number(d.clips_created||0)+" · Waiting: "+Number(d.clips_pending||0),
+   d.last_trigger?"Last signal: "+d.last_trigger:"",
+   d.message||"",
+   d.error?"Capture error: "+d.error:"",
+   d.last_clip_error?"Last clip error: "+d.last_clip_error:""
+  ].filter(Boolean);
+  el("liveStatus").textContent=lines.join("\n");
+ }catch(e){el("liveStatus").textContent="Live monitor status unavailable: "+e.message}
+}
+async function startLiveMonitor(){
+ const channel=el("liveChannelUrl").value.trim();
+ if(!channel){el("liveStatus").textContent="Enter a Twitch channel URL or channel name first.";return}
+ if(!el("liveRightsConfirm").checked){el("liveStatus").textContent="Confirm that you own or have permission to record and edit this stream.";return}
+ const button=el("liveStart");button.disabled=true;button.textContent="Connecting…";
+ try{
+  const r=await fetch("/api/live/start",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({
+   channel_url:channel,buffer_minutes:Number(el("liveBufferMinutes").value),confirm_rights:true
+  })});
+  const d=await r.json();if(!r.ok)throw new Error(d.error||"Could not start live monitoring.");
+  el("liveStatus").textContent=d.message||"Live monitoring is starting.";
+  await refreshLiveMonitor();
+ }catch(e){el("liveStatus").textContent=e.message}
+ finally{button.textContent="Start live monitor";await refreshLiveMonitor()}
+}
+async function stopLiveMonitor(){
+ const button=el("liveStop");button.disabled=true;button.textContent="Stopping…";
+ try{
+  const r=await fetch("/api/live/stop",{method:"POST",headers:{"Content-Type":"application/json"},body:"{}"});
+  const d=await r.json();if(!r.ok)throw new Error(d.error||"Could not stop live monitoring.");
+  el("liveStatus").textContent=d.message||"Stopping live capture.";
+ }catch(e){el("liveStatus").textContent="Could not stop live capture: "+e.message}
+ finally{button.textContent="Stop monitor";await refreshLiveMonitor()}
 }
 async function cancelScan(){
  el("cancel").disabled=true;el("cancel").textContent="Stopping scan…";el("scan").disabled=true;
@@ -1000,5 +1068,5 @@ async function restoreLearningSnapshot(){
   await loadLearning();
  }catch(e){status.textContent="Could not restore snapshot: "+e.message}
 }
-initWorkspaceNavigation();loadAccentColor();setupOAuthDrop();refreshHealth();loadGoogleOAuthStatus();el("studioPlayer").addEventListener("timeupdate",updateStudioTimeline);el("studioPlayer").addEventListener("loadedmetadata",updateStudioTimeline);loadAutomationSettings();loadUploadSettings();loadMusicSettings();loadMusicTrends();loadUpdateSettings();loadLearning();loadSkills();loadTrendReport();loadPublishingQueue();refreshStatus();setInterval(refreshStatus,5000);
+initWorkspaceNavigation();loadAccentColor();setupOAuthDrop();refreshHealth();loadGoogleOAuthStatus();el("studioPlayer").addEventListener("timeupdate",updateStudioTimeline);el("studioPlayer").addEventListener("loadedmetadata",updateStudioTimeline);loadAutomationSettings();loadUploadSettings();loadMusicSettings();loadMusicTrends();loadUpdateSettings();loadLearning();loadSkills();loadTrendReport();loadPublishingQueue();refreshStatus();setInterval(refreshStatus,5000);refreshLiveMonitor();setInterval(refreshLiveMonitor,3000);
 </script></body></html>
