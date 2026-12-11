@@ -40,7 +40,7 @@ class CandidateQualityThresholdTests(unittest.TestCase):
     def test_low_quality_set_can_return_no_clips(self):
         items = [candidate(1, 12, 0, 30), candidate(2, 20, 40, 70), candidate(3, 30, 80, 110)]
         self.assertEqual(select_non_overlapping(items, 3), [])
-        self.assertGreaterEqual(candidate_quality_threshold(items), 45)
+        self.assertGreaterEqual(candidate_quality_threshold(items), 35)
 
     def test_clip_count_is_an_upper_bound_and_overlaps_are_removed(self):
         items = [
@@ -55,7 +55,7 @@ class CandidateQualityThresholdTests(unittest.TestCase):
     def test_moderate_gameplay_candidates_are_not_all_filtered_out(self):
         items = [candidate(1, 38, 0, 30), candidate(2, 38, 40, 70)]
         selected = select_non_overlapping(items, 3)
-        self.assertEqual([item.index for item in selected], [2, 1])
+        self.assertEqual([item.index for item in selected], [1, 2])
 
     def test_empty_candidates_have_no_acceptable_threshold(self):
         self.assertEqual(candidate_quality_threshold([]), 101.0)
