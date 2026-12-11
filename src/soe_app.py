@@ -49,7 +49,7 @@ def repair_legacy_clip_manifest_paths(legacy_root: Path, clips_root: Path) -> in
         if changed:
             try:
                 manifest.write_text(
-                    json.dumps(records, ensure_ascii=False, indent=2) + "\\n",
+                    json.dumps(records, ensure_ascii=False, indent=2) + "\n",
                     encoding="utf-8",
                 )
             except OSError:
