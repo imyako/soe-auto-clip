@@ -26,7 +26,7 @@
 - [x] Add a per-output technical QA record (ffprobe, duration, aspect ratio, audio, caption-safe bounds, duplicate check).
 - [x] Persist candidate-level score breakdowns, stable output IDs, and edit recipes for every clip.
 - [ ] Fix all processing failure classes surfaced by diagnostic logs.
-- [ ] Verify rendered output duration, dimensions, audio, captions, and decode integrity.
+- [x] Verify rendered output duration, dimensions, audio, captions, and full decode integrity for every new export.
 - [x] Include the YouTube Analytics runtime module in the verified Windows package contents.
 - [x] Add a repeatable smoke test for the local dashboard/API.
 
