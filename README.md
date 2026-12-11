@@ -7,7 +7,8 @@ SOE is a Windows-first gaming clip discovery, editing, and publishing applicatio
 - `soe_twitch_auto_ingest.py`: local discovery and dashboard backend.
 - `soe_clip_factory.py`: local clip analysis and rendering.
 - `twitch_auto.html`: browser dashboard.
-- `soe_youtube_uploader.py`: official YouTube Data API uploader worker.
+- `soe_youtube_uploader.py`: official YouTube Data API uploader worker and Google OAuth file validation.
+- `soe_music_trends.py`: discovers current YouTube Shorts Top Songs and recommends real songs for each clip.
 - `soe_updater.py`: GitHub Releases updater.
 - `soe_setup.py`: creates the isolated `.venv` environment and installs dependencies only when requirements change.
 - `START_SOE.bat`: Windows launcher that checks for updates, prepares dependencies, and starts the backend.
@@ -35,7 +36,9 @@ Never commit OAuth tokens, Google client-secret JSON, Twitch session data, `.env
 
 ## YouTube and music
 
-YouTube publishing uses the official YouTube Data API with user-authorized OAuth. To connect a channel, create a Google Cloud OAuth Desktop app, enable YouTube Data API v3, and place the downloaded client JSON beside `START_SOE.bat` as `youtube_client_secret.json`. Open the dashboard and press **Connect YouTube** to authorize the channel before the first clip is ready. SOE then queues each completed edit and uploads it automatically. The default visibility is **Private**; change it in the dashboard to Unlisted or Public only when intended. Uploading publicly requires your channel authorization and rights to the footage/audio. The Shorts in-app music catalog cannot be selected through the upload API. For background music, place audio files you own or are licensed to use (`.mp3`, `.wav`, `.m4a`, `.aac`, `.flac`, or `.ogg`) in the local `music/` folder. SOE randomly chooses a track for each rendered clip, fades it in/out, and mixes it quietly beneath the source audio. The updater preserves this folder during app updates.
+YouTube publishing uses the official YouTube Data API with user-authorized OAuth. In the dashboard, open Google Cloud Credentials, choose or create a project, enable YouTube Data API v3, create an OAuth Client ID with type **Desktop app**, and download the JSON file. Select that JSON file in SOE and press **Import file & connect Google**; SOE validates it, saves it locally, and opens Google sign-in. The downloaded credential file and refresh token stay on the PC. Google Cloud still requires the one-time project/client creation; SOE cannot create credentials inside your Google account for you. The default visibility is **Private**.
+
+**Music for Shorts:** SOE now discovers the YouTube Shorts **Top Songs** chart (daily US by default), ranks songs for each clip's mood/style, and displays the song, artist, rank, and movement with a YouTube search link. The chart measures how many Shorts use a song, not whether a song guarantees views. The default `Official YouTube Shorts music` mode keeps the exported clip free of an added soundtrack and holds API uploads, so you can choose the real licensed song in YouTube's official Shorts Audio Picker before publishing. YouTube explains that songs can have individual 30-, 60-, or 90-second limits in Shorts and availability depends on the track/channel. See [YouTube Charts and Insights](https://support.google.com/youtubemusic/answer/9014376) and [YouTube's Shorts music guidance](https://support.google.com/youtube/answer/16215842). The Shorts audio picker is not exposed through the upload API, so SOE cannot select/attach that catalog track during an automated API upload. If you switch to `Local` or `Original instrumental`, the normal authorized auto-upload pipeline can run instead.
 
 
 ## NVIDIA transcription acceleration
@@ -44,4 +47,4 @@ SOE tries Faster-Whisper on NVIDIA CUDA first and falls back to CPU int8 if CUDA
 
 ## Current status
 
-The repository now has the app's core Python backend, editor, dashboard, uploader foundation, updater, automatic Python environment setup, Windows launcher, and CI/release workflows. The updater and automatic dependency bootstrap still need an end-to-end local Windows install/update test. CI now builds and verifies the Windows ZIP and publishes a rolling stable release after successful main-branch validation.
+The repository now has the core backend, editor, dashboard, real Shorts music trend discovery, local Google OAuth import, upload worker, updater, Windows installer, and CI/release workflows. The remaining proof step is an end-to-end local Windows test, including real Google sign-in and the YouTube Shorts Audio Picker handoff.
