@@ -229,6 +229,35 @@ def load_upload_settings() -> dict[str, Any]:
     return defaults
 
 
+def resolve_youtube_destination(upload_post_settings: dict[str, Any] | None) -> str:
+    """Return exactly one provider for YouTube so a clip cannot be published twice."""
+    if not isinstance(upload_post_settings, dict):
+        return "youtube_api"
+    platforms = upload_post_settings.get("platforms")
+    if not isinstance(platforms, (list, tuple, set)):
+        platforms = []
+    normalized = {str(value).strip().lower() for value in platforms}
+    if (
+        upload_post_settings.get("enabled") is True
+        and upload_post_settings.get("has_api_key") is True
+        and bool(str(upload_post_settings.get("profile") or "").strip())
+        and "youtube" in normalized
+    ):
+        return "upload_post"
+    return "youtube_api"
+
+
+def youtube_destination_owner() -> str:
+    """Read the connected multi-platform provider, failing back safely if unavailable."""
+    try:
+        from soe_upload_post import load_settings
+        return resolve_youtube_destination(load_settings())
+    except Exception:
+        # If Upload-Post is not connected/usable, the native official YouTube
+        # Data API remains the only active publisher.
+        return "youtube_api"
+
+
 def publish_review_complete(item: dict[str, Any]) -> bool:
     """Require both rights confirmation and final editorial approval when flagged."""
     if item.get("rights_review_required") and item.get("rights_confirmed") is not True:
@@ -254,6 +283,15 @@ def upload_queue_worker(status_callback=None, connect_event=None) -> None:
         settings = load_upload_settings()
         jobs = sorted(QUEUE_DIR.glob("*.json"))
         connect_requested = bool(connect_event and connect_event.is_set())
+        destination_owner = youtube_destination_owner()
+        if settings["auto_upload"] and destination_owner == "upload_post":
+            if jobs:
+                report(
+                    f"{len(jobs)} clip(s) held from native YouTube upload: "
+                    "Upload-Post is the connected YouTube destination. "
+                    "This prevents duplicate posts; use Send to platforms in SOE Publishing."
+                )
+            jobs = []
         if connect_requested:
             connect_event.clear()
         eligible_jobs = []
