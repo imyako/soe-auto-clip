@@ -234,7 +234,7 @@ class ReactionEditingTests(unittest.TestCase):
             encoded, ids = build_candidate_visual_contact_sheet(Path("source.mp4"), [item])
         self.assertEqual(ids, [7])
         self.assertEqual(len(capture.timestamps), 4)
-        self.assertTrue(base64.b64decode(encoded).startswith(b"\\xff\\xd8"))
+        self.assertTrue(base64.b64decode(encoded).startswith(bytes((255, 216))))
 
     def test_facecam_detector_accepts_corner_webcam_but_rejects_gameplay_faces(self) -> None:
         self.assertTrue(is_corner_facecam_detection(30, 30, 90, 90, 1280, 720))
