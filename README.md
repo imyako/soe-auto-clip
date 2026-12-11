@@ -25,7 +25,9 @@ The updater checks the latest stable GitHub Release. If no release exists yet, i
 
 ## Release process
 
-Push a version tag such as `v0.1.0`. GitHub Actions validates Python sources, packages the Windows files into `SOE-windows.zip`, creates a SHA-256 checksum, and publishes a GitHub Release.
+Every successful push to `main` first passes the `SOE CI` checks, then triggers a Windows build and publishes a rolling stable GitHub Release named `soe-build-<run number>`. The updater fetches the latest stable release on every `START_SOE.bat` launch, verifies `SOE-windows.zip.sha256`, backs up replaced files, and installs the new package. A failed CI run does not publish an update. Manual version tags such as `v0.1.0` remain supported.
+
+**First install:** download the `SOE-windows.zip` asset from the [latest GitHub release](https://github.com/imyako/soe-auto-clip/releases/latest) and extract it into one folder. After the first install, `START_SOE.bat` handles future app updates automatically.
 
 ## User data and secrets
 
@@ -37,4 +39,4 @@ YouTube publishing uses the official YouTube Data API with user-authorized OAuth
 
 ## Current status
 
-The repository now has the app's core Python backend, editor, dashboard, uploader foundation, updater, automatic Python environment setup, Windows launcher, and CI/release workflows. The updater and automatic dependency bootstrap still need a published-release test and a local Windows installation test. A first tagged release is not published yet.
+The repository now has the app's core Python backend, editor, dashboard, uploader foundation, updater, automatic Python environment setup, Windows launcher, and CI/release workflows. The updater and automatic dependency bootstrap still need an end-to-end local Windows install/update test. CI now builds and verifies the Windows ZIP and publishes a rolling stable release after successful main-branch validation.
