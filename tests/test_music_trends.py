@@ -37,7 +37,8 @@ class ShortsMusicTrendTests(unittest.TestCase):
     def test_recommendations_prioritize_trending_songs_and_style_cues(self) -> None:
         songs = parse_chart_html(FIXTURE)
         ranked = recommend_songs(songs, ["gta_style", "high_energy"], "GTA clutch moment", limit=2)
-        self.assertEqual(ranked[0]["title"], "No Scrubs")
+        self.assertEqual(ranked[0]["title"], "MONTAGEM PHONK")
+        self.assertIn("style cue: phonk", ranked[0]["match_reason"])
         self.assertEqual(len(ranked), 2)
         self.assertTrue(all(item["match_reason"] for item in ranked))
 
