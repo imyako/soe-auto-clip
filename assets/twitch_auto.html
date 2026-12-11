@@ -444,7 +444,7 @@ async function refreshHealth(){
   const row=(name,key)=>{const item=tools[key]||{};const state=item.ready?("ready"+(item.version?" · "+item.version:"")):"missing";return (item.ready?"✓ ":"✕ ")+name+": "+state+(item.path?" · "+item.path:"");};
   const missing=Object.keys(tools).filter(key=>!tools[key]?.ready);
   el("setupHealth").textContent=(d.packaged?"SOE packaged app":"SOE development run")+" · "+d.platform+"\n"+
-   row("YouTube discovery (yt-dlp)","yt_dlp")+"\n"+row("Video encoder (FFmpeg)","ffmpeg")+"\n"+
+   row("YouTube discovery (yt-dlp)","yt_dlp")+"\n"+row("JavaScript runtime (Deno)","deno")+"\n"+row("Video encoder (FFmpeg)","ffmpeg")+"\n"+
    row("Media validator (FFprobe)","ffprobe")+"\n"+
    "Native engine: "+(d.core?.backend||"unknown")+(d.core?.version?" v"+d.core.version:"")+"\n"+
    "SOE data: "+d.data_dir+"\n"+(missing.length?"\nMissing bundled tools: "+missing.join(", ")+". Re-download the matching Mac build.":"\nBundled tools are present. No separate dependency installer is required.")+
@@ -468,10 +468,10 @@ async function testYouTubeDiscovery(){
   ];
   if(stats.warning)lines.push("Warning: "+stats.warning);
   if(!Number(d.candidate_count||0))lines.push("No eligible results were returned. This test did not download or edit anything.");
-  el("setupHealth").textContent+="\\n\\n"+lines.join("\\n");
+  el("setupHealth").textContent+="\n\n"+lines.join("\n");
   showToast(Number(d.candidate_count||0)?"YouTube discovery test found candidates.":"YouTube search returned no eligible candidates.",Number(d.candidate_count||0)?"success":"warning");
  }catch(e){
-  el("setupHealth").textContent+="\\n\\nYouTube discovery test failed: "+e.message;
+  el("setupHealth").textContent+="\n\nYouTube discovery test failed: "+e.message;
   showToast("YouTube discovery test failed: "+e.message,"error");
  }finally{
   if(button){button.disabled=false;button.textContent="Test YouTube discovery";}
