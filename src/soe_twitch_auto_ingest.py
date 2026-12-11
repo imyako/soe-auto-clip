@@ -2049,10 +2049,44 @@ def main() -> None:
     server = ThreadingHTTPServer(("127.0.0.1", PORT), Handler)
     server_thread = threading.Thread(target=server.serve_forever, daemon=True, name="SOE-local-api")
     server_thread.start()
-    threading.Thread(target=scheduler, daemon=True).start()
-    threading.Thread(target=youtube_upload_worker_main, daemon=True, name="SOE-YouTube-upload").start()
-    threading.Thread(target=youtube_analytics_worker_main, daemon=True, name="SOE-YouTube-analytics").start()
     try:
+        # Release CI launches the packaged executable without opening a native
+        # window, then verifies the actual local dashboard and API before publishing.
+        if os.environ.get("SOE_HEADLESS_SMOKE_TEST") == "1":
+            base_url = f"http://127.0.0.1:{PORT}"
+            with urllib.request.urlopen(base_url + "/", timeout=15) as response:
+                dashboard = response.read().decode("utf-8", errors="replace")
+                if response.status != 200 or "SOE" not in dashboard:
+                    raise RuntimeError("Packaged dashboard did not return valid SOE HTML.")
+            with urllib.request.urlopen(base_url + "/api/health", timeout=60) as response:
+                health = json.loads(response.read().decode("utf-8"))
+            if not health.get("packaged"):
+                raise RuntimeError("The packaged-app smoke test did not run from a frozen executable.")
+            required_tools = ("yt_dlp", "deno", "ffmpeg", "ffprobe")
+            tools = health.get("tools") or {}
+            failed_tools = [
+                name for name in required_tools
+                if not (tools.get(name) or {}).get("ready")
+            ]
+            if failed_tools:
+                details = "; ".join(
+                    f"{name}: {(tools.get(name) or {}).get('error') or 'unavailable'}"
+                    for name in failed_tools
+                )
+                raise RuntimeError("Bundled runtime check failed: " + details)
+            with urllib.request.urlopen(base_url + "/api/status", timeout=15) as response:
+                status = json.loads(response.read().decode("utf-8"))
+            state = status.get("state") or {}
+            if state.get("status") != "idle":
+                raise RuntimeError(f"SOE unexpectedly started work on launch (status={state.get('status')!r}).")
+            if state.get("auto_scan_enabled") is not False:
+                raise RuntimeError("SOE must leave scheduled scanning disabled on first launch.")
+            print("SOE packaged startup smoke test passed: dashboard/API healthy, bundled tools runnable, and no scan started.")
+            return
+
+        threading.Thread(target=scheduler, daemon=True).start()
+        threading.Thread(target=youtube_upload_worker_main, daemon=True, name="SOE-YouTube-upload").start()
+        threading.Thread(target=youtube_analytics_worker_main, daemon=True, name="SOE-YouTube-analytics").start()
         # Render the dashboard inside a native desktop window instead of a browser tab.
         import webview
         webview.create_window(
