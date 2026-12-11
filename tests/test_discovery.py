@@ -170,7 +170,7 @@ class DiscoveryTests(unittest.TestCase):
         candidates = [
             {
                 "id": "youtube:oldvideo12345", "external_id": "oldvideo12345",
-                "title": "GTA 6 best funny moment", "creator": "Creator A",
+                "title": "GTA 6 streamer reaction funny moment", "creator": "Creator A",
                 "published_at": older_date, "trend_score": 99, "views_per_hour": 5000,
                 "views": 100000,
             },
