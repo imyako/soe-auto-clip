@@ -1885,22 +1885,26 @@ def process_twitch_clip(
         apply_review_preferences([candidate])
         check_process_cancelled()
         ass_path = out_dir / "clip_01.ass"
-        facecam_region = None
+        from soe_facecam import detect_facecam_region
         try:
-            from soe_facecam import detect_facecam_region
-            facecam_region = detect_facecam_region(video, start_seconds=0.0, end_seconds=duration)
-            if facecam_region:
-                print(
-                    "SOE found a stable streamer face camera "
-                    f"({facecam_region.get('face_hits')}/{facecam_region.get('sample_count')} samples); "
-                    "adding a reaction inset."
-                )
-            else:
-                print("No persistent corner webcam was found in this source.")
+            facecam_region = detect_facecam_region(
+                video, start_seconds=0.0, end_seconds=duration
+            )
         except Exception as face_error:
-            print(f"Face-camera detection unavailable: {str(face_error)[:180]}")
-        if facecam_region:
-            print("SOE found an optional corner facecam; adding it without obscuring the gameplay.")
+            raise RuntimeError(
+                "Creator facecam verification failed; source was skipped: "
+                + str(face_error)[:180]
+            ) from face_error
+        if not facecam_region:
+            raise RuntimeError(
+                "Rejected as gameplay-only footage: no persistent corner creator facecam "
+                "was verified. SOE will not export a streamer-reaction clip without it."
+            )
+        print(
+            "SOE verified a persistent streamer facecam "
+            f"({facecam_region.get('face_hits')}/{facecam_region.get('sample_count')} samples); "
+            "adding it as a reaction inset."
+        )
         output_path = export_clip(
             video,
             candidate,
@@ -1926,6 +1930,7 @@ def process_twitch_clip(
                 "visual_category": candidate.visual_category,
                 "visual_confidence": candidate.visual_confidence,
                 "visual_reason": candidate.visual_reason,
+                "reaction_timeline": reaction_timeline_markers(words, 0.0, duration),
                 "music": (
                     json.loads(output_path.with_suffix(".render.json").read_text(encoding="utf-8")).get("music", {})
                     if output_path.with_suffix(".render.json").is_file() else {}
@@ -1950,7 +1955,7 @@ def process_twitch_clip(
                 "facecam": {
                     "detected": bool(facecam_region),
                     "region": facecam_region,
-                    "layout": "gameplay_with_optional_facecam" if facecam_region else "gameplay_only",
+                    "layout": "creator_reaction_with_verified_facecam",
                 },
                 "processing_note": "SOE processed this source for local evaluation. Confirm permission and applicable platform terms before redistribution."
             }], indent=2, ensure_ascii=False),
@@ -2143,7 +2148,7 @@ def process_video(video: Path, clip_seconds: int = DEFAULT_CLIP_SECONDS,
                     "facecam": {
                         "detected": bool(facecam_regions.get(clip.index)),
                         "region": facecam_regions.get(clip.index),
-                        "layout": "gameplay_with_optional_facecam" if facecam_regions.get(clip.index) else "gameplay_only",
+                        "layout": "creator_reaction_with_verified_facecam",
                     },
                     "source": source_metadata or {}
                 }
