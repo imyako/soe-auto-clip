@@ -33,7 +33,7 @@ Never commit OAuth tokens, Google client-secret JSON, Twitch session data, `.env
 
 ## YouTube and music
 
-YouTube publishing uses the official YouTube Data API with user-authorized OAuth. Public publishing still requires the user's channel authorization and compliance with YouTube API rules and rights to source footage/music. The Shorts in-app music catalog cannot be selected via the public upload API; tracks that SOE is licensed to use can be mixed into rendered videos.
+YouTube publishing uses the official YouTube Data API with user-authorized OAuth. To connect a channel, create a Google Cloud OAuth Desktop app, enable YouTube Data API v3, and place the downloaded client JSON beside `START_SOE.bat` as `youtube_client_secret.json`. After the next successful edit, the SOE worker opens Google sign-in, queues completed clips, and uploads them automatically. The default visibility is **Private**; change it in the dashboard to Unlisted or Public only when intended. Uploading publicly requires your channel authorization and rights to the footage/audio. The Shorts in-app music catalog cannot be selected through the upload API; only locally supplied music that you own or are licensed to use can be added to videos.
 
 ## Current status
 
