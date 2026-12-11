@@ -41,6 +41,7 @@ MAX_YOUTUBE_AGE_DAYS = 30
 YT_DOWNLOAD_ROOT = ROOT / "downloads" / "YouTube"
 UPLOAD_QUEUE_DIR = ROOT / "upload_queue"
 YT_ARCHIVE_FILE = REVIEW_DIR / "youtube_download_archive.json"
+TWITCH_CLIP_ARCHIVE_FILE = REVIEW_DIR / "twitch_public_clip_archive.json"
 YT_DISCOVERY_QUERIES = [
     "GTA 6 gameplay latest",
     "GTA 6 funny moments reactions",
@@ -331,8 +332,15 @@ def discover_twitch_clips() -> list[dict[str, Any]]:
                 continue
             duration = float(node.get("durationSeconds") or 0)
             language = str(node.get("language") or "")
-            created_at = str(node.get("createdAt") or "")
-            created = parse_date(created_at)
+            created_at = str(node.get("createdAt") or "").strip()
+            if not created_at:
+                continue
+            try:
+                created = datetime.fromisoformat(created_at.replace("Z", "+00:00"))
+            except ValueError:
+                continue
+            if created.tzinfo is None:
+                created = created.replace(tzinfo=timezone.utc)
             if created < earliest or duration < 8 or duration > 60:
                 continue
             if language and language not in {"en", "other"}:
@@ -890,6 +898,15 @@ def save_youtube_archive(ids: set[str]) -> None:
     save_json(YT_ARCHIVE_FILE, sorted(ids))
 
 
+def load_twitch_clip_archive() -> set[str]:
+    data = load_json(TWITCH_CLIP_ARCHIVE_FILE, [])
+    return {str(item) for item in data} if isinstance(data, list) else set()
+
+
+def save_twitch_clip_archive(ids: set[str]) -> None:
+    save_json(TWITCH_CLIP_ARCHIVE_FILE, sorted(ids))
+
+
 def configured_shorts_music_mode() -> str:
     preferences = load_json(REVIEW_DIR / "preferences.json", {})
     mode = str(preferences.get("music_mode", "original"))
@@ -1046,7 +1063,13 @@ def scan_and_process(*, mutex_acquired: bool = False) -> None:
               youtube_discovery_diagnostics={})
     try:
         raise_if_cancelled()
-        youtube_videos = discover_youtube_videos()
+        try:
+            youtube_videos = discover_youtube_videos()
+        except InterruptedError:
+            raise
+        except Exception as exc:
+            youtube_videos = []
+            errors.append(f"YouTube public source: {str(exc)[:350]}")
         raise_if_cancelled()
         try:
             from soe_learning import record_scan_observations, personalize_scan_candidates
@@ -1060,11 +1083,6 @@ def scan_and_process(*, mutex_acquired: bool = False) -> None:
         except Exception as exc:
             print(f"[SOE learning] Scan observation skipped safely: {str(exc)[:220]}")
         with LOCK: errors.extend([x for x in (STATE.get("errors") or []) if x not in errors])
-        if not youtube_videos and errors:
-            raise RuntimeError(
-                "SOE could not complete YouTube discovery. Check the setup status and "
-                "error details below. First issue: " + errors[0][:420]
-            )
         update_youtube_reference_feed(youtube_videos)
         total_found = len(youtube_videos)
         set_state(status="downloading", message=f"Found {total_found} YouTube candidates. Fetching up to {YT_MAX_DOWNLOADS_PER_SCAN} new videos…", found=total_found)
@@ -1116,6 +1134,7 @@ def scan_and_process(*, mutex_acquired: bool = False) -> None:
             )
             twitch_clips = discover_twitch_clips()
             update_reference_feed(twitch_clips)
+            twitch_archive = load_twitch_clip_archive()
             try:
                 from soe_learning import record_scan_observations
                 twitch_learning = record_scan_observations(twitch_clips)
@@ -1123,7 +1142,10 @@ def scan_and_process(*, mutex_acquired: bool = False) -> None:
             except Exception as exc:
                 print(f"[SOE learning] Twitch scan observation skipped: {str(exc)[:180]}")
             total_found += len(twitch_clips)
-            eligible = twitch_clips[:MAX_DOWNLOADS_PER_SCAN]
+            eligible = [
+                clip for clip in twitch_clips
+                if str(clip.get("id") or "") not in twitch_archive
+            ][:MAX_DOWNLOADS_PER_SCAN]
             from soe_clip_factory import process_twitch_clip
             for index, clip in enumerate(eligible, 1):
                 raise_if_cancelled()
@@ -1132,7 +1154,8 @@ def scan_and_process(*, mutex_acquired: bool = False) -> None:
                 broadcaster = re.sub(r"[^A-Za-z0-9_-]+", "_", str(clip.get("broadcaster_name") or "channel"))
                 target = INBOX / f"Twitch_{broadcaster}_{slug}.mp4"
                 try:
-                    if not target.exists():
+                    if not target.is_file() or target.stat().st_size < 80_000:
+                        target.unlink(missing_ok=True)
                         download_twitch_public_clip(clip, target)
                         downloaded += 1
                     set_state(
@@ -1156,6 +1179,8 @@ def scan_and_process(*, mutex_acquired: bool = False) -> None:
                             str(clip.get("title") or ""),
                             str(clip.get("broadcaster_name") or "Twitch"),
                         )
+                        twitch_archive.add(clip_id)
+                        save_twitch_clip_archive(twitch_archive)
                         if queued:
                             set_state(youtube_upload_status=f"Queued {queued} Twitch edit(s) for automatic YouTube upload.")
                     else:
@@ -1168,6 +1193,10 @@ def scan_and_process(*, mutex_acquired: bool = False) -> None:
             raise
         except Exception as exc:
             errors.append(f"Twitch public clip source: {str(exc)[:350]}")
+        if total_found == 0 and errors:
+            raise RuntimeError(
+                "No source returned usable clips. First issue: " + errors[0][:420]
+            )
         set_state(status="complete", message=f"Scan complete. Found {total_found} public GTA 6 videos/clips, downloaded {downloaded}, and generated {processed} edited output(s).",
                   found=total_found, downloaded=downloaded, processed=processed, errors=errors[-12:], cancel_requested=False)
     except InterruptedError:
