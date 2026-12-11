@@ -391,6 +391,7 @@ class LiveTwitchSession:
         self._speech_thread: threading.Thread | None = None
         self._speech_pending = bytearray()
         self._speech_chunk_seconds = 6
+        self._speech_chunk_overlap_seconds = 1
         self._transcript_events: deque[dict[str, Any]] = deque(maxlen=120)
         self._transcription_error = ""
         self._transcription_model = "base (CPU int8)"
@@ -642,7 +643,9 @@ class LiveTwitchSession:
             chunk_size = SAMPLE_RATE * 2 * self._speech_chunk_seconds
             if len(self._speech_pending) >= chunk_size:
                 queued_chunk = bytes(self._speech_pending[:chunk_size])
-                del self._speech_pending[:chunk_size]
+                overlap_size = SAMPLE_RATE * 2 * self._speech_chunk_overlap_seconds
+                consume_size = max(1, chunk_size - overlap_size)
+                del self._speech_pending[:consume_size]
             cutoff = max(0, int(self._samples / SAMPLE_RATE) - self.buffer_seconds - 240)
             for old_second in [key for key in self._chat_messages if key < cutoff]:
                 self._chat_messages.pop(old_second, None)
