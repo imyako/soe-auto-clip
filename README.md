@@ -159,6 +159,18 @@ SOE stores its working preferences, learning profile, tokens, queues, downloaded
 - [Product and engineering roadmap](docs/ROADMAP.md)
 - [GTA clipping skill](SOE_CLIPPING_SKILL.md)
 
+## Contribution & project health
+
+- [Contributing guide](CONTRIBUTING.md)
+- [Security policy](SECURITY.md)
+- [Changelog](CHANGELOG.md)
+- [Report a bug](https://github.com/imyako/soe-auto-clip/issues/new?template=bug_report.yml)
+- [Suggest a feature](https://github.com/imyako/soe-auto-clip/issues/new?template=feature_request.yml)
+
+## License
+
+No license file has been published for this repository. GitHub visibility alone does not grant permission to reuse, redistribute, or publish modified copies. A license should be selected by the project owner before third-party reuse is allowed.
+
 ## Project status
 
 SOE is actively being developed. CI and package checks are automated, but those checks are not a substitute for validating the full editing and publishing workflow on the target Windows PC. Performance-based learning and reliable end-to-end editing remain active engineering milestones.
