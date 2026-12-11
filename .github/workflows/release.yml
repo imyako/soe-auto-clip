@@ -119,13 +119,14 @@ jobs:
           $denoVersion = "v2.9.9"
           $denoAsset = "deno-x86_64-pc-windows-msvc"
           $denoZip = Join-Path $env:TEMP "soe-deno.zip"
-          $denoHashFile = Join-Path $env:TEMP "soe-deno.zip.sha256sum"
           $denoUrl = "https://github.com/denoland/deno/releases/download/$denoVersion/$denoAsset.zip"
           Invoke-WebRequest -UseBasicParsing -Uri $denoUrl -OutFile $denoZip -TimeoutSec 300
-          Invoke-WebRequest -UseBasicParsing -Uri "$denoUrl.sha256sum" -OutFile $denoHashFile -TimeoutSec 60
-          $expectedDenoHash = (Get-Content $denoHashFile -Raw).Trim().Split()[0].ToLowerInvariant()
+          # SHA-256 published in the official GitHub release asset metadata for v2.9.9.
+          $expectedDenoHash = "efdeb5d780faba02b4af2dddaaae6b360c188f97f0e43774df56e0240b7aeade"
           $actualDenoHash = (Get-FileHash $denoZip -Algorithm SHA256).Hash.ToLowerInvariant()
-          if ($expectedDenoHash -ne $actualDenoHash) { throw "Deno SHA-256 verification failed." }
+          if ($expectedDenoHash -ne $actualDenoHash) {
+            throw "Deno SHA-256 verification failed. Expected $expectedDenoHash; got $actualDenoHash."
+          }
           $denoExtract = Join-Path $env:TEMP "soe-deno"
           Remove-Item $denoExtract -Recurse -Force -ErrorAction SilentlyContinue
           Expand-Archive -Path $denoZip -DestinationPath $denoExtract -Force
@@ -299,13 +300,19 @@ jobs:
           if [ "${{ matrix.arch }}" = "x64" ]; then DENO_ARCH="x86_64"; fi
           DENO_ASSET="deno-$DENO_ARCH-apple-darwin"
           DENO_ZIP="$RUNNER_TEMP/$DENO_ASSET.zip"
-          DENO_HASH="$DENO_ZIP.sha256sum"
           DENO_URL="https://github.com/denoland/deno/releases/download/$DENO_VERSION/$DENO_ASSET.zip"
           curl --fail --location --retry 3 "$DENO_URL" --output "$DENO_ZIP"
-          curl --fail --location --retry 3 "$DENO_URL.sha256sum" --output "$DENO_HASH"
-          EXPECTED_DENO_HASH="$(awk 'NR==1 {print $1}' "$DENO_HASH")"
+          # SHA-256 values are pinned from the official GitHub release asset metadata.
+          if [ "$DENO_ARCH" = "aarch64" ]; then
+            EXPECTED_DENO_HASH="09a92f9c78ae8f6215631156dd5585f038aa81f9e20d185d6f8a7dcfe925e17f"
+          else
+            EXPECTED_DENO_HASH="a9b39ef1fb1839eb3a5c37573f3967ce43be4ea0cc0592cacec7a924b2f9e6cb"
+          fi
           ACTUAL_DENO_HASH="$(shasum -a 256 "$DENO_ZIP" | awk '{print $1}')"
-          test "$EXPECTED_DENO_HASH" = "$ACTUAL_DENO_HASH"
+          if [ "$EXPECTED_DENO_HASH" != "$ACTUAL_DENO_HASH" ]; then
+            echo "Deno SHA-256 verification failed. Expected $EXPECTED_DENO_HASH; got $ACTUAL_DENO_HASH."
+            exit 1
+          fi
           DENO_EXTRACT="$RUNNER_TEMP/soe-deno"
           mkdir -p "$DENO_EXTRACT"
           unzip -oq "$DENO_ZIP" -d "$DENO_EXTRACT"
