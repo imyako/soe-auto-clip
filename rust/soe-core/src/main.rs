@@ -231,7 +231,8 @@ fn build_candidate_windows(input: &Value) -> Result<Value, String> {
         .filter(|value| value.is_finite()).collect::<Vec<_>>();
     scene_times.sort_by(f64::total_cmp);
 
-    let audio_profile = input.get("audio_profile").unwrap_or(&Value::Null);
+    let empty_audio_profile = Value::Null;
+    let audio_profile = input.get("audio_profile").unwrap_or(&empty_audio_profile);
     let rms = audio_profile.get("rms").and_then(Value::as_array)
         .map(|values| values.iter().filter_map(Value::as_f64)
             .filter(|value| value.is_finite()).collect::<Vec<_>>())
