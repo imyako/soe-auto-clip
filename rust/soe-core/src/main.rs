@@ -496,7 +496,7 @@ mod tests {
             "segments": [
                 {"start": 0.0, "end": 3.0, "text": "Bro wait what happened?"},
                 {"start": 15.0, "end": 19.0, "text": "We found the secret"},
-                {"start": 30.0, "end": 34.0, "text": "and then everything changed!"}
+                {"start": 30.0, "end": 42.0, "text": "The driver said wait what happened? Then we found the hidden road and everything changed!"}
             ],
             "scene_times": [10.0, 20.0, 30.0, 60.0],
             "audio_profile": {"rms": [], "p90": 0.0}
