@@ -47,17 +47,34 @@ class AgentReviewTests(unittest.TestCase):
             image_data="a", skill="skill", call=lambda _: {"response": '{"rankings":[]}'})
         self.assertFalse(result[1]["approved"])
 
-    def test_creator_vote_replaces_previous_and_is_attributed_to_each_role(self):
+    def test_creator_vote_replaces_prior_votes_and_tracks_actual_model_agreement(self):
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / "profile.json"
-            reviews = [{"role": "primary_editor", "model": "a"},
-                       {"role": "independent_reviewer", "model": "b"}]
+            reviews = [
+                {"role": "primary_editor", "model": "a", "approved": True},
+                {"role": "independent_reviewer", "model": "b", "approved": False},
+            ]
             record_feedback(["reaction"], "keep", path=path, clip_id="clip1", agent_reviews=reviews)
             record_feedback(["reaction"], "keep", path=path, clip_id="clip1", agent_reviews=reviews)
             record_feedback(["reaction"], "reject", path=path, clip_id="clip1", agent_reviews=reviews)
-            stats = role_feedback_summary(load_profile(path))
-            self.assertEqual(len(stats), 2)
-            self.assertTrue(all(x["reject"] == 1 and x["keep"] == 0 for x in stats))
+            stats = {row["role"]: row for row in role_feedback_summary(load_profile(path))}
+            self.assertEqual(stats["primary_editor"]["agree"], 0)
+            self.assertEqual(stats["primary_editor"]["disagree"], 1)
+            self.assertEqual(stats["independent_reviewer"]["agree"], 1)
+            self.assertEqual(stats["independent_reviewer"]["disagree"], 0)
+            self.assertTrue(all(row["reviewed"] == 1 for row in stats.values()))
+            self.assertEqual(load_profile(path)["feedback_count"], 1)
+
+    def test_feedback_without_explicit_model_verdict_is_not_counted_as_agreement(self):
+        profile = {
+            "feedback_by_clip": {
+                "legacy": {
+                    "choice": "keep",
+                    "review_models": [{"role": "primary_editor", "model": "legacy"}],
+                }
+            }
+        }
+        self.assertEqual(role_feedback_summary(profile), [])
 
 
 if __name__ == "__main__":
