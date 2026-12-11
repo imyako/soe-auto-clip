@@ -14,4 +14,4 @@ Security fixes are developed against the latest code on the `main` branch. Older
 
 ## Local data safety
 
-Do not commit or share `review_data/`, `youtube_client_secret.json`, OAuth tokens, Twitch credentials, private source media, or generated clips. Rotate any credential that is accidentally exposed.
+Do not commit or share `review_data/`, `youtube_client_secret.json`, YouTube OAuth tokens, private source media, or generated clips. Public Twitch clip discovery does not require Twitch credentials. Rotate any credential that is accidentally exposed.

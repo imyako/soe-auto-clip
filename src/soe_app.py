@@ -84,12 +84,17 @@ def configure_packaged_runtime() -> Path:
     ]
     dashboard_source = next((candidate for candidate in dashboard_candidates if candidate.is_file()), dashboard_candidates[0])
     dashboard_target = data_root / "twitch_auto.html"
+    dashboard_for_server = dashboard_source
     if dashboard_source.is_file():
         try:
             shutil.copy2(dashboard_source, dashboard_target)
         except OSError:
             if not dashboard_target.is_file():
                 raise
+            dashboard_for_server = dashboard_target
+    elif dashboard_target.is_file():
+        dashboard_for_server = dashboard_target
+    os.environ["SOE_DASHBOARD_FILE"] = str(dashboard_for_server)
 
     for folder in ("review_data", "downloads", "music", "inbox", "upload_queue", "logs"):
         (data_root / folder).mkdir(parents=True, exist_ok=True)

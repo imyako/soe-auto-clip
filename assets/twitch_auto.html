@@ -39,6 +39,7 @@ button:hover:not(:disabled){transform:translateY(-1px);filter:brightness(1.08)}
 .queue-job .queue-title{font-weight:700;font-size:13px}.queue-job .queue-meta{font-size:11px;color:var(--muted);margin-top:4px}
 .publish-preview{white-space:pre-wrap;overflow-wrap:anywhere;font-size:12px;line-height:1.55;background:#0b1320;border:1px solid #2c3d55;border-radius:12px;padding:12px;max-height:260px;overflow:auto}
 @media(max-width:760px){.queue-job{align-items:flex-start;flex-direction:column}.soe-toast{left:16px;right:16px;top:76px}}
+
 </style>
 <style id="soe-static-brand-system">
 :root{--bg:#08070c;--panel:#14111c;--line:#30263d;--muted:#a79db8;--text:#f3eff9;--soe-accent:#a66bff;--soe-accent-soft:#28183b;--mint:var(--soe-accent)}
@@ -181,9 +182,38 @@ footer{max-width:none;margin:0;padding:18px 26px 25px 250px;border-top:1px solid
 .upload-post-job strong{display:block;font-size:11px}.upload-post-job small{display:block;margin-top:4px;color:#9588a5;font-size:9px}
 @media(max-width:620px){.upload-post-job{align-items:flex-start;flex-direction:column}}
 </style>
+<style id="soe-graphite-overrides">/* YaKo graphite studio theme: consistent with the approved product direction. */
+:root{--bg:#08070c;--panel:#14111c;--line:#342843;--muted:#a79db8;--text:#f3eff9;--mint:var(--soe-accent,#a66bff);--soe-accent:#a66bff;--soe-accent-soft:#2b1b46}
+body{background:radial-gradient(ellipse at 48% -22%,#302044 0,#100d16 42%,#08070c 78%);color:#f3eff9}
+header{background:#0b0911ed;border-bottom-color:#30243d}
+.hero{background:linear-gradient(110deg,#1b1425ed,#14111c 64%,#100d17);border-color:#453254}
+.panel,.studio-inspector{background:linear-gradient(155deg,#191421,#100d16);border-color:#382b45}
+.panel:hover,.studio-clip-card:hover,.clip:hover{border-color:#76539b}
+input,select{background:#0b0910;border-color:#41334d;color:#f3eff9}
+button{background:linear-gradient(180deg,#282033,#1a1522);border-color:#49385b;color:#f3eff9}
+.status,.studio-timeline,.studio-clip-card,.clip,.step,.publish-preview{background:linear-gradient(145deg,#100d16,#0b0910);border-color:#352840;color:#e4dceb}
+.studio-viewer,.studio-player{background:#050408;border-color:#352840}
+.studio-timeline-head,.studio-library-heading strong{color:#c9b8dc}
+.oauth-guide .oauth-step{background:#100d16;border-color:#352840;color:#ded4e8}
+.oauth-drop{background:linear-gradient(135deg,#1c1428,#100d16);border-color:#76539b}
+.feature-card{background:linear-gradient(145deg,#1b1425,#100d16);border-color:#3c2d4b}
+footer{color:#a79db8}
+.soe-confirm-dialog{width:min(460px,calc(100vw - 32px));padding:25px;border:1px solid #76539b;border-radius:20px;background:linear-gradient(155deg,#1c1527,#100d16);color:#f3eff9;box-shadow:0 28px 90px #000b}
+.soe-confirm-dialog::backdrop{background:#050309c9;backdrop-filter:blur(5px)}
+.soe-confirm-mark{display:grid;place-items:center;width:42px;height:42px;border:1px solid #8d62c0;border-radius:13px;background:#2a1b3e;color:#e5d3ff;font-weight:900;letter-spacing:.04em;margin-bottom:15px}
+.soe-confirm-dialog h2{margin:0 0 9px;font-size:19px}.soe-confirm-dialog p{margin:0;color:#c6b9d2;font-size:13px;line-height:1.6;white-space:pre-wrap}
+.soe-confirm-actions{display:flex;justify-content:flex-end;gap:9px;margin-top:22px}.soe-confirm-actions .danger{background:#3a1723;border-color:#9d435a;color:#ffdce3}
+.youtube-connection-status{margin-top:9px;border-color:#60458a;background:#120d1c}
+</style>
 </head><body>
-<header><div class="brand"><img class="logo" src="/brand.svg" alt="SOE Stream Optimization Engine logo"><div>SOE <span style="color:#b48aff">STREAM OPTIMIZATION ENGINE</span><div class="sub">RESEARCH · DISCOVER · EDIT · PUBLISH · LEARN</div></div></div><span id="conn" class="badge">Not connected</span></header>
+<header><div class="brand"><img class="logo" src="/brand.svg?v=20261211" alt="SOE Stream Optimization Engine logo"><div>SOE <span style="color:#b48aff">STREAM OPTIMIZATION ENGINE</span><div class="sub">RESEARCH · DISCOVER · EDIT · PUBLISH · LEARN</div></div></div><span id="conn" class="badge">Twitch · Public source ready</span></header>
 <div id="soeToast" class="soe-toast" role="status" aria-live="polite"></div>
+<dialog id="soeConfirmDialog" class="soe-confirm-dialog" aria-labelledby="soeConfirmTitle">
+ <div class="soe-confirm-mark">SOE</div>
+ <h2 id="soeConfirmTitle">Confirm action</h2>
+ <p id="soeConfirmMessage"></p>
+ <div class="soe-confirm-actions"><button type="button" id="soeConfirmCancel">Cancel</button><button type="button" id="soeConfirmAccept" class="primary">Confirm</button></div>
+</dialog>
 <div class="app-shell">
  <aside class="side-nav" aria-label="SOE workspace navigation">
   <div class="side-brand"><span class="side-brand-mark">S</span><div><strong>WORKSPACE</strong><small>YOUR CREATOR DESK</small></div></div>
@@ -207,17 +237,14 @@ footer{max-width:none;margin:0;padding:18px 26px 25px 250px;border-top:1px solid
   </div>
   <div class="grid" id="workspaceGrid">
 <section class="panel" id="sourcesPanel" data-view="discover">
- <h2>Sources and optional Twitch link</h2>
- <div class="muted">Search and scan sources when you choose. SOE never starts a scan automatically on launch. Twitch is optional and searches the Grand Theft Auto VI category only.</div>
- <a href="https://dev.twitch.tv/console/apps" target="_blank" style="color:#c9adff;font-size:12px">Open Twitch Developer Console ↗</a>
+ <h2>Public clip sources</h2>
+ <div class="muted">SOE searches the public Twitch Grand Theft Auto VI clip directory and YouTube. No Twitch account, sign-in, Client ID, or channel permissions are required for public clips.</div>
  <div class="steps">
-  <div class="step">App type: <b>Public</b></div>
-  <div class="step">OAuth Redirect URL: <b>http://localhost:8766/twitch/callback</b></div>
-  <div class="step">Requested permissions: <b>editor:manage:clips</b> and <b>channel:manage:clips</b></div>
+  <div class="step">Twitch source: <b>Public category clips</b></div>
+  <div class="step">Account connection: <b>Not required</b></div>
+  <div class="step">Clip downloads: <b>Public clip URLs via yt-dlp</b></div>
  </div>
- <input id="clientId" autocomplete="off" placeholder="Optional Twitch application Client ID">
- <div class="actionrow"><button class="primary" id="connect" onclick="connect()">Connect Twitch (optional)</button><button onclick="disconnect()">Disconnect</button></div>
- <div class="small">SOE saves the Client ID and OAuth tokens locally in review_data. Never share twitch_auth.json. YouTube auto-discovery does not use your Google login or browser cookies. Twitch is optional and remains limited to clips your connected account can fetch.</div>
+ <div class="small">Twitch is a public clip source, not an account SOE needs to connect. Live Monitor also uses public channel playback and does not require a Twitch account link.</div>
 </section>
 <section class="panel wide" id="liveMonitorPanel" data-view="live">
  <h2>Live Twitch monitor</h2>
@@ -265,6 +292,7 @@ footer{max-width:none;margin:0;padding:18px 26px 25px 250px;border-top:1px solid
  </select>
  <div class="actionrow"><button class="primary" onclick="saveUploadSettings()">Save publishing settings</button><button id="connectYoutubeQuick" onclick="connectYoutube(this)" disabled>Connect saved Google account</button></div>
  <div class="status" id="uploadInfo">Waiting for YouTube upload status…</div>
+ <div class="status youtube-connection-status" id="youtubeConnectionStatus" role="status" aria-live="polite">YouTube account: not connected</div>
 
  <div class="oauth-guide">
   <div class="oauth-step"><span class="step-number">1</span><div><b>Create or select a Google Cloud project.</b> Enable <b>YouTube Data API v3</b> in the API Library. <a href="https://console.cloud.google.com/apis/library/youtube.googleapis.com" target="_blank" rel="noopener">Open YouTube Data API v3 ↗</a></div></div>
@@ -401,9 +429,26 @@ footer{max-width:none;margin:0;padding:18px 26px 25px 250px;border-top:1px solid
 </div>
 </main>
 </div>
-<footer><div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:8px"><strong style="color:#dce9f5;letter-spacing:.04em">SOE <span style="color:#b58aff">BY YAKO</span></strong><span>Made by YaKo · <a href="https://github.com/imyako/soe-auto-clip" target="_blank" rel="noopener noreferrer" style="color:#c9adff;text-decoration:none">GitHub ↗</a></span></div>SOE's discovery score is a relative heuristic, not a promise of viral views. It does not use login cookies or bypass private, age-gated, DRM-protected, or sign-in-only videos. Use sources you are allowed to download and process; review applicable rights before publishing.</footer>
+<footer><div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:8px"><strong style="color:#dce9f5;letter-spacing:.04em">SOE <span style="color:#b58aff">· A YAKO PRODUCT</span></strong><span>A YaKo product · <a href="https://github.com/imyako/soe-auto-clip" target="_blank" rel="noopener noreferrer" style="color:#c9adff;text-decoration:none">GitHub ↗</a></span></div>SOE's discovery score is a relative heuristic, not a promise of viral views. It does not use login cookies or bypass private, age-gated, DRM-protected, or sign-in-only videos. Use sources you are allowed to download and process; review applicable rights before publishing.</footer>
 <script>
 const el=id=>document.getElementById(id);
+function confirmSOE(title,message,acceptLabel="Confirm",danger=false){
+ const dialog=el("soeConfirmDialog");
+ el("soeConfirmTitle").textContent=title;
+ el("soeConfirmMessage").textContent=message;
+ const accept=el("soeConfirmAccept");
+ accept.textContent=acceptLabel;accept.classList.toggle("danger",danger);
+ return new Promise(resolve=>{
+  let settled=false;
+  const finish=value=>{if(settled)return;settled=true;dialog.close();resolve(value)};
+  el("soeConfirmCancel").onclick=()=>finish(false);
+  accept.onclick=()=>finish(true);
+  dialog.addEventListener("cancel",event=>{event.preventDefault();finish(false)},{once:true});
+  dialog.addEventListener("close",()=>{if(!settled){settled=true;resolve(false)}},{once:true});
+  dialog.showModal();
+ });
+}
+
 const outputRecords=new Map();
 let lastOutputsSignature=null;
 let selectedOutputId=null;
@@ -475,14 +520,49 @@ async function connectYoutube(trigger){
   r=await fetch("/api/youtube/connect",{method:"POST",headers:{"Content-Type":"application/json"},body:"{}"});
   d=await r.json();if(!r.ok)throw new Error(d.error||"Import a Desktop app JSON file first.");
   el("oauthFileInfo").textContent="Using the saved Google OAuth file. Your browser opens only because you clicked Connect.";
-  el("uploadInfo").textContent=d.message||"Google sign-in request sent.";
-  showToast(d.message||"Google sign-in request sent.","success");
+  el("uploadInfo").textContent="Google sign-in started. Finish the Google authorization in your browser; SOE will confirm the connection here.";
+  showToast("Google sign-in started. Waiting for confirmation…","info");
+  watchYoutubeConnection();
  }catch(e){el("uploadInfo").textContent=e.message;showToast(e.message,"error")}
  finally{
   button.textContent=originalLabel;
   if(button.id==="connectYoutube")button.disabled=!validatedOAuthFile||!validatedOAuthJson;
   else button.disabled=false;
  }
+}
+
+
+async function watchYoutubeConnection(){
+ const target=el("youtubeConnectionStatus");
+ target.textContent="YouTube account: waiting for Google sign-in to finish…";
+ const deadline=Date.now()+120000;
+ while(Date.now()<deadline){
+  try{
+   const r=await fetch("/api/status",{cache:"no-store"});const d=await r.json();
+   const message=String(d.state?.youtube_upload_status||"");
+   if(message){
+    target.textContent="YouTube account: "+message;
+    if(message.toLowerCase().includes("authorization is complete")){
+     target.textContent="✓ YouTube account connected. "+message;target.dataset.connected="true";
+     showToast("YouTube account connected successfully.","success");return true;
+    }
+    if(/authorization\/setup needed|worker stopped|failed/i.test(message)){
+     target.dataset.connected="false";showToast("YouTube connection needs attention. See the account status.","error");return false;
+    }
+   }
+  }catch(error){target.textContent="YouTube account: checking connection…"}
+  await new Promise(resolve=>setTimeout(resolve,2500));
+ }
+ target.textContent="Google sign-in has not reported completion yet. Finish the Google browser window, then click Connect again if needed.";
+ return false;
+}
+async function refreshYoutubeConnectionStatus(){
+ try{
+  const r=await fetch("/api/status",{cache:"no-store"});const d=await r.json();
+  const message=String(d.state?.youtube_upload_status||"");
+  if(message){el("youtubeConnectionStatus").textContent="YouTube account: "+message;
+   el("youtubeConnectionStatus").dataset.connected=message.toLowerCase().includes("authorization is complete")?"true":"false";}
+ }catch(error){/* The connection status will refresh on the next poll. */}
 }
 
 async function loadGoogleOAuthStatus(){
@@ -615,13 +695,6 @@ async function loadMusicTrends(force=false){
   if(d.warning)el("musicInfo").textContent=d.warning;
  }catch(e){box.innerHTML='<div class="status">'+esc(e.message)+'</div>'}
 }
-async function connect(){
- const id=el("clientId").value.trim();if(!id){alert("Enter the Twitch Client ID from your Public Twitch app.");return}
- el("connect").disabled=true;el("connect").textContent="Opening Twitch…";
- try{const r=await fetch("/api/connect",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({client_id:id})});const d=await r.json();if(!r.ok)throw new Error(d.error);location.href=d.auth_url}
- catch(e){alert(e.message);el("connect").disabled=false;el("connect").textContent="Connect Twitch (optional)"}
-}
-async function disconnect(){await fetch("/api/disconnect",{method:"POST",headers:{"Content-Type":"application/json"},body:"{}"});refreshStatus()}
 async function scan(){
  el("scan").disabled=true;el("cancel").disabled=false;el("scan").textContent="Scanning…";
  try{const r=await fetch("/api/scan",{method:"POST",headers:{"Content-Type":"application/json"},body:"{}"});if(!r.ok)throw new Error("Scan request failed ("+r.status+")");await refreshStatus()}
@@ -680,20 +753,33 @@ async function stopLiveMonitor(){
 }
 async function cancelScan(){
  el("cancel").disabled=true;el("cancel").textContent="Stopping scan…";el("scan").disabled=true;
+ let stopped=false;
  try{
   const r=await fetch("/api/cancel",{method:"POST",headers:{"Content-Type":"application/json"},body:"{}"});
   const d=await r.json();if(!r.ok)throw new Error(d.error||"Cancel request failed");
   el("status").textContent=d.message||"Stopping the active scan…";
-  for(let attempt=0;attempt<40;attempt++){
+  for(let attempt=0;attempt<120;attempt++){
    const statusResponse=await fetch("/api/status",{cache:"no-store"});
    const statusData=await statusResponse.json();
    const state=statusData.state||{};
-   if(!statusResponse.ok)break;
-   if(!["running","searching","downloading","processing","cancelling"].includes(state.status))break;
+   if(!statusResponse.ok)throw new Error("Could not confirm scan status after cancellation.");
+   if(!["starting","running","searching","downloading","processing","cancelling"].includes(state.status)){
+    stopped=true;
+    break;
+   }
    await new Promise(resolve=>setTimeout(resolve,250));
   }
- }catch(e){el("status").textContent="Could not cancel: "+e.message}
- finally{el("cancel").textContent="Cancel scan";await refreshStatus()}
+  if(!stopped){
+   el("status").textContent="Cancellation is still pending. SOE is waiting for the current processing step to reach its cancellation check; it will not start a duplicate scan.";
+  }
+ }catch(e){el("status").textContent="Could not confirm cancellation: "+e.message}
+ finally{
+  el("cancel").textContent="Cancel scan";
+  await refreshStatus();
+  if(!stopped){
+   el("status").textContent="Cancellation is still pending. SOE is waiting for the current processing step to reach its cancellation check; it will not start a duplicate scan.";
+  }
+ }
 }
 
 async function refreshHealth(){
@@ -740,15 +826,18 @@ async function testYouTubeDiscovery(){
 async function refreshStatus(){
  try{
   const s=await(await fetch("/api/status",{cache:"no-store"})).json();
-  el("conn").textContent=s.connected?`Connected: ${s.login||"Twitch"}`:"Not connected";
+  el("conn").textContent="Twitch · Public source ready";
   renderAutomation({enabled:s.state.auto_scan_enabled,interval_hours:s.state.auto_scan_interval_hours,next_scan_at:s.state.next_auto_scan_at});
   el("uploadInfo").textContent=s.state.youtube_upload_status||"Waiting for YouTube upload status…";
-  if(s.state.notification?.message&&s.state.notification.message!==lastToastMessage)showToast(s.state.notification.message,s.state.notification.kind||"info");
+  const youtubeMessage=String(s.state.youtube_upload_status||"");if(youtubeMessage){el("youtubeConnectionStatus").textContent="YouTube account: "+youtubeMessage;el("youtubeConnectionStatus").dataset.connected=youtubeMessage.toLowerCase().includes("authorization is complete")?"true":"false";}
+  const notificationMessage=String(s.state.notification?.message||"");
+  const isLegacyGoogleNotice=/google|oauth|sign[ -]?in|youtube authorization/i.test(notificationMessage);
+  if(notificationMessage&&!isLegacyGoogleNotice&&notificationMessage!==lastToastMessage)showToast(notificationMessage,s.state.notification.kind||"info");
 
 
   const discovery=s.state.youtube_discovery_diagnostics||{};
   const discoverySummary=Object.keys(discovery).length ? "\nYouTube discovery: "+(discovery.queries||0)+" successful queries, "+(discovery.failed_queries||0)+" failed · "+(discovery.entries_seen||0)+" raw entries · "+(discovery.accepted||0)+" eligible GTA VI candidates · "+(discovery.invalid_id||0)+" invalid IDs · "+(discovery.duration_filtered||0)+" duration-filtered · "+(discovery.title_filtered||0)+" title-filtered · "+(discovery.stale_filtered||0)+" older than 30 days · "+(discovery.missing_date_filtered||0)+" without upload dates." : "";
-  el("status").textContent=`${s.state.message}\n\nPublic videos/clips found: ${s.state.found||0}\nDownloaded: ${s.state.downloaded||0}\nEdited: ${s.state.processed||0}${discoverySummary}\nTwitch: ${s.connected?"connected (optional source)":"not connected (optional)"}\nLast updated: ${s.state.updated_at?new Date(s.state.updated_at).toLocaleString():"—"}${s.state.errors?.length?"\n\nNotes:\n"+s.state.errors.join("\n"):""}`;
+  el("status").textContent=`${s.state.message}\n\nPublic videos/clips found: ${s.state.found||0}\nDownloaded: ${s.state.downloaded||0}\nEdited: ${s.state.processed||0}${discoverySummary}\nTwitch: public clips enabled · no account login required\nLast updated: ${s.state.updated_at?new Date(s.state.updated_at).toLocaleString():"—"}${s.state.errors?.length?"\n\nNotes:\n"+s.state.errors.join("\n"):""}`;
   const activeScan=["starting","running","searching","downloading","processing","cancelling"].includes(s.state.status);
   el("scan").disabled=activeScan;
   el("cancel").disabled=!activeScan||s.state.status==="cancelling";
@@ -888,7 +977,7 @@ async function releaseStudioPreviewForDelete(){
 }
 async function deleteOutput(encodedClipId){
  const clip_id=decodeURIComponent(encodedClipId||"");
- if(!window.confirm("Delete this finished SOE export and its generated caption/metadata sidecars? The original source video will remain untouched."))return;
+ if(!await confirmSOE("Delete finished export?","This removes the SOE export and its generated caption/metadata sidecars. Your original source video will remain untouched.","Delete export",true))return;
  try{
   await releaseStudioPreviewForDelete();
   const r=await fetch("/api/outputs/delete",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({clip_id})});
@@ -1064,7 +1153,7 @@ async function checkUploadPostStatus(encodedClipId){
 }
 async function retryUploadPost(encodedClipId){
  const clip_id=decodeURIComponent(encodedClipId||"");
- if(!window.confirm("Retry this same Upload-Post request ID and Idempotency-Key? This will not create a new request identity."))return;
+ if(!await confirmSOE("Retry publishing request?","SOE will retry the same Upload-Post request ID and Idempotency-Key. It will not create a new request identity.","Retry request",false))return;
  try{
   const r=await fetch("/api/upload-post/retry",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({clip_id})});
   const d=await r.json();if(!r.ok)throw new Error(d.error||"Retry failed");
@@ -1103,7 +1192,7 @@ async function loadPublishingQueue(){
 }
 async function approvePublishingJob(encodedClipId){
  const clip_id=decodeURIComponent(encodedClipId||"");
- if(!window.confirm("Confirm that you own this source or have permission to reuse it, and that you approve the final edited clip for upload?"))return;
+ if(!await confirmSOE("Approve this clip for publishing?","Confirm that you own this source or have permission to reuse it, and that you approve the final edited clip for upload.","Approve clip",false))return;
  try{
   const r=await fetch("/api/publishing/approve",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({clip_id,rights_confirmed:true,approved_for_publish:true})});
   const d=await r.json();if(!r.ok)throw new Error(d.error||"Approval failed");
@@ -1173,7 +1262,7 @@ async function restoreLearningSnapshot(){
  const select=el("learningSnapshotSelect");const snapshotId=select.value;
  if(!snapshotId){el("learningSnapshotStatus").textContent="Select a saved snapshot first.";return}
  const label=select.selectedOptions[0]?.textContent||snapshotId;
- if(!window.confirm("Restore this learning snapshot? "+label+"\n\nSOE will first save a recovery snapshot of your current profile."))return;
+ if(!await confirmSOE("Restore learning snapshot?","Restore "+label+"? SOE will first save a recovery snapshot of your current profile.","Restore snapshot",false))return;
  const status=el("learningSnapshotStatus");status.textContent="Restoring the selected learning profile…";
  try{
   const r=await fetch("/api/learning/rollback",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({snapshot_id:snapshotId,confirm:true})});
@@ -1183,5 +1272,5 @@ async function restoreLearningSnapshot(){
   await loadLearning();
  }catch(e){status.textContent="Could not restore snapshot: "+e.message}
 }
-initWorkspaceNavigation();loadAccentColor();setupOAuthDrop();refreshHealth();loadGoogleOAuthStatus();el("studioPlayer").addEventListener("timeupdate",updateStudioTimeline);el("studioPlayer").addEventListener("loadedmetadata",updateStudioTimeline);loadAutomationSettings();loadUploadSettings();loadMusicSettings();loadMusicTrends();loadUpdateSettings();loadLearning();loadSkills();loadTrendReport();loadPublishingQueue();loadUploadPostSettings();refreshUploadPostJobs();refreshStatus();setInterval(refreshStatus,5000);refreshLiveMonitor();setInterval(refreshLiveMonitor,3000);
+initWorkspaceNavigation();loadAccentColor();setupOAuthDrop();refreshHealth();loadGoogleOAuthStatus();refreshYoutubeConnectionStatus();el("studioPlayer").addEventListener("timeupdate",updateStudioTimeline);el("studioPlayer").addEventListener("loadedmetadata",updateStudioTimeline);loadAutomationSettings();loadUploadSettings();loadMusicSettings();loadMusicTrends();loadUpdateSettings();loadLearning();loadSkills();loadTrendReport();loadPublishingQueue();loadUploadPostSettings();refreshUploadPostJobs();refreshStatus();setInterval(refreshStatus,5000);refreshLiveMonitor();setInterval(refreshLiveMonitor,3000);
 </script></body></html>

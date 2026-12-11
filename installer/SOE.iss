@@ -17,7 +17,7 @@ OutputBaseFilename=SOE-Setup
 Compression=lzma2
 SolidCompression=yes
 WizardStyle=modern
-SetupIconFile=..\\dist\\SOE.ico
+SetupIconFile=..\dist\SOE.ico
 UninstallDisplayIcon={app}\SOE.exe
 CloseApplications=yes
 RestartApplications=no
@@ -37,9 +37,9 @@ Source: "..\dist\tools\ffmpeg\*"; DestDir: "{app}\tools\ffmpeg"; Flags: ignoreve
 Source: "..\THIRD_PARTY_NOTICES.txt"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]
-Name: "{autoprograms}\YaKo\SOE Stream Optimization Engine"; Filename: "{app}\{#MyAppExeName}"; WorkingDir: "{app}"
-Name: "{autoprograms}\YaKo\SOE Stream Optimization Engine (No update check)"; Filename: "{app}\SOE.exe"; WorkingDir: "{app}"
-Name: "{autodesktop}\SOE Stream Optimization Engine"; Filename: "{app}\{#MyAppExeName}"; WorkingDir: "{app}"; Tasks: desktopicon
+Name: "{autoprograms}\YaKo\SOE Stream Optimization Engine"; Filename: "{app}\{#MyAppExeName}"; IconFilename: "{app}\SOE.exe"; WorkingDir: "{app}"
+Name: "{autoprograms}\YaKo\SOE Stream Optimization Engine (No update check)"; Filename: "{app}\SOE.exe"; IconFilename: "{app}\SOE.exe"; WorkingDir: "{app}"
+Name: "{autodesktop}\SOE Stream Optimization Engine"; Filename: "{app}\{#MyAppExeName}"; IconFilename: "{app}\SOE.exe"; WorkingDir: "{app}"; Tasks: desktopicon
 
 [Run]
 Filename: "{app}\{#MyAppExeName}"; Description: "Launch SOE Stream Optimization Engine"; WorkingDir: "{app}"; Flags: nowait postinstall skipifsilent

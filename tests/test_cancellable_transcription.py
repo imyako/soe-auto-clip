@@ -1,0 +1,102 @@
+from __future__ import annotations
+
+import sys
+import types
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "src"))
+
+import soe_clip_factory
+
+
+class FakeAudio:
+    def __init__(self, sample_count: int):
+        self.sample_count = sample_count
+
+    def __len__(self) -> int:
+        return self.sample_count
+
+    def __getitem__(self, item):
+        if isinstance(item, slice):
+            start, stop, step = item.indices(self.sample_count)
+            return FakeAudio(len(range(start, stop, step)))
+        raise TypeError("FakeAudio only supports slices")
+
+
+class CancellableTranscriptionTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.audio = FakeAudio(31 * 16000)
+        self.chunk_sizes: list[int] = []
+        self.languages: list[str | None] = []
+
+        class FakeWhisperModel:
+            def __init__(inner_self, model_name, device, compute_type):
+                inner_self.model_name = model_name
+                inner_self.device = device
+                inner_self.compute_type = compute_type
+
+            def transcribe(inner_self, chunk, **kwargs):
+                self.chunk_sizes.append(len(chunk))
+                self.languages.append(kwargs.get("language"))
+                segment = types.SimpleNamespace(
+                    start=0.1,
+                    end=0.8,
+                    text="test moment",
+                    words=[
+                        types.SimpleNamespace(word="test", start=0.2, end=0.4)
+                    ],
+                )
+                info = types.SimpleNamespace(language="en")
+                return iter([segment]), info
+
+        whisper_module = types.ModuleType("faster_whisper")
+        whisper_module.__path__ = []
+        whisper_module.WhisperModel = FakeWhisperModel
+        audio_module = types.ModuleType("faster_whisper.audio")
+        audio_module.decode_audio = lambda _path, sampling_rate: self.audio
+
+        self.fake_modules = {
+            "faster_whisper": whisper_module,
+            "faster_whisper.audio": audio_module,
+        }
+
+    def test_long_audio_is_transcribed_in_bounded_windows_with_absolute_timestamps(self):
+        with patch.dict(sys.modules, self.fake_modules), patch(
+            "soe_clip_factory.check_process_cancelled"
+        ):
+            segments, words, language = soe_clip_factory.transcribe(
+                Path("fake-source.wav")
+            )
+
+        self.assertEqual(self.chunk_sizes, [15 * 16000, 15 * 16000, 1 * 16000])
+        self.assertEqual(self.languages, [None, "en", "en"])
+        self.assertEqual(language, "en")
+        self.assertEqual([round(item.start, 1) for item in segments], [0.1, 15.1, 30.1])
+        self.assertEqual([round(item["start"], 1) for item in words], [0.2, 15.2, 30.2])
+
+    def test_cancel_between_windows_stops_before_transcribing_the_next_window(self):
+        checks = 0
+
+        def cancel_before_second_window() -> None:
+            nonlocal checks
+            checks += 1
+            # Checks: start model, first window, yielded segment, end first window,
+            # then the next window. Stop before its transcribe() call.
+            if checks == 5:
+                raise InterruptedError("Scan cancelled by user.")
+
+        with patch.dict(sys.modules, self.fake_modules), patch(
+            "soe_clip_factory.check_process_cancelled",
+            side_effect=cancel_before_second_window,
+        ):
+            with self.assertRaisesRegex(InterruptedError, "Scan cancelled by user"):
+                soe_clip_factory.transcribe(Path("fake-source.wav"))
+
+        self.assertEqual(self.chunk_sizes, [15 * 16000])
+
+
+if __name__ == "__main__":
+    unittest.main()

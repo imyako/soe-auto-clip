@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import csv
 import hashlib
+import http.client
 import json
 import os
 import random
@@ -11,11 +12,12 @@ import subprocess
 import sys
 import time
 import tempfile
+import threading
 import urllib.error
-import urllib.request
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit
 
 OLLAMA_URL = "http://localhost:11434/api/generate"
 OLLAMA_MODEL = "qwen3.5:9b"
@@ -23,7 +25,10 @@ WHISPER_MODEL = "small"
 DEFAULT_CLIP_SECONDS = 45
 DEFAULT_CLIP_COUNT = 3
 from soe_paths import CLIPS_ROOT, ROOT, TOOLS_ROOT
-from soe_core import audio_profile, build_candidate_windows, probe_media, run_ffmpeg_command, scan_media_files, score_candidates
+from soe_core import (
+    audio_profile, build_candidate_windows, check_process_cancelled, probe_media,
+    run_ffmpeg_command, scan_media_files, score_candidates,
+)
 
 OUTPUT_ROOT = CLIPS_ROOT
 VERTICAL_EDIT_LAYOUT = "single_source_center_crop_full_frame"
@@ -185,6 +190,7 @@ def generate_original_soundtrack(
     import wave
     import numpy as np
 
+    check_process_cancelled()
     duration = max(4.0, min(float(duration), 180.0))
     style = infer_music_style(style_tags, transcript)
     sample_rate = 22050
@@ -207,6 +213,8 @@ def generate_original_soundtrack(
 
     # Warm pad chords provide a musical bed without using any source recording.
     for bar_index, offset in enumerate(range(0, total, chord_samples)):
+        if bar_index % 2 == 0:
+            check_process_cancelled()
         chord_root, intervals = progression[bar_index % len(progression)]
         end = min(total, offset + chord_samples)
         local_t = time_axis[offset:end] - (offset / sample_rate)
@@ -227,6 +235,8 @@ def generate_original_soundtrack(
     subdivision = beat / 2 if style != "cinematic" else beat
     step_count = int(duration / subdivision) + 1
     for step in range(step_count):
+        if step % 32 == 0:
+            check_process_cancelled()
         if style == "cinematic" and step % 2:
             continue
         if style in {"phonk", "trap"} and rng.random() < 0.14:
@@ -253,6 +263,8 @@ def generate_original_soundtrack(
     # Four-on-the-floor or half-time drums are individually synthesized.
     beat_count = int(duration / beat) + 1
     for index in range(beat_count):
+        if index % 8 == 0:
+            check_process_cancelled()
         start = index * beat_samples
         if start >= total:
             break
@@ -306,6 +318,7 @@ def generate_original_soundtrack(
     audio = np.clip(audio, -0.98, 0.98)
     pcm = (audio * 32767.0).astype("<i2")
 
+    check_process_cancelled()
     output_path.parent.mkdir(parents=True, exist_ok=True)
     with wave.open(str(output_path), "wb") as target:
         target.setnchannels(1)
@@ -328,6 +341,8 @@ def read_audio_energy_profile(audio_path: Path) -> dict[str, Any]:
     """Read one-second RMS/peak windows through Rust, with a dependency-free Python fallback."""
     try:
         return audio_profile(audio_path)
+    except InterruptedError:
+        raise
     except Exception as exc:
         print(f"Audio event analysis unavailable ({exc}); continuing with transcript analysis.")
         return {"rms": [], "peak": [], "p90": 0.0}
@@ -363,6 +378,7 @@ def score_audio_window(profile: dict[str, Any], start: float, end: float) -> flo
 def transcribe(audio_path: Path) -> tuple[list[SpeechSegment], list[dict[str, Any]], str]:
     try:
         from faster_whisper import WhisperModel
+        from faster_whisper.audio import decode_audio
     except ImportError as exc:
         raise RuntimeError(
             "faster-whisper is not installed in this environment. "
@@ -370,36 +386,66 @@ def transcribe(audio_path: Path) -> tuple[list[SpeechSegment], list[dict[str, An
         ) from exc
 
     def run_model(model) -> tuple[list[SpeechSegment], list[dict[str, Any]], str]:
-        segments_iter, info = model.transcribe(
-            str(audio_path),
-            beam_size=3,
-            word_timestamps=True,
-            vad_filter=True,
-            condition_on_previous_text=False
-        )
+        # Decode once, then transcribe bounded windows. A single long-file
+        # generator can otherwise keep the scan busy for minutes without
+        # reaching a cancellation checkpoint.
+        check_process_cancelled()
+        sample_rate = 16000
+        audio = decode_audio(str(audio_path), sampling_rate=sample_rate)
+        chunk_samples = 15 * sample_rate
         segments: list[SpeechSegment] = []
         word_rows: list[dict[str, Any]] = []
-        # Iterating the generator performs the actual transcription.
-        for seg in segments_iter:
-            text = (seg.text or "").strip()
-            if text:
-                segments.append(SpeechSegment(float(seg.start), float(seg.end), text))
-            for word in (seg.words or []):
-                token = (word.word or "").strip()
-                if token:
-                    word_rows.append({
-                        "start": float(word.start),
-                        "end": float(word.end),
-                        "word": token
-                    })
-        language = getattr(info, "language", "unknown")
+        language = "unknown"
+
+        for offset in range(0, len(audio), chunk_samples):
+            check_process_cancelled()
+            chunk = audio[offset:offset + chunk_samples]
+            if len(chunk) == 0:
+                continue
+            offset_seconds = offset / sample_rate
+            segments_iter, info = model.transcribe(
+                chunk,
+                language=None if language == "unknown" else language,
+                beam_size=3,
+                word_timestamps=True,
+                vad_filter=True,
+                condition_on_previous_text=False,
+            )
+            detected_language = getattr(info, "language", None)
+            if detected_language:
+                language = str(detected_language)
+
+            # Iterating each short window is the expensive part; check between
+            # every yielded segment and every new window so Cancel stays responsive.
+            for seg in segments_iter:
+                check_process_cancelled()
+                text = (seg.text or "").strip()
+                if text:
+                    segments.append(SpeechSegment(
+                        offset_seconds + float(seg.start),
+                        offset_seconds + float(seg.end),
+                        text,
+                    ))
+                for word in (seg.words or []):
+                    token = (word.word or "").strip()
+                    if token:
+                        word_rows.append({
+                            "start": offset_seconds + float(word.start),
+                            "end": offset_seconds + float(word.end),
+                            "word": token,
+                        })
+            check_process_cancelled()
+
         return segments, word_rows, language
 
     print(f"\nLoading Faster-Whisper '{WHISPER_MODEL}'. The first run downloads the model.")
     try:
         print("Trying NVIDIA CUDA acceleration (float16)...")
         gpu_model = WhisperModel(WHISPER_MODEL, device="cuda", compute_type="float16")
+        check_process_cancelled()
         return run_model(gpu_model)
+    except InterruptedError:
+        raise
     except Exception as exc:
         try:
             del gpu_model
@@ -409,15 +455,49 @@ def transcribe(audio_path: Path) -> tuple[list[SpeechSegment], list[dict[str, An
         gc.collect()
         print(f"CUDA transcription unavailable ({str(exc)[:180]}). Falling back to CPU int8.")
         cpu_model = WhisperModel(WHISPER_MODEL, device="cpu", compute_type="int8")
+        check_process_cancelled()
         return run_model(cpu_model)
 
 
 def scene_boundaries(video: Path) -> list[float]:
     try:
-        from scenedetect import detect, AdaptiveDetector
+        check_process_cancelled()
+        from scenedetect import AdaptiveDetector, SceneManager, open_video
+
         print("\nDetecting scene changes (PySceneDetect)...")
-        scenes = detect(str(video), AdaptiveDetector(), show_progress=True)
+        scene_manager = SceneManager()
+        scene_manager.add_detector(AdaptiveDetector())
+        monitor_stop = threading.Event()
+
+        def stop_scene_detection_on_cancel() -> None:
+            while not monitor_stop.wait(0.1):
+                try:
+                    check_process_cancelled()
+                except InterruptedError:
+                    # PySceneDetect documents stop() as thread-safe. This stops
+                    # its frame loop and decoder thread instead of waiting for
+                    # the whole source video to be analyzed.
+                    scene_manager.stop()
+                    return
+
+        with open_video(str(video)) as video_stream:
+            monitor = threading.Thread(
+                target=stop_scene_detection_on_cancel,
+                name="SOE-scene-cancel-monitor",
+                daemon=True,
+            )
+            monitor.start()
+            try:
+                scene_manager.detect_scenes(video=video_stream, show_progress=True)
+            finally:
+                monitor_stop.set()
+                monitor.join(timeout=2)
+
+        check_process_cancelled()
+        scenes = scene_manager.get_scene_list()
         return [float(start.get_seconds()) for start, _end in scenes[1:]]
+    except InterruptedError:
+        raise
     except Exception as exc:
         print(f"Scene detection skipped ({exc}). Transcript analysis will continue.")
         return []
@@ -617,6 +697,55 @@ def make_candidates(
     return candidates[:120]
 
 
+def _post_ollama_request(body: bytes) -> dict[str, Any]:
+    """Call local Ollama while keeping the scan thread responsive to cancellation."""
+    parsed = urlsplit(OLLAMA_URL)
+    if parsed.scheme != "http" or not parsed.hostname:
+        raise RuntimeError("SOE's local Ollama endpoint must use HTTP on a local host.")
+    connection = http.client.HTTPConnection(parsed.hostname, parsed.port or 80, timeout=240)
+    finished = threading.Event()
+    result: dict[str, Any] = {}
+
+    def send_request() -> None:
+        try:
+            connection.request(
+                "POST",
+                parsed.path or "/",
+                body=body,
+                headers={"Content-Type": "application/json"},
+            )
+            response = connection.getresponse()
+            result["status"] = response.status
+            result["body"] = response.read()
+        except Exception as exc:
+            result["error"] = exc
+        finally:
+            finished.set()
+            connection.close()
+
+    check_process_cancelled()
+    worker = threading.Thread(
+        target=send_request, name="SOE-local-AI-review", daemon=True
+    )
+    worker.start()
+    try:
+        while not finished.wait(0.2):
+            check_process_cancelled()
+        check_process_cancelled()
+    except InterruptedError:
+        # Closing the local HTTP connection aborts the in-flight request too.
+        connection.close()
+        raise
+
+    if "error" in result:
+        raise urllib.error.URLError(result["error"])
+    status = int(result.get("status", 0))
+    if status < 200 or status >= 300:
+        detail = bytes(result.get("body") or b"").decode("utf-8", errors="replace")
+        raise urllib.error.URLError(f"Local Ollama returned HTTP {status}: {detail[:400]}")
+    return json.loads(bytes(result.get("body") or b"{}").decode("utf-8"))
+
+
 def ask_ollama_to_rank(candidates: list[Candidate]) -> None:
     if not candidates:
         return
@@ -661,13 +790,9 @@ def ask_ollama_to_rank(candidates: list[Candidate]) -> None:
         "format": "json",
         "options": {"temperature": 0.1, "num_ctx": 8192}
     }).encode("utf-8")
-    request = urllib.request.Request(
-        OLLAMA_URL, data=body, headers={"Content-Type": "application/json"}
-    )
     try:
         print(f"\nAsking local {OLLAMA_MODEL} to review the strongest moments...")
-        with urllib.request.urlopen(request, timeout=240) as response:
-            result = json.loads(response.read().decode("utf-8"))
+        result = _post_ollama_request(body)
         raw = result.get("response", "{}")
         parsed = json.loads(raw)
         by_id = {c.index: c for c in candidates}
@@ -721,7 +846,10 @@ def candidate_quality_threshold(candidates: list[Candidate]) -> float:
         return 101.0
     median = statistics.median(scores)
     deviation = statistics.median(abs(score - median) for score in scores)
-    return round(max(45.0, median + 0.5 * deviation), 1)
+    # A hard 45-point floor can reject every candidate in quieter gameplay
+    # captures even when the best moments are usable. Keep a quality floor,
+    # but let the score distribution determine the cutoff above that floor.
+    return round(max(35.0, median + 0.25 * deviation), 1)
 
 
 def select_non_overlapping(candidates: list[Candidate], count: int) -> list[Candidate]:
@@ -860,6 +988,7 @@ _OCR_ENGINE = None
 def source_has_burned_in_captions(video: Path, clip: Candidate, out_dir: Path) -> bool:
     """OCR evenly spaced frames from the selected source segment."""
     global _OCR_ENGINE
+    check_process_cancelled()
     try:
         from rapidocr_onnxruntime import RapidOCR
         if _OCR_ENGINE is None:
@@ -878,6 +1007,8 @@ def source_has_burned_in_captions(video: Path, clip: Candidate, out_dir: Path) -
         source_height = int(streams[0]["height"])
         if source_width <= 0 or source_height <= 0:
             raise ValueError("Invalid source video dimensions.")
+    except InterruptedError:
+        raise
     except Exception as exc:
         print(f"Could not determine source dimensions for caption check ({str(exc)[:140]}).")
         return False
@@ -889,6 +1020,7 @@ def source_has_burned_in_captions(video: Path, clip: Candidate, out_dir: Path) -
     results: list[tuple[list[Any] | None, int, int]] = []
     with tempfile.TemporaryDirectory(prefix="soe-caption-check-") as temp_dir:
         for sample_index in range(sample_count):
+            check_process_cancelled()
             fraction = (sample_index + 0.5) / sample_count
             timestamp = clip.start + clip_length * fraction
             frame_path = Path(temp_dir) / f"frame_{sample_index:02d}.jpg"
@@ -901,6 +1033,8 @@ def source_has_burned_in_captions(video: Path, clip: Candidate, out_dir: Path) -
                     continue
                 detections, _elapsed = _OCR_ENGINE(str(frame_path))
                 results.append((detections, frame_width, frame_height))
+            except InterruptedError:
+                raise
             except Exception as exc:
                 print(f"Caption sample skipped ({str(exc)[:120]}).")
     return caption_evidence_from_ocr(results)
@@ -1106,6 +1240,7 @@ def build_vertical_video_filter(ass_name: str, burn_captions: bool = True) -> st
 
 
 def export_clip(video: Path, clip: Candidate, words: list[dict[str, Any]], index: int, out_dir: Path) -> Path:
+    check_process_cancelled()
     ass_name = f"clip_{index:02d}.ass"
     ass_path = out_dir / ass_name
     output_path = out_dir / f"SOE_clip_{index:02d}.mp4"
@@ -1129,6 +1264,8 @@ def export_clip(video: Path, clip: Candidate, words: list[dict[str, Any]], index
     music_volume = configured_music_volume()
     try:
         source_has_audio = has_audio_stream(video)
+    except InterruptedError:
+        raise
     except Exception:
         source_has_audio = False
     music_track, music_style, music_source = resolve_music_bed(
@@ -1318,7 +1455,9 @@ def process_twitch_clip(video: Path, broadcaster_name: str, clip_id: str,
     safe_platform = re.sub(r"[^A-Za-z0-9_-]+", "_", source_platform).strip("_") or "Source"
     out_dir = OUTPUT_ROOT / f"{safe_platform}_{safe_broadcaster}_{safe_clip}"
     out_dir.mkdir(parents=True, exist_ok=True)
+    check_process_cancelled()
     duration = ffprobe_duration(video)
+    check_process_cancelled()
     if duration < 5 or duration > 65:
         reason = RuntimeError(f"Unsupported short-source duration: {duration:.1f}s (supported range: 5–65s).")
         write_processing_error(out_dir, video.name, reason)
@@ -1326,12 +1465,17 @@ def process_twitch_clip(video: Path, broadcaster_name: str, clip_id: str,
         return False
 
     try:
+        check_process_cancelled()
         audio_path = out_dir / "source_audio_16k.wav"
         print(f"\nPolishing {source_platform} clip: {source_title or video.name} ({duration:.1f}s)")
         extract_audio(video, audio_path)
+        check_process_cancelled()
         segments, words, language = transcribe(audio_path)
+        check_process_cancelled()
         audio_profile = read_audio_energy_profile(audio_path)
+        check_process_cancelled()
         scene_times = scene_boundaries(video)
+        check_process_cancelled()
         transcript = " ".join(s.text for s in segments).strip()
         audio_score = score_audio_window(audio_profile, 0, duration)
         if transcript:
@@ -1354,10 +1498,14 @@ def process_twitch_clip(video: Path, broadcaster_name: str, clip_id: str,
             audio_score=audio_score
         )
         if transcript:
+            check_process_cancelled()
             ask_ollama_to_rank([candidate])
+            check_process_cancelled()
         apply_review_preferences([candidate])
+        check_process_cancelled()
         ass_path = out_dir / "clip_01.ass"
         output_path = export_clip(video, candidate, words, 1, out_dir)
+        check_process_cancelled()
         (out_dir / "selected_clips.json").write_text(
             json.dumps([{
                 "file": str(output_path),
@@ -1396,6 +1544,8 @@ def process_twitch_clip(video: Path, broadcaster_name: str, clip_id: str,
         )
         print(f"Created vertical GTA/gaming short: {output_path}")
         return True
+    except InterruptedError:
+        raise
     except Exception as exc:
         write_processing_error(out_dir, video.name, exc)
         print(f"Could not polish {source_platform} clip {clip_id}: {type(exc).__name__}: {exc}")
@@ -1432,22 +1582,28 @@ def process_video(video: Path, clip_seconds: int = DEFAULT_CLIP_SECONDS,
     audio_path = out_dir / "source_audio_16k.wav"
 
     try:
+        check_process_cancelled()
         duration = ffprobe_duration(video)
+        check_process_cancelled()
         print(f"\n{'=' * 64}")
         print(f"SOE GTA CLIP FACTORY: {video.name}")
         print(f"Duration: {duration / 60:.1f} minutes")
         print("Extracting streamer audio...")
         extract_audio(video, audio_path)
+        check_process_cancelled()
 
         print("Analyzing dialogue and speech timestamps...")
         segments, words, language = transcribe(audio_path)
+        check_process_cancelled()
         print(f"Transcribed {len(segments)} speech segments. Language: {language}")
 
         print("Measuring audio peaks for reactions, impacts and gameplay events...")
         audio_profile = read_audio_energy_profile(audio_path)
+        check_process_cancelled()
 
         print("Detecting visual scene changes...")
         scene_times = scene_boundaries(video)
+        check_process_cancelled()
 
         (out_dir / "transcript.json").write_text(
             json.dumps({
@@ -1474,8 +1630,11 @@ def process_video(video: Path, clip_seconds: int = DEFAULT_CLIP_SECONDS,
                 "too short, or have no detectable dialogue, audio peaks or scene changes."
             )
         print(f"Found {len(candidates)} candidate moments.")
+        check_process_cancelled()
         ask_ollama_to_rank(candidates)
+        check_process_cancelled()
         apply_review_preferences(candidates)
+        check_process_cancelled()
         write_report(candidates, out_dir / "candidate_report.csv")
 
         selected = select_non_overlapping(candidates, clip_count)
@@ -1493,7 +1652,9 @@ def process_video(video: Path, clip_seconds: int = DEFAULT_CLIP_SECONDS,
         print("\nRendering vertical clips with timed captions and NVENC...")
         exported = []
         for i, candidate in enumerate(selected, 1):
+            check_process_cancelled()
             result = export_clip(video, candidate, words, i, out_dir)
+            check_process_cancelled()
             exported.append(result)
             print(f"  Created: {result}")
 
@@ -1536,6 +1697,8 @@ def process_video(video: Path, clip_seconds: int = DEFAULT_CLIP_SECONDS,
         print("Review the clips before publishing. Scores are editorial rankings, not view guarantees.")
         return True
 
+    except InterruptedError:
+        raise
     except FileNotFoundError as exc:
         write_processing_error(out_dir, video.name, exc)
         print(f"Required program not found: {exc}")
