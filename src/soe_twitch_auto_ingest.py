@@ -490,7 +490,8 @@ def search_youtube_with_diagnostics(
     if not raw:
         return [], {
             "entries_seen": 0, "invalid_id": 0, "duration_filtered": 0,
-            "title_filtered": 0, "accepted": 0, "warning": None,
+            "title_filtered": 0, "accepted": 0,
+            "warning": (result.stderr or "").strip()[-500:] or None,
         }
 
     data: Any = None
@@ -709,8 +710,8 @@ def download_youtube_video(item: dict[str, Any]) -> Path:
     existing = [p for p in existing if p.is_file() and not p.name.endswith((".part", ".ytdl"))]
     if existing and existing[0].stat().st_size > 100_000:
         return existing[0]
-    command = yt_dlp_command() + [
-        "--no-warnings", "--quiet", "--no-progress",
+    command = yt_dlp_command() + youtube_runtime_args() + [
+        "--quiet", "--no-progress",
         "--no-playlist", "--socket-timeout", "20", "--retries", "1", "--fragment-retries", "1",
         "--format", "bv*[height<=1080]+ba/b[height<=1080]/best",
         "--merge-output-format", "mp4", "--max-filesize", "1G",
