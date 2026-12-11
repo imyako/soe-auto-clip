@@ -248,7 +248,7 @@ footer{color:#a79db8}
 </section>
 <section class="panel wide" id="liveMonitorPanel" data-view="live">
  <h2>Live Twitch monitor</h2>
- <div class="muted">Enter a public Twitch channel. SOE keeps a short rolling buffer, watches for meaningful audio and public-chat spikes, and sends detected moments through the existing clip editor. Live monitoring is independent from Manual Scan and Scheduled Scans.</div>
+ <div class="muted">Enter a public Twitch channel. SOE listens for streamer reaction speech, uses audio and public-chat spikes as supporting evidence, and sends confirmed reaction moments through the editor. When a stable webcam face is found, SOE adds a face-camera inset over the gameplay. Live monitoring is independent from Manual Scan and Scheduled Scans.</div>
  <label for="liveChannelUrl" class="muted">Twitch channel URL or channel name</label>
  <input id="liveChannelUrl" autocomplete="off" placeholder="https://www.twitch.tv/channelname">
  <div class="actionrow" style="margin-top:10px">

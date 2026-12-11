@@ -70,24 +70,62 @@ def normalize_twitch_channel(value: str) -> tuple[str, str]:
 
 
 LIVE_REACTION_PHRASES = (
-    "no way", "oh my god", "are you serious", "i can't believe",
-    "i cannot believe", "what just happened", "that's insane", "thats insane",
-    "holy crap", "holy shit", "let's go", "lets go", "we did it",
-    "watch out", "got him", "clutch", "that was close", "one hp",
-    "no no no", "what the hell", "what the heck",
+    "no way", "no shot", "oh my god", "are you serious", "are you kidding",
+    "i can't believe", "i cannot believe", "what just happened", "that's insane",
+    "thats insane", "that's crazy", "thats crazy", "holy crap", "holy shit",
+    "let's go", "lets go", "we did it", "we actually did it", "got him",
+    "clutch", "that was close", "one hp", "one shot", "no no no",
+    "what the hell", "what the heck", "i'm dead", "im dead", "i'm cooked",
+    "im cooked", "you're kidding", "you are kidding", "ain't no way",
+    "aint no way", "that is wild", "that's wild", "thats wild",
 )
+
+REACTION_WORDS = {
+    "wow", "whoa", "holy", "insane", "crazy", "clutch", "unbelievable",
+    "ridiculous", "perfect", "beautiful", "no shot", "lets", "let's",
+    "bro", "bruh", "damn", "what", "no", "nah", "wait",
+}
 
 
 def score_live_transcript(text: str) -> dict[str, Any]:
-    """Score short live speech for clear reaction / payoff language."""
-    normalized = re.sub(r"\s+", " ", str(text or "").lower()).strip()
-    matches = [phrase for phrase in LIVE_REACTION_PHRASES if phrase in normalized]
-    score = len(matches) * 2.4
-    if normalized.count("!") >= 2:
+    """Score streamer speech for surprise, excitement, disbelief, or payoff.
+
+    Generic narration is intentionally low-scoring. Audio and chat spikes are
+    corroborating evidence, not standalone permission to label gameplay as a
+    streamer reaction.
+    """
+    original = re.sub(r"\s+", " ", str(text or "")).strip()
+    normalized = original.lower()
+    matches = list(dict.fromkeys(phrase for phrase in LIVE_REACTION_PHRASES if phrase in normalized))
+    tokens = re.findall(r"[a-z']+", normalized)
+    score = len(matches) * 3.0
+    signals = matches[:4]
+
+    reaction_word_hits = [
+        word for word in REACTION_WORDS
+        if (word in tokens if " " not in word else word in normalized)
+    ]
+    if reaction_word_hits and ("!" in original or "?" in original):
+        score += min(2.4, 1.2 * len(reaction_word_hits))
+        signals.extend(reaction_word_hits[:2])
+
+    exclamations = original.count("!")
+    if exclamations >= 2:
+        score += 1.0
+        signals.append("excited delivery")
+    uppercase_words = re.findall(r"\b[A-Z]{2,}\b", original)
+    if len(uppercase_words) >= 2:
         score += 0.8
-    if len(normalized.split()) >= 4 and normalized.endswith("?"):
-        score += 0.4
-    return {"score": round(score, 2), "signals": matches[:3]}
+        signals.append("emphatic speech")
+    elif uppercase_words and len(original.split()) <= 5 and reaction_word_hits:
+        score += 1.2
+        signals.append("emphatic short reaction")
+
+    return {
+        "score": round(min(score, 12.0), 2),
+        "signals": list(dict.fromkeys(signals))[:5],
+        "category": "streamer_reaction" if score >= 2.4 else "commentary",
+    }
 
 
 def audio_level_db(pcm: bytes) -> float:
@@ -110,7 +148,7 @@ def detect_signal_spikes(
     *,
     loudness_jump: float = 0.60,
     chat_jump: float = 2.5,
-    min_chat_rate: float = 1.5,
+    min_chat_rate: float = 0.25,
 ) -> list[str]:
     """Detect loudness/chat changes against the stream's own rolling baseline."""
     if len(levels_db) < 60:
@@ -128,7 +166,7 @@ def detect_signal_spikes(
     if ratio >= loudness_jump:
         reasons.append(f"audio +{round(ratio * 100)}%")
 
-    if chat_counts is not None and len(chat_counts) >= 60:
+    if chat_counts is not None and len(chat_counts) >= 30:
         base = chat_counts[-190:-10]
         recent = chat_counts[-8:]
         if base and recent:
@@ -290,7 +328,7 @@ class LiveTwitchSession:
         self,
         channel: str,
         channel_url: str,
-        clip_callback: Callable[[Path, str, str, str, str], Any],
+        clip_callback: Callable[..., Any],
         *,
         buffer_seconds: int = DEFAULT_BUFFER_SECONDS,
         max_clips_per_hour: int = DEFAULT_CLIPS_PER_HOUR,
@@ -348,10 +386,12 @@ class LiveTwitchSession:
         self._last_clip_at: float | None = None
         self._last_clip_error = ""
         self._last_trigger_at = -999.0
+        self._last_reaction_event_end = -1.0
         self._speech_queue: queue.Queue[dict[str, Any] | None] = queue.Queue(maxsize=6)
         self._speech_thread: threading.Thread | None = None
         self._speech_pending = bytearray()
-        self._speech_chunk_seconds = 12
+        self._speech_chunk_seconds = 6
+        self._speech_chunk_overlap_seconds = 1
         self._transcript_events: deque[dict[str, Any]] = deque(maxlen=120)
         self._transcription_error = ""
         self._transcription_model = "base (CPU int8)"
@@ -603,7 +643,9 @@ class LiveTwitchSession:
             chunk_size = SAMPLE_RATE * 2 * self._speech_chunk_seconds
             if len(self._speech_pending) >= chunk_size:
                 queued_chunk = bytes(self._speech_pending[:chunk_size])
-                del self._speech_pending[:chunk_size]
+                overlap_size = SAMPLE_RATE * 2 * self._speech_chunk_overlap_seconds
+                consume_size = max(1, chunk_size - overlap_size)
+                del self._speech_pending[:consume_size]
             cutoff = max(0, int(self._samples / SAMPLE_RATE) - self.buffer_seconds - 240)
             for old_second in [key for key in self._chat_messages if key < cutoff]:
                 self._chat_messages.pop(old_second, None)
@@ -659,6 +701,14 @@ class LiveTwitchSession:
                 for segment in segments:
                     text = str(segment.text or "").strip()
                     if not text:
+                        continue
+                    try:
+                        no_speech_probability = float(getattr(segment, "no_speech_prob", 0.0) or 0.0)
+                        average_log_probability = float(getattr(segment, "avg_logprob", 0.0) or 0.0)
+                    except (TypeError, ValueError):
+                        no_speech_probability = 0.0
+                        average_log_probability = 0.0
+                    if no_speech_probability > 0.65 or average_log_probability < -1.6:
                         continue
                     signal = score_live_transcript(text)
                     event = {
@@ -741,22 +791,44 @@ class LiveTwitchSession:
             current_second = int(elapsed)
             chat = [self._chat_messages.get(second, 0) for second, _level in samples]
             levels = [level for _second, level in samples]
-        reasons = detect_signal_spikes(levels, chat)
-        with self._lock:
             recent_speech = [
                 dict(event) for event in self._transcript_events
-                if current_second - 18 <= float(event.get("end", 0)) <= current_second + 1
+                if current_second - 45 <= float(event.get("end", 0)) <= current_second + 2
                 and float(event.get("score", 0)) >= 2.4
+                and float(event.get("end", 0)) > self._last_reaction_event_end
             ]
-        if recent_speech:
-            latest = recent_speech[-1]
-            speech_signals = latest.get("signals") or []
-            speech_label = ", ".join(str(value) for value in speech_signals[:2]) or str(latest.get("text") or "")[:80]
-            reasons.append("speech: " + speech_label)
-        if not reasons:
+
+        # Loud game audio or fast chat alone is a gameplay signal, not proof of
+        # a streamer reaction. A reaction clip must have speech evidence.
+        support = detect_signal_spikes(levels, chat)
+        if not recent_speech:
+            return
+
+        latest = max(recent_speech, key=lambda item: (float(item.get("score", 0)), float(item.get("end", 0))))
+        speech_score = float(latest.get("score", 0))
+        has_audio_support = any(reason.startswith("audio ") for reason in support)
+        has_chat_support = any(reason.startswith("chat ") for reason in support)
+        if speech_score < 3.6 and not (speech_score >= 2.4 and (has_audio_support or has_chat_support)):
             return
         if elapsed - self._last_trigger_at < DEFAULT_COOLDOWN_SECONDS:
             return
+
+        speech_signals = latest.get("signals") or []
+        speech_label = ", ".join(str(value) for value in speech_signals[:3]) or str(latest.get("text") or "")[:100]
+        reasons = ["streamer reaction: " + speech_label]
+        if has_audio_support:
+            reasons.append("voice/audio energy spike")
+        if has_chat_support:
+            reasons.append("live chat spike")
+        event_second = float(latest.get("end") or elapsed)
+        reaction_context = {
+            "kind": "streamer_reaction",
+            "score": round(speech_score + (0.6 if has_audio_support else 0) + (0.6 if has_chat_support else 0), 2),
+            "transcript": str(latest.get("text") or "")[:500],
+            "signals": [str(value) for value in speech_signals[:5]],
+            "supporting_signals": [reason for reason in support if reason.startswith(("audio ", "chat "))],
+            "event_second": round(event_second, 2),
+        }
 
         with self._lock:
             while self._clip_history and elapsed - self._clip_history[0] > 3600:
@@ -764,7 +836,7 @@ class LiveTwitchSession:
             if len(self._clip_history) >= self.max_clips_per_hour:
                 return
             start, end = build_live_clip_window(
-                elapsed - 3,
+                event_second,
                 elapsed + DEFAULT_CLIP_AFTER,
                 before=DEFAULT_CLIP_BEFORE,
                 after=DEFAULT_CLIP_AFTER,
@@ -775,13 +847,15 @@ class LiveTwitchSession:
                 "start": start,
                 "end": end,
                 "reason": ", ".join(reasons),
-                "event_second": round(elapsed, 2),
+                "event_second": round(event_second, 2),
+                "reaction_context": reaction_context,
             })
             self._clip_history.append(elapsed)
             self._last_trigger_at = elapsed
+            self._last_reaction_event_end = event_second
             self._last_trigger = ", ".join(reasons)
             self._trigger_count += 1
-            self._message = f"Interesting live moment detected ({self._last_trigger}). Waiting for the moment to finish."
+            self._message = f"Streamer reaction detected ({self._last_trigger}). Waiting for the moment to finish."
 
     def _queue_ready_windows(self) -> None:
         with self._lock:
@@ -870,6 +944,7 @@ class LiveTwitchSession:
                 clip_id,
                 self.channel_url,
                 self._title or f"{self.channel} live stream",
+                window.get("reaction_context") if isinstance(window.get("reaction_context"), dict) else {},
             )
             source_path.unlink(missing_ok=True)
             with self._lock:

@@ -678,6 +678,23 @@ def make_candidates(
             score = min(100.0, score + audio_score)
             if audio_score >= 7:
                 reason += ", strong audio events"
+        reaction = {"score": 0.0, "signals": []}
+        if transcript:
+            try:
+                from soe_live_stream import score_live_transcript
+                reaction = score_live_transcript(transcript)
+            except Exception:
+                reaction = {"score": 0.0, "signals": []}
+        reaction_score = float(reaction.get("score") or 0.0)
+        style_tags = infer_style_tags(
+            transcript, float(window["end"]) - float(window["start"]), cuts
+        )
+        if reaction_score >= 2.4:
+            score = min(100.0, score + reaction_score * 2.5)
+            reaction_label = ", ".join(str(value) for value in reaction.get("signals", [])[:3])
+            reason = "streamer reaction" + (f": {reaction_label}" if reaction_label else "") + "; " + reason
+            if "streamer_reaction" not in style_tags:
+                style_tags.append("streamer_reaction")
         if score <= 0:
             continue
         candidates.append(Candidate(
@@ -689,9 +706,19 @@ def make_candidates(
             final_score=round(score, 1),
             reason=reason,
             transcript=transcript,
-            style_tags=infer_style_tags(transcript, float(window["end"]) - float(window["start"]), cuts),
+            style_tags=style_tags,
             audio_score=audio_score
         ))
+
+    reaction_candidates = [
+        candidate for candidate in candidates
+        if "streamer_reaction" in candidate.style_tags
+    ]
+    if reaction_candidates:
+        # Do not fill the same source with generic gameplay windows when the
+        # transcript contains identifiable creator reactions. Fewer strong
+        # reaction moments are better than a full quota of gameplay-only clips.
+        candidates = reaction_candidates
 
     candidates.sort(key=lambda candidate: candidate.heuristic_score, reverse=True)
     # Keep AI review bounded even for multi-hour streams.
@@ -1223,24 +1250,58 @@ def build_technical_qa_record(
     }
 
 
-def build_vertical_video_filter(ass_name: str, burn_captions: bool = True) -> str:
-    """Build a full-frame 9:16 edit instead of the legacy blurred-background layout.
+def build_vertical_video_filter(
+    ass_name: str,
+    burn_captions: bool = True,
+    facecam_region: dict[str, Any] | None = None,
+) -> str:
+    """Build a vertical gameplay edit with a detected streamer-camera inset.
 
-    Landscape footage is center-cropped to fill the vertical canvas. Portrait
-    footage is scaled to fill with no duplicate blurred layer or inset frame.
-    Subject-aware crop tracking can refine the crop center in a later pass.
+    Gameplay remains the full-frame background. When a stable face-camera
+    region is found, a larger 4:3 crop of that region is overlaid in the upper
+    right so viewers can see the streamer's reaction without losing gameplay.
+    If no reliable face region is available, the regular center crop is used.
     """
-    filters = [
-        "scale=1080:1920:force_original_aspect_ratio=increase:flags=lanczos",
-        "crop=1080:1920",
-        "setsar=1",
-    ]
+    base = (
+        "[base]scale=1080:1920:force_original_aspect_ratio=increase:flags=lanczos,"
+        "crop=1080:1920,setsar=1[game]"
+    )
+    if facecam_region:
+        x = max(0, int(facecam_region.get("x", 0)))
+        y = max(0, int(facecam_region.get("y", 0)))
+        width = max(1, int(facecam_region.get("width", 1)))
+        height = max(1, int(facecam_region.get("height", 1)))
+        face = (
+            f"[camraw]crop={width}:{height}:{x}:{y},"
+            "scale=420:315:flags=lanczos,"
+            "drawbox=x=0:y=0:w=iw:h=ih:color=white@0.92:t=5[cam]"
+        )
+        composed = (
+            "[0:v]split=2[base][camraw];"
+            + base + ";" + face
+            + ";[game][cam]overlay=x=main_w-overlay_w-32:y=120:shortest=1[composed]"
+        )
+    else:
+        composed = (
+            "[0:v]scale=1080:1920:force_original_aspect_ratio=increase:flags=lanczos,"
+            "crop=1080:1920,setsar=1[composed]"
+        )
     if burn_captions:
-        filters.append(f"subtitles={ass_name}:original_size=1080x1920")
-    return "[0:v]" + ",".join(filters) + "[v]"
+        composed += f";[composed]subtitles={ass_name}:original_size=1080x1920[v]"
+    else:
+        composed += ";[composed]null[v]"
+    return composed
 
 
-def export_clip(video: Path, clip: Candidate, words: list[dict[str, Any]], index: int, out_dir: Path) -> Path:
+def export_clip(
+    video: Path,
+    clip: Candidate,
+    words: list[dict[str, Any]],
+    index: int,
+    out_dir: Path,
+    facecam_region: dict[str, Any] | None = None,
+    reaction_context: dict[str, Any] | None = None,
+) -> Path:
     check_process_cancelled()
     ass_name = f"clip_{index:02d}.ass"
     ass_path = out_dir / ass_name
@@ -1259,7 +1320,11 @@ def export_clip(video: Path, clip: Candidate, words: list[dict[str, Any]], index
     # New full-frame vertical treatment: no blurred duplicate and no inset
     # landscape panel. Keep source-burned captions untouched; otherwise burn
     # SOE's timed captions inside the platform-safe area.
-    filter_complex = build_vertical_video_filter(ass_name, burn_captions=not source_captions)
+    filter_complex = build_vertical_video_filter(
+        ass_name,
+        burn_captions=not source_captions,
+        facecam_region=facecam_region,
+    )
     clip_duration = max(0.1, clip.end - clip.start)
     music_mode = configured_music_mode()
     music_volume = configured_music_volume()
@@ -1376,8 +1441,14 @@ def export_clip(video: Path, clip: Candidate, words: list[dict[str, Any]], index
         "source_end_seconds": round(clip.end, 3),
         "canvas": {"width": 1080, "height": 1920, "aspect_ratio": "9:16"},
         "layout": VERTICAL_EDIT_LAYOUT,
-        "crop_mode": "center_crop",
-        "video_layers": 1,
+        "crop_mode": "center_crop_with_facecam_inset" if facecam_region else "center_crop",
+        "facecam": {
+            "detected": bool(facecam_region),
+            "region": facecam_region,
+            "layout": "gameplay_with_facecam_inset" if facecam_region else "gameplay_center_crop",
+        },
+        "reaction_context": reaction_context or {},
+        "video_layers": 2 if facecam_region else 1,
         "blurred_background": False,
         "captions": {
             "burned_in_by_soe": bool(words) and not source_captions,
@@ -1442,9 +1513,15 @@ def write_processing_error(out_dir: Path, source_name: str, exc: BaseException) 
         pass
 
 
-def process_twitch_clip(video: Path, broadcaster_name: str, clip_id: str,
-                        source_url: str = "", source_title: str = "",
-                        source_platform: str = "Twitch") -> bool:
+def process_twitch_clip(
+    video: Path,
+    broadcaster_name: str,
+    clip_id: str,
+    source_url: str = "",
+    source_title: str = "",
+    source_platform: str = "Twitch",
+    reaction_context: dict[str, Any] | None = None,
+) -> bool:
     """Polish a short source clip (typically 5-65 sec) as a vertical short."""
     video = video.resolve()
     if not video.is_file():
@@ -1478,14 +1555,43 @@ def process_twitch_clip(video: Path, broadcaster_name: str, clip_id: str,
         scene_times = scene_boundaries(video)
         check_process_cancelled()
         transcript = " ".join(s.text for s in segments).strip()
+        reaction_context = reaction_context if isinstance(reaction_context, dict) else {}
+        reaction_transcript = str(reaction_context.get("transcript") or "").strip()
+        if reaction_transcript:
+            transcript = (transcript + " " + reaction_transcript).strip()
         audio_score = score_audio_window(audio_profile, 0, duration)
         if transcript:
             score, reason = score_transcript(transcript, duration, len(scene_times))
         else:
             score = 16.0 if audio_score >= 6 or len(scene_times) >= 2 else 8.0
             reason = "short gameplay moment; audio/scene analysis"
+
+        detected_reaction = {"score": 0.0, "signals": []}
+        if transcript:
+            try:
+                from soe_live_stream import score_live_transcript
+                detected_reaction = score_live_transcript(transcript)
+            except Exception:
+                detected_reaction = {"score": 0.0, "signals": []}
+        try:
+            supplied_reaction_score = (
+                float(reaction_context.get("score") or 0.0)
+                if reaction_context.get("kind") == "streamer_reaction" else 0.0
+            )
+        except (TypeError, ValueError):
+            supplied_reaction_score = 0.0
+        reaction_score = max(float(detected_reaction.get("score") or 0.0), supplied_reaction_score)
+        has_reaction = reaction_score >= 2.4 or reaction_context.get("kind") == "streamer_reaction"
+        if has_reaction:
+            reaction_signals = reaction_context.get("signals") or detected_reaction.get("signals") or []
+            reaction_label = ", ".join(str(value) for value in reaction_signals[:3]) or reaction_transcript[:90]
+            reason = "streamer reaction: " + (reaction_label or "speech-confirmed reaction") + "; " + reason
+            score += reaction_score * 2.5
+
         score = max(0.0, min(100.0, score + audio_score))
         tags = infer_style_tags(transcript, duration, len(scene_times))
+        if has_reaction and "streamer_reaction" not in tags:
+            tags.append("streamer_reaction")
         candidate = Candidate(
             index=1,
             start=0.0,
@@ -1505,7 +1611,29 @@ def process_twitch_clip(video: Path, broadcaster_name: str, clip_id: str,
         apply_review_preferences([candidate])
         check_process_cancelled()
         ass_path = out_dir / "clip_01.ass"
-        output_path = export_clip(video, candidate, words, 1, out_dir)
+        facecam_region = None
+        try:
+            from soe_facecam import detect_facecam_region
+            facecam_region = detect_facecam_region(video, start_seconds=0.0, end_seconds=duration)
+            if facecam_region:
+                print(
+                    "SOE found a stable streamer face camera "
+                    f"({facecam_region.get('face_hits')}/{facecam_region.get('sample_count')} samples); "
+                    "adding a reaction inset."
+                )
+            else:
+                print("No stable streamer face camera was detected; keeping the gameplay-only vertical layout.")
+        except Exception as face_error:
+            print(f"Face-camera detection unavailable; keeping the gameplay-only layout: {str(face_error)[:180]}")
+        output_path = export_clip(
+            video,
+            candidate,
+            words,
+            1,
+            out_dir,
+            facecam_region=facecam_region,
+            reaction_context=reaction_context,
+        )
         check_process_cancelled()
         (out_dir / "selected_clips.json").write_text(
             json.dumps([{
@@ -1539,6 +1667,12 @@ def process_twitch_clip(video: Path, broadcaster_name: str, clip_id: str,
                 "source_title": source_title,
                 "creator": broadcaster_name,
                 "source_id": clip_id,
+                "reaction_context": reaction_context,
+                "facecam": {
+                    "detected": bool(facecam_region),
+                    "region": facecam_region,
+                    "layout": "gameplay_with_facecam_inset" if facecam_region else "gameplay_center_crop",
+                },
                 "processing_note": "SOE processed this source for local evaluation. Confirm permission and applicable platform terms before redistribution."
             }], indent=2, ensure_ascii=False),
             encoding="utf-8"
@@ -1651,10 +1785,24 @@ def process_video(video: Path, clip_seconds: int = DEFAULT_CLIP_SECONDS,
             )
 
         print("\nRendering vertical clips with timed captions and NVENC...")
+        facecam_region = None
+        try:
+            from soe_facecam import detect_facecam_region
+            facecam_region = detect_facecam_region(video, start_seconds=0.0, end_seconds=duration)
+            if facecam_region:
+                print(
+                    "SOE found a stable streamer face camera "
+                    f"({facecam_region.get('face_hits')}/{facecam_region.get('sample_count')} samples); "
+                    "adding a reaction inset to selected clips."
+                )
+            else:
+                print("No stable streamer face camera detected in this source.")
+        except Exception as face_error:
+            print(f"Face-camera detection unavailable: {str(face_error)[:180]}")
         exported = []
         for i, candidate in enumerate(selected, 1):
             check_process_cancelled()
-            result = export_clip(video, candidate, words, i, out_dir)
+            result = export_clip(video, candidate, words, i, out_dir, facecam_region=facecam_region)
             check_process_cancelled()
             exported.append(result)
             print(f"  Created: {result}")
