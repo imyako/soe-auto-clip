@@ -273,7 +273,7 @@ fn build_candidate_windows(input: &Value) -> Result<Value, String> {
     scene_times.sort_by(f64::total_cmp);
 
     let audio_profile = input.get("audio_profile");
-    let mut rms: Vec<f64> = audio_profile
+    let rms: Vec<f64> = audio_profile
         .and_then(|profile| profile.get("rms"))
         .and_then(Value::as_array)
         .map(|values| values.iter().filter_map(Value::as_f64).collect())
@@ -473,7 +473,7 @@ fn main() {
 
 #[cfg(test)]
 mod tests {
-    use super::{probe_media, run_ffmpeg, scan_media_files, score_candidates};
+    use super::{build_candidate_windows, probe_media, run_ffmpeg, scan_media_files, score_candidates};
     use std::fs;
     use std::path::PathBuf;
     use std::time::{SystemTime, UNIX_EPOCH};
