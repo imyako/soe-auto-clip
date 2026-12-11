@@ -22,8 +22,17 @@ BLOCKED_PATTERNS = (
 
 
 def is_hosted_runner_blocked(output: str) -> bool:
-    normalized = output.casefold()
-    return any(pattern in normalized for pattern in BLOCKED_PATTERNS)
+    # Windows PowerShell/yt-dlp output can decode a UTF-8 curly apostrophe as
+    # U+FFFD. Normalize both forms before matching the YouTube anti-bot text.
+    normalized = (
+        output.casefold()
+        .replace("\u2018", "'")
+        .replace("\u2019", "'")
+        .replace("\ufffd", "'")
+    )
+    return any(pattern in normalized for pattern in BLOCKED_PATTERNS) or (
+        "sign in to confirm" in normalized and "not a bot" in normalized
+    )
 
 
 def evaluate_discovery_result(
