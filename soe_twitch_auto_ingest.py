@@ -25,7 +25,7 @@ from soe_automation import (
     save_automation_settings,
 )
 
-ROOT = Path(__file__).resolve().parent
+from soe_paths import ROOT, TOOLS_ROOT
 REVIEW_DIR = ROOT / "review_data"
 SETTINGS_FILE = REVIEW_DIR / "twitch_settings.json"
 AUTH_FILE = REVIEW_DIR / "twitch_auth.json"
