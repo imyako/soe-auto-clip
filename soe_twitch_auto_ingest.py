@@ -679,6 +679,39 @@ def enqueue_processed_outputs(platform: str, external_id: str, source_url: str,
     return queued
 
 
+def youtube_analytics_worker_main() -> None:
+    """Refresh linked video performance in the background after channel consent."""
+    while True:
+        try:
+            from soe_youtube_analytics import analytics_summary, sync_analytics
+            from soe_youtube_uploader import TOKEN_FILE, SCOPES, youtube_analytics_service
+
+            summary = analytics_summary()
+            if summary.get("linked_videos") and TOKEN_FILE.is_file():
+                # Do not open a surprise browser window from a background worker.
+                # The upload/connection flow requests missing consent interactively.
+                from google.oauth2.credentials import Credentials
+                credentials = Credentials.from_authorized_user_file(str(TOKEN_FILE))
+                if credentials and credentials.has_scopes(SCOPES):
+                    result = sync_analytics(youtube_analytics_service())
+                    set_state(youtube_upload_status=(
+                        "Automatic YouTube Analytics sync: "
+                        f"{result['completed_windows']} reporting windows complete, "
+                        f"{result['pending_windows']} waiting, {result['errors']} errors."
+                    ))
+                elif credentials:
+                    set_state(youtube_upload_status=(
+                        "YouTube Analytics is waiting for read-only channel permission. "
+                        "Reconnect Google once from SOE to enable automatic learning."
+                    ))
+        except Exception as exc:
+            set_state(youtube_upload_status=(
+                "Automatic YouTube Analytics sync will retry: " + str(exc)[:220]
+            ))
+        # Reporting data is day-based and may be delayed; a daily refresh is sufficient.
+        time.sleep(24 * 60 * 60)
+
+
 def youtube_upload_worker_main() -> None:
     try:
         from soe_youtube_uploader import upload_queue_worker
@@ -1351,6 +1384,7 @@ def main() -> None:
     threading.Timer(1.0, lambda: webbrowser.open(f"http://127.0.0.1:{PORT}", new=2)).start()
     threading.Thread(target=scheduler, daemon=True).start()
     threading.Thread(target=youtube_upload_worker_main, daemon=True, name="SOE-YouTube-upload").start()
+    threading.Thread(target=youtube_analytics_worker_main, daemon=True, name="SOE-YouTube-analytics").start()
     try:
         server.serve_forever()
     except KeyboardInterrupt:
