@@ -16,7 +16,7 @@ There is no separate Homebrew, Python, FFmpeg, FFprobe, yt-dlp, or Deno installa
 
 The **SOE setup check** panel reports whether the bundled yt-dlp, Deno, FFmpeg, FFprobe, and native Rust core are ready, including executable versions. YouTube discovery uses `Contents/MacOS/tools/yt-dlp` with the bundled `Contents/MacOS/tools/deno` runtime. The dashboard includes **Test YouTube discovery**, a metadata-only check that does not download or edit videos. Twitch discovery reads the public GTA VI category clip directory, and public clip downloads use yt-dlp. Neither step requires a Twitch account, Client ID, OAuth token, or channel permissions.
 
-The Whisper speech model is downloaded automatically the first time SOE starts editing a clip. This download is separate from source discovery. A local Ollama installation is optional; transcript-based ranking remains available without it.
+The Whisper speech model is downloaded automatically the first time SOE starts editing a clip. This download is separate from source discovery. Creator-reaction exports also require a local Ollama service with the `qwen3.5:9b` vision model installed. SOE reports readiness in the setup panel and intentionally refuses to export a clip when visual verification is unavailable. Install Ollama from https://ollama.com/download, then run `ollama pull qwen3.5:9b` once. This downloads the local model (the Ollama library lists the 9B package at approximately 6.6–7.6 GB).
 
 ## Troubleshooting a scan
 
