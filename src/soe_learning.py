@@ -384,6 +384,12 @@ def record_feedback(tags: list[str], choice: str, reason: str = "",
             raise ValueError("Clip ID is invalid.")
 
     profile = load_profile(path)
+    if _safe_count(profile.get("feedback_count")) == 0 and not list_learning_snapshots(path=path):
+        _write_learning_snapshot(
+            profile,
+            path=path,
+            label="Initial empty learning profile",
+        )
     previous = profile["feedback_by_clip"].get(clip_key) if clip_key else None
     if isinstance(previous, dict):
         if previous.get("choice") == choice and previous.get("tags") == clean_tags:
