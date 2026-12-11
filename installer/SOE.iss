@@ -49,7 +49,7 @@ Source: "..\dist\SOE.exe"; DestDir: "{app}"; Flags: ignoreversion
 #if GetEnv("SOE_PREVIEW") == "1"
 Source: "..\dist\SOE-preview.txt"; DestDir: "{app}"; Flags: ignoreversion
 #else
-Source: "..\dist\SOE-Updater.exe"; DestDir: "{app}"; Flags: ignoreversion onlyifdoesntexist
+Source: "..\dist\SOE-Updater.exe"; DestDir: "{app}"; Flags: ignoreversion
 #endif
 Source: "..\dist\SOE-release.txt"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\dist\tools\yt-dlp.exe"; DestDir: "{app}\tools"; Flags: ignoreversion

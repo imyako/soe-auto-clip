@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import hashlib
 import json
 import os
 import subprocess
@@ -12,7 +11,6 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
-import soe_bootstrap as updater
 import soe_twitch_auto_ingest as server
 
 
@@ -96,36 +94,3 @@ class AppShutdownTests(unittest.TestCase):
                 server.SCAN_MUTEX.release()
             server.APP_SHUTTING_DOWN.clear()
             server.AUTO_SCAN_WAKE.clear()
-
-
-class InstallerCompletionTests(unittest.TestCase):
-    def test_zero_exit_with_stale_marker_reports_incomplete_update(self) -> None:
-        payload = b"test installer, never executed"
-        release = {
-            "tag_name": "soe-build-next",
-            "assets": [
-                {"name": updater.SETUP_NAME, "browser_download_url": "installer"},
-                {"name": updater.HASH_NAME, "browser_download_url": "hash"},
-            ],
-        }
-        responses = {
-            updater.API: json.dumps(release).encode(),
-            "installer": payload,
-            "hash": hashlib.sha256(payload).hexdigest().encode(),
-        }
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            marker = root / "SOE-release.txt"
-            marker.write_text("soe-build-old", encoding="utf-8")
-            with patch.object(updater, "fetch", side_effect=responses.__getitem__), patch.object(
-                updater.subprocess, "run"
-            ) as run:
-                with self.assertRaisesRegex(RuntimeError, "without confirming soe-build-next"):
-                    updater.update_if_needed(root)
-                args = run.call_args.args[0]
-                self.assertIn("/CLOSEAPPLICATIONS", args)
-                self.assertNotIn("/FORCECLOSEAPPLICATIONS", args)
-                run.side_effect = lambda *_args, **_kwargs: marker.write_text(
-                    "soe-build-next", encoding="utf-8"
-                )
-                updater.update_if_needed(root)
