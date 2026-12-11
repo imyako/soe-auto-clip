@@ -532,6 +532,26 @@ def apply_review_preferences(candidates: list[Candidate]) -> None:
                 candidate.reason += " · lower learned GTA preference: " + ", ".join(learned_tags[:3])
     except Exception as exc:
         print(f"[SOE learning] Preference learner skipped safely: {exc}")
+
+    # Audience-performance learning is separate from creator votes. It activates
+    # only after a minimum cohort of SOE-linked videos has complete seven-day data.
+    try:
+        from soe_youtube_analytics import load_registry, performance_adjustment
+        analytics_profile = load_registry()
+        for candidate in candidates:
+            outcome_adjustment, outcome_tags = performance_adjustment(
+                candidate.style_tags, registry_data=analytics_profile
+            )
+            candidate.final_score = round(max(
+                0.0, min(100.0, candidate.final_score + outcome_adjustment)
+            ), 1)
+            if outcome_adjustment >= 0.5 and outcome_tags:
+                candidate.reason += " · audience data favors: " + ", ".join(outcome_tags[:3])
+            elif outcome_adjustment <= -0.5 and outcome_tags:
+                candidate.reason += " · audience data is weaker for: " + ", ".join(outcome_tags[:3])
+    except Exception as exc:
+        print(f"[SOE analytics learning] Performance learner skipped safely: {exc}")
+
     candidates.sort(key=lambda c: c.final_score, reverse=True)
 
 
