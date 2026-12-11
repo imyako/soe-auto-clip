@@ -4,7 +4,7 @@
 
 SOE for macOS is a portable application bundle distributed as a ZIP, not a `.pkg` installer. The app already contains the runtime, its native Rust core, and the command-line tools used for source discovery and media processing.
 
-1. Download the matching architecture from the [latest release](https://github.com/imyako/soe-auto-clip/releases/latest): `SOE-macOS-arm64.zip` for Apple Silicon or `SOE-macOS-x64.zip` for Intel.
+1. Download the matching architecture from the [latest release](https://github.com/imyako/soe-auto-clip/releases/latest): `SOE-macOS-arm64.zip` for Apple Silicon. Intel Macs are not supported.
 2. Extract the ZIP and move `SOE.app` to Applications.
 3. On first launch, Control-click `SOE.app` in Finder and choose **Open** if macOS blocks an app from an unidentified developer.
 
