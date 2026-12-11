@@ -348,6 +348,7 @@ class DashboardApiSmokeTests(unittest.TestCase):
                 tempfile.TemporaryDirectory() as temporary,
                 patch.object(soe_server, "CANCEL_FILE", Path(temporary) / "cancel.flag"),
                 patch.object(soe_server, "STATUS_FILE", Path(temporary) / "status.json"),
+                patch.object(soe_server, "inspect_visual_ai", return_value={"ready": True}),
                 patch.object(soe_server, "discover_youtube_videos", side_effect=source),
                 patch.object(soe_server, "discover_twitch_clips", return_value=[]),
                 patch.object(soe_server, "load_youtube_archive", return_value=set()),

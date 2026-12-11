@@ -22,6 +22,8 @@ from urllib.parse import urlsplit
 OLLAMA_URL = os.environ.get("SOE_OLLAMA_URL", "http://localhost:11434/api/generate")
 OLLAMA_MODEL = os.environ.get("SOE_OLLAMA_MODEL", "qwen3.5:9b")
 WHISPER_MODEL = "small"
+# Retain at most one warmed model per editor thread; Scan and Live do not share it.
+_WHISPER_CACHE = threading.local()
 DEFAULT_CLIP_SECONDS = 45
 DEFAULT_CLIP_COUNT = 3
 from soe_paths import CLIPS_ROOT, ROOT, TOOLS_ROOT
@@ -408,6 +410,36 @@ def score_audio_window(profile: dict[str, Any], start: float, end: float) -> flo
     return round(min(18.0, score), 1)
 
 
+def _whisper_for_worker(factory, device: str, compute_type: str):
+    # Keyed warm reuse adapts OpenShorts' WhisperModel cache. A separate
+    # thread-local slot keeps Live Monitor and the scan worker independent.
+    key = (factory, WHISPER_MODEL, device, compute_type)
+    if getattr(_WHISPER_CACHE, "key", None) == key:
+        return _WHISPER_CACHE.model
+    print(f"Loading Faster-Whisper '{WHISPER_MODEL}' ({device} {compute_type}). The first run downloads the model.")
+    model = factory(WHISPER_MODEL, device=device, compute_type=compute_type)
+    _WHISPER_CACHE.key = key
+    _WHISPER_CACHE.model = model
+    return model
+
+
+def _discard_worker_whisper(model) -> None:
+    if model is not None and getattr(_WHISPER_CACHE, "model", None) is model:
+        del _WHISPER_CACHE.model
+        del _WHISPER_CACHE.key
+
+
+def _cuda_is_definitely_absent() -> bool:
+    if sys.platform == "darwin":
+        return True
+    try:
+        import ctranslate2
+        return ctranslate2.get_cuda_device_count() == 0
+    except (ImportError, AttributeError, RuntimeError, OSError):
+        # An inconclusive probe must not prevent an actual CUDA attempt.
+        return False
+
+
 def transcribe(audio_path: Path) -> tuple[list[SpeechSegment], list[dict[str, Any]], str]:
     try:
         from faster_whisper import WhisperModel
@@ -472,25 +504,32 @@ def transcribe(audio_path: Path) -> tuple[list[SpeechSegment], list[dict[str, An
 
         return segments, word_rows, language
 
-    print(f"\nLoading Faster-Whisper '{WHISPER_MODEL}'. The first run downloads the model.")
-    try:
-        print("Trying NVIDIA CUDA acceleration (float16)...")
-        gpu_model = WhisperModel(WHISPER_MODEL, device="cuda", compute_type="float16")
-        check_process_cancelled()
-        return run_model(gpu_model)
-    except InterruptedError:
-        raise
-    except Exception as exc:
+    if not _cuda_is_definitely_absent():
+        gpu_model = None
         try:
-            del gpu_model
-        except UnboundLocalError:
-            pass
+            gpu_model = _whisper_for_worker(WhisperModel, "cuda", "float16")
+            check_process_cancelled()
+            return run_model(gpu_model)
+        except InterruptedError:
+            raise
+        except Exception as exc:
+            _discard_worker_whisper(gpu_model)
+            print(f"CUDA transcription unavailable ({str(exc)[:180]}). Falling back to CPU int8.")
+        # Leave the exception scope before the fallback so traceback references
+        # cannot retain the invalidated CUDA model unnecessarily.
+        del gpu_model
         import gc
         gc.collect()
-        print(f"CUDA transcription unavailable ({str(exc)[:180]}). Falling back to CPU int8.")
-        cpu_model = WhisperModel(WHISPER_MODEL, device="cpu", compute_type="int8")
+
+    cpu_model = _whisper_for_worker(WhisperModel, "cpu", "int8")
+    try:
         check_process_cancelled()
         return run_model(cpu_model)
+    except InterruptedError:
+        raise
+    except Exception:
+        _discard_worker_whisper(cpu_model)
+        raise
 
 
 def reaction_timeline_markers(

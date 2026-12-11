@@ -20,6 +20,7 @@ class ScanOutcomeDiagnosticsTests(unittest.TestCase):
         try:
             with (
                 tempfile.TemporaryDirectory() as temporary,
+                patch.object(server, "inspect_visual_ai", return_value={"ready": True}),
                 patch.object(server, "discover_youtube_videos", return_value=[{"external_id": "old"}]),
                 patch.object(server, "download_youtube_video") as download,
                 patch.object(server, "discover_twitch_clips", return_value=[]),

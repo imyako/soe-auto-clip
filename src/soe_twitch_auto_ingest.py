@@ -830,6 +830,10 @@ DEFAULT_VISUAL_AI_MODEL = os.environ.get("SOE_OLLAMA_MODEL", "qwen3.5:9b")
 DEFAULT_OLLAMA_GENERATE_URL = os.environ.get(
     "SOE_OLLAMA_URL", "http://localhost:11434/api/generate"
 )
+# Limit how long a manual scan waits for a service that was not running.
+SCAN_VISUAL_START_TIMEOUT = 8.0
+SCAN_VISUAL_PROBE_TIMEOUT = 1.0
+LOCAL_OLLAMA_REQUIRED = "Use a local Ollama HTTP endpoint on localhost, 127.0.0.1, or ::1."
 VISUAL_AI_SETUP_LOCK = threading.Lock()
 VISUAL_AI_SETUP_STATE: dict[str, Any] = {
     "status": "idle", "progress": 0, "message": "Visual AI setup has not been started.",
@@ -859,7 +863,24 @@ def ollama_binary_path() -> str | None:
     return None
 
 
+def local_ollama_address() -> tuple[str, int] | None:
+    """Accept only a literal loopback address or localhost for local setup."""
+    try:
+        parsed = urllib.parse.urlsplit(DEFAULT_OLLAMA_GENERATE_URL)
+        host = parsed.hostname
+        if (
+            parsed.scheme != "http" or host not in {"localhost", "127.0.0.1", "::1"}
+            or parsed.username is not None or parsed.password is not None
+        ):
+            return None
+        return host, parsed.port or 80
+    except ValueError:
+        return None
+
+
 def ollama_api_base() -> str:
+    if local_ollama_address() is None:
+        raise ValueError(LOCAL_OLLAMA_REQUIRED)
     parsed = urllib.parse.urlsplit(DEFAULT_OLLAMA_GENERATE_URL)
     return urllib.parse.urlunsplit((parsed.scheme, parsed.netloc, "", "", "")).rstrip("/")
 
@@ -876,48 +897,36 @@ def ollama_api_tags(timeout: float = 2.0) -> dict[str, Any]:
     return payload
 
 
-def inspect_visual_ai() -> dict[str, Any]:
+def inspect_visual_ai(*, timeout: float = 2.0) -> dict[str, Any]:
     """Check local Ollama and model readiness without launching or downloading anything."""
-    tags_url = DEFAULT_OLLAMA_GENERATE_URL.rsplit("/", 1)[0] + "/tags"
-    request = urllib.request.Request(
-        tags_url,
-        headers={"Accept": "application/json", "User-Agent": "SOE-Visual-AI-Setup-Check"},
-    )
-    setup_command = f"ollama pull {DEFAULT_VISUAL_AI_MODEL}"
-    download_url = "https://ollama.com/download"
+    base = {
+        "model": DEFAULT_VISUAL_AI_MODEL,
+        "setup_command": f"ollama pull {DEFAULT_VISUAL_AI_MODEL}",
+        "download_url": "https://ollama.com/download",
+    }
+    if local_ollama_address() is None:
+        return dict(base, ready=False, server_ready=False, model_installed=False,
+                    ollama_installed=False, configuration_supported=False, error=LOCAL_OLLAMA_REQUIRED)
     try:
-        with urllib.request.urlopen(request, timeout=2.0) as response:
-            payload = json.loads(response.read().decode("utf-8"))
-        entries = payload.get("models", []) if isinstance(payload, dict) else []
+        entries = ollama_api_tags(timeout=timeout)["models"]
         names = [
             str(item.get("name") or item.get("model") or "").strip()
             for item in entries if isinstance(item, dict)
         ]
         installed = any(name.casefold() == DEFAULT_VISUAL_AI_MODEL.casefold() for name in names)
-        return {
-            "ready": installed,
-            "server_ready": True,
-            "model_installed": installed,
-            "model": DEFAULT_VISUAL_AI_MODEL,
-            "error": None if installed else f"Ollama is running, but {DEFAULT_VISUAL_AI_MODEL} is not installed.",
-            "setup_command": setup_command,
-            "download_url": download_url,
-        }
-    except (OSError, TimeoutError, urllib.error.URLError, json.JSONDecodeError, AttributeError, TypeError) as exc:
+        return dict(
+            base, ready=installed, server_ready=True, model_installed=installed,
+            error=None if installed else f"Ollama is running, but {DEFAULT_VISUAL_AI_MODEL} is not installed.",
+        )
+    except (OSError, ValueError, KeyError, AttributeError, TypeError):
         binary = ollama_binary_path()
-        return {
-            "ready": False,
-            "server_ready": False,
-            "ollama_installed": bool(binary),
-            "model_installed": False,
-            "model": DEFAULT_VISUAL_AI_MODEL,
-            "error": (
-                "Ollama is installed but its local service is not running."
+        return dict(
+            base, ready=False, server_ready=False, ollama_installed=bool(binary), model_installed=False,
+            error=(
+                "Ollama is installed but its local service is not responding."
                 if binary else "Ollama is not installed. Install the Ollama app once, then let SOE finish the model setup."
             ),
-            "setup_command": setup_command,
-            "download_url": download_url,
-        }
+        )
 
 
 def set_visual_ai_setup_state(**updates: Any) -> None:
@@ -937,9 +946,13 @@ def run_visual_ai_setup(*, allow_download: bool = False) -> None:
             status="starting", progress=0, message="Checking the local Ollama installation…",
             error=None, model=DEFAULT_VISUAL_AI_MODEL,
         )
+        address = local_ollama_address()
+        if address is None:
+            raise RuntimeError(LOCAL_OLLAMA_REQUIRED)
+        host, port = address
         try:
             tags = ollama_api_tags(timeout=2.0)
-        except (OSError, TimeoutError, urllib.error.URLError, json.JSONDecodeError):
+        except (OSError, ValueError):
             tags = None
 
         if tags is None:
@@ -956,6 +969,8 @@ def run_visual_ai_setup(*, allow_download: bool = False) -> None:
                     stdin=subprocess.DEVNULL,
                     stdout=subprocess.DEVNULL,
                     stderr=subprocess.DEVNULL,
+                    # Never honor a wider interface binding inherited from OLLAMA_HOST.
+                    env={**os.environ, "OLLAMA_HOST": f"[{host}]:{port}" if host == "::1" else f"{host}:{port}"},
                     close_fds=True,
                     start_new_session=(os.name != "nt"),
                     creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0) if os.name == "nt" else 0,
@@ -967,7 +982,7 @@ def run_visual_ai_setup(*, allow_download: bool = False) -> None:
                 try:
                     tags = ollama_api_tags(timeout=2.0)
                     break
-                except (OSError, TimeoutError, urllib.error.URLError, json.JSONDecodeError):
+                except (OSError, ValueError):
                     continue
             if tags is None:
                 raise RuntimeError("Ollama did not start within 60 seconds. Open the Ollama app and retry.")
@@ -1465,7 +1480,37 @@ def finish_scan(**state: Any) -> None:
                 SCAN_MUTEX.release()
 
 
-def scan_and_process(*, mutex_acquired: bool = False) -> None:
+def scan_visual_ai_preflight(*, manual: bool) -> dict[str, Any]:
+    """Allow a manual scan to wake installed Ollama, never to pull a model."""
+    raise_if_cancelled()
+    visual = inspect_visual_ai(timeout=SCAN_VISUAL_PROBE_TIMEOUT)
+    raise_if_cancelled()
+    if visual.get("ready") or visual.get("server_ready") or not manual or not visual.get("ollama_installed"):
+        return visual
+
+    # Reuse the separately synchronized setup worker. A manual scan can start
+    # the installed local service but must not authorize a model download.
+    set_state(status="starting", message="Starting installed Ollama and checking Visual AI…")
+    deadline = time.monotonic() + SCAN_VISUAL_START_TIMEOUT
+    queue_visual_ai_setup(allow_download=False)
+    while time.monotonic() < deadline:
+        raise_if_cancelled()
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            break
+        visual = inspect_visual_ai(timeout=min(SCAN_VISUAL_PROBE_TIMEOUT, remaining))
+        raise_if_cancelled()
+        if visual.get("ready") or visual.get("server_ready"):
+            return visual
+        if visual_ai_setup_snapshot().get("status") == "error":
+            break
+        # Wake quickly on app exit; manual cancellation is checked after this
+        # short wait rather than polling through a full scanner timeout.
+        APP_SHUTTING_DOWN.wait(timeout=max(0.0, min(0.25, deadline - time.monotonic())))
+    return visual
+
+
+def scan_and_process(*, mutex_acquired: bool = False, manual: bool = False) -> None:
     """Discover, download and edit sources with single-run and cancel protection."""
     global SCAN_RUNNING
     if not mutex_acquired and not reserve_scan():
@@ -1479,8 +1524,19 @@ def scan_and_process(*, mutex_acquired: bool = False) -> None:
             with LOCK:
                 SCAN_RUNNING = True
             configure_process_control(cancel_checker=cancel_requested, process_observer=observe_active_process)
-            set_state(status="running", message="SOE is scouting YouTube for GTA 6 clips and highlights…",
+            set_state(status="starting", message="Checking Visual AI before scanning…",
                       youtube_discovery_diagnostics={})
+        visual = scan_visual_ai_preflight(manual=manual)
+        if not visual.get("ready"):
+            reason = visual.get("error") or "The local Ollama model could not be verified."
+            errors.append(str(reason))
+            final_state = dict(
+                status="error", cancel_requested=False,
+                message=f"Visual AI setup required. {reason} Open Discover → Set up Visual AI, then scan again. "
+                        "No sources were downloaded or transcribed.",
+            )
+            return
+        set_state(status="running", message="SOE is scouting YouTube for GTA 6 clips and highlights…")
         try:
             youtube_videos = discover_youtube_videos()
         except InterruptedError:
@@ -2563,7 +2619,6 @@ class Handler(BaseHTTPRequestHandler):
                 if not deleted:
                     self.send_json(404, {"error": "That finished SOE clip was not found."})
                     return
-                set_state(message=f"Deleted SOE export {deleted['deleted'][0]}. The original source was not changed.")
                 self.send_json(200, {"ok": True, **deleted, "message": "Finished export deleted. The original source video was not changed."})
             except Exception as exc:
                 self.send_json(500, {"error": f"Could not delete this export: {str(exc)[:260]}"})
@@ -2833,7 +2888,7 @@ class Handler(BaseHTTPRequestHandler):
             try:
                 worker = threading.Thread(
                     target=scan_and_process,
-                    kwargs={"mutex_acquired": True},
+                    kwargs={"mutex_acquired": True, "manual": True},
                     daemon=True,
                     name="SOE-scan",
                 )
