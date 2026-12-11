@@ -123,7 +123,7 @@ async function loadOutputs(){
   const r=await fetch("/api/outputs",{cache:"no-store"});const d=await r.json();
   const clips=(d.clips||[]).filter(c=>["Twitch","YouTube"].includes(String(c.source?.platform||""))||/^(Twitch|YouTube)_/i.test(String(c.folder||""))||/^(Twitch|YouTube)_/i.test(String(c.id||"")));
   el("outputs").textContent=clips.length?clips.map(c=>`${c.name} · ${c.score??"—"}/100 · ${c.source?.platform||"local source"}`).join("\n"):"No processed outputs yet. SOE writes edited videos to the clips folder.";
- }catch(e){el("outputs").textContent="Start the SOE For You feed on port 8765 to list finished edits here. The edited files still live in the clips folder."}
+ }catch(e){el("outputs").textContent="Could not read finished clips from the local backend. The edited files remain in the clips folder."}
 }
 loadUploadSettings();refreshStatus();setInterval(refreshStatus,5000);
 </script></body></html>
