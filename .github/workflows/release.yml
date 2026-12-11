@@ -22,6 +22,7 @@ concurrency:
 jobs:
   package:
     if: ${{ github.event_name != 'workflow_run' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push' && github.event.workflow_run.head_branch == 'main') }}
+    timeout-minutes: 120
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v7
@@ -269,6 +270,7 @@ jobs:
 
   macos-package:
     needs: package
+    timeout-minutes: 120
     strategy:
       fail-fast: false
       matrix:
@@ -299,6 +301,8 @@ jobs:
         if: ${{ env.SKIP_RELEASE != 'true' }}
         with:
           python-version: "3.11"
+          cache: pip
+          cache-dependency-path: requirements.txt
 
       - uses: dtolnay/rust-toolchain@stable
         if: ${{ env.SKIP_RELEASE != 'true' }}
@@ -307,17 +311,28 @@ jobs:
         if: ${{ env.SKIP_RELEASE != 'true' }}
         run: cargo build --release --manifest-path rust/soe-core/Cargo.toml
 
-      - name: Install SOE runtime and desktop packager
+      - name: Install SOE Python runtime and packager
         if: ${{ env.SKIP_RELEASE != 'true' }}
+        timeout-minutes: 40
         run: |
-          python -m pip install --upgrade pip
-          python -m pip install -r requirements.txt pyinstaller pillow
+          python -m pip --version
+          python -m pip install --disable-pip-version-check --no-input --retries 3 --timeout 120 -r requirements.txt pyinstaller pillow
+
+      - name: Build macOS application icons
+        if: ${{ env.SKIP_RELEASE != 'true' }}
+        timeout-minutes: 15
+        run: |
           mkdir -p dist
           ICON_ROOT="$RUNNER_TEMP/soe-icons"
-          npm install --prefix "$ICON_ROOT" --no-save sharp
+          npm install --no-audit --no-fund --prefix "$ICON_ROOT" --no-save sharp
           node scripts/render_brand_icon.cjs assets/soe-mark.svg dist/soe-mark.png "$ICON_ROOT/node_modules/sharp"
           python scripts/build_app_icons.py --source dist/soe-mark.png --ico dist/SOE.ico --icns dist/SOE.icns
-          npm install --prefix "$RUNNER_TEMP/soe-media-tools" --no-save ffmpeg-static@5.3.0 @w6s/ffprobe-static@3.1.1
+
+      - name: Install macOS media tools
+        if: ${{ env.SKIP_RELEASE != 'true' }}
+        timeout-minutes: 15
+        run: |
+          npm install --no-audit --no-fund --prefix "$RUNNER_TEMP/soe-media-tools" --no-save ffmpeg-static@5.3.0 @w6s/ffprobe-static@3.1.1
 
       - name: Build SOE.app
         if: ${{ env.SKIP_RELEASE != 'true' }}
