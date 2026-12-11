@@ -1,8 +1,8 @@
 [package]
 name = "soe-core"
-version = "0.3.0"
+version = "0.4.0"
 edition = "2021"
-description = "Native Rust media indexing, inspection, and candidate scoring engine for SOE Auto-Clip"
+description = "Native Rust media indexing, inspection, audio profiling, and candidate scoring engine for SOE"
 license = "UNLICENSED"
 
 [dependencies]
