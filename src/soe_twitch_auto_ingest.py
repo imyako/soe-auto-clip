@@ -1525,6 +1525,10 @@ class Handler(BaseHTTPRequestHandler):
                         except (TypeError, ValueError):
                             clip_duration = None
                         output_stat = output_path.stat()
+                        render_report = load_json(output_path.with_suffix(".render.json"), {})
+                        if not isinstance(render_report, dict):
+                            render_report = {}
+                        technical_qa = record.get("technical_qa") or render_report.get("technical_qa") or {}
                         captions_path = Path(str(record.get("captions_file") or "")).expanduser()
                         if not captions_path.is_file():
                             captions_path = output_path.with_suffix(".srt")
@@ -1548,7 +1552,8 @@ class Handler(BaseHTTPRequestHandler):
                             "transcript": record.get("transcript") or "",
                             "reason": record.get("reason") or "",
                             "score_breakdown": record.get("score_breakdown") or {},
-                            "music": record.get("music") or {}
+                            "music": record.get("music") or render_report.get("music") or {},
+                            "technical_qa": technical_qa if isinstance(technical_qa, dict) else {}
                         })
             outputs.sort(key=lambda x: Path(x.get("path") or "").stat().st_mtime if Path(x.get("path") or "").is_file() else 0, reverse=True)
             self.send_json(200, {"clips": outputs[:100], "output_dir": str(CLIPS_ROOT)})
