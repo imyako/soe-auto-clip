@@ -252,9 +252,6 @@ def get_gta_game_ids() -> list[tuple[str, str]]:
 
 
 GTA_VI_TITLE_RE = re.compile(r"\b(?:gta\s*(?:6|vi)|grand theft auto\s*(?:6|vi))\b", re.IGNORECASE)
-GTA_V_ONLY_TITLE_RE = re.compile(r"\b(?:gta\s*(?:5|v)|grand theft auto\s*(?:5|v))\b", re.IGNORECASE)
-
-
 def is_gta6_candidate_title(title: str) -> bool:
     """Require an explicit GTA VI identifier so GTA V or ambiguous results cannot slip in."""
     return bool(GTA_VI_TITLE_RE.search(title or ""))
@@ -1483,6 +1480,8 @@ def main() -> None:
     INBOX.mkdir(parents=True, exist_ok=True)
     CLIPS_ROOT.mkdir(parents=True, exist_ok=True)
     CANCEL_FILE.unlink(missing_ok=True)
+    # Remove cached GTA V-only discoveries before the dashboard's first render.
+    update_youtube_reference_feed([])
     automation = load_automation_settings(AUTOMATION_SETTINGS_FILE)
     set_state(
         auto_scan_enabled=automation["enabled"],
