@@ -180,15 +180,19 @@ jobs:
           $startInfo.UseShellExecute = $false
           $startInfo.Environment["SOE_HEADLESS_SMOKE_TEST"] = "1"
           $process = [System.Diagnostics.Process]::Start($startInfo)
-          if (-not $process.WaitForExit(180000)) {
-            $process.Kill()
-            throw "Packaged SOE startup/API smoke test timed out after 180 seconds."
+          $completed = $process.WaitForExit(180000)
+          if (-not $completed) {
+            try { $process.Kill() } catch {}
+            [void]$process.WaitForExit(10000)
           }
-          $exitCode = $process.ExitCode
+          $exitCode = if ($completed) { $process.ExitCode } else { -1 }
           $logFile = Join-Path $env:LOCALAPPDATA "YaKo/SOE/logs/soe.log"
           if (Test-Path $logFile) {
             Write-Host "SOE packaged startup log:"
             Get-Content -Path $logFile -Tail 80
+          }
+          if (-not $completed) {
+            throw "Packaged SOE startup/API smoke test timed out after 180 seconds. See SOE log above."
           }
           if ($exitCode -ne 0) {
             throw "Packaged SOE startup/API smoke test failed with exit code $exitCode. See SOE log above."
