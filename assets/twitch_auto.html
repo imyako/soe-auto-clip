@@ -205,7 +205,7 @@ footer{max-width:none;margin:0;padding:18px 26px 25px 250px;border-top:1px solid
 @media(max-width:620px){.upload-post-job{align-items:flex-start;flex-direction:column}}
 </style>
 </head><body>
-<header><div class="brand"><img class="logo" src="/brand.svg" alt="SOE Stream Optimization Engine logo"><div>SOE <span style="color:#b48aff">STREAM OPTIMIZATION ENGINE</span><div class="sub">RESEARCH · DISCOVER · EDIT · PUBLISH · LEARN</div></div></div><span id="conn" class="badge">Not connected</span></header>
+<header><div class="brand"><img class="logo" src="/brand.svg?v=20261211" alt="SOE Stream Optimization Engine logo"><div>SOE <span style="color:#b48aff">STREAM OPTIMIZATION ENGINE</span><div class="sub">RESEARCH · DISCOVER · EDIT · PUBLISH · LEARN</div></div></div><span id="conn" class="badge">Twitch · Not connected</span></header>
 <div id="soeToast" class="soe-toast" role="status" aria-live="polite"></div>
 <dialog id="soeConfirmDialog" class="soe-confirm-dialog" aria-labelledby="soeConfirmTitle">
  <div class="soe-confirm-mark">SOE</div>
@@ -822,9 +822,10 @@ async function testYouTubeDiscovery(){
 async function refreshStatus(){
  try{
   const s=await(await fetch("/api/status",{cache:"no-store"})).json();
-  el("conn").textContent=s.connected?`Connected: ${s.login||"Twitch"}`:"Not connected";
+  el("conn").textContent=s.connected?`Twitch · Connected: ${s.login||"account"}`:"Twitch · Not connected";
   renderAutomation({enabled:s.state.auto_scan_enabled,interval_hours:s.state.auto_scan_interval_hours,next_scan_at:s.state.next_auto_scan_at});
   el("uploadInfo").textContent=s.state.youtube_upload_status||"Waiting for YouTube upload status…";
+  const youtubeMessage=String(s.state.youtube_upload_status||"");if(youtubeMessage){el("youtubeConnectionStatus").textContent="YouTube account: "+youtubeMessage;el("youtubeConnectionStatus").dataset.connected=youtubeMessage.toLowerCase().includes("authorization is complete")?"true":"false";}
   if(s.state.notification?.message&&s.state.notification.message!==lastToastMessage)showToast(s.state.notification.message,s.state.notification.kind||"info");
 
 
@@ -1185,7 +1186,7 @@ async function loadPublishingQueue(){
 }
 async function approvePublishingJob(encodedClipId){
  const clip_id=decodeURIComponent(encodedClipId||"");
- if(!window.confirm("Confirm that you own this source or have permission to reuse it, and that you approve the final edited clip for upload?"))return;
+ if(!await confirmSOE("Approve this clip for publishing?","Confirm that you own this source or have permission to reuse it, and that you approve the final edited clip for upload.","Approve clip",false))return;
  try{
   const r=await fetch("/api/publishing/approve",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({clip_id,rights_confirmed:true,approved_for_publish:true})});
   const d=await r.json();if(!r.ok)throw new Error(d.error||"Approval failed");
@@ -1255,7 +1256,7 @@ async function restoreLearningSnapshot(){
  const select=el("learningSnapshotSelect");const snapshotId=select.value;
  if(!snapshotId){el("learningSnapshotStatus").textContent="Select a saved snapshot first.";return}
  const label=select.selectedOptions[0]?.textContent||snapshotId;
- if(!window.confirm("Restore this learning snapshot? "+label+"\n\nSOE will first save a recovery snapshot of your current profile."))return;
+ if(!await confirmSOE("Restore learning snapshot?","Restore "+label+"? SOE will first save a recovery snapshot of your current profile.","Restore snapshot",false))return;
  const status=el("learningSnapshotStatus");status.textContent="Restoring the selected learning profile…";
  try{
   const r=await fetch("/api/learning/rollback",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({snapshot_id:snapshotId,confirm:true})});
