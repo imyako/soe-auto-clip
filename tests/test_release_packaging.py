@@ -32,6 +32,22 @@ class ReleasePackagingTests(unittest.TestCase):
         self.assertIn('cp "$DENO_EXTRACT/deno" "$APP_MACOS/tools/deno"', workflow)
         self.assertIn('chmod +x "$APP_MACOS/tools/yt-dlp" "$APP_MACOS/tools/deno"', workflow)
 
+    def test_windows_release_smoke_tests_bundled_youtube_search(self) -> None:
+        workflow = (ROOT / ".github" / "workflows" / "release.yml").read_text(encoding="utf-8")
+        self.assertIn("ytsearch3:GTA 6 gameplay", workflow)
+        self.assertIn('deno:dist/tools/deno.exe', workflow)
+        self.assertIn("Windows YouTube metadata smoke", workflow)
+
+    def test_release_stays_draft_until_all_platform_assets_are_present(self) -> None:
+        workflow = (ROOT / ".github" / "workflows" / "release.yml").read_text(encoding="utf-8")
+        self.assertIn("draft: true", workflow)
+        self.assertIn("make_latest: false", workflow)
+        self.assertIn("needs: macos-package", workflow)
+        self.assertIn("gh release edit \"$CURRENT_TAG\" --repo \"$REPOSITORY\" --draft=false --latest", workflow)
+        self.assertIn("SOE-Setup.exe", workflow)
+        self.assertIn("SOE-macOS-arm64.zip", workflow)
+        self.assertIn("SOE-macOS-x64.zip", workflow)
+
     def test_macos_release_smoke_tests_bundled_youtube_search(self) -> None:
         workflow = (ROOT / ".github" / "workflows" / "release.yml").read_text(encoding="utf-8")
         self.assertIn('ytsearch3:GTA 6 gameplay', workflow)
