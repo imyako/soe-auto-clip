@@ -30,6 +30,7 @@ from soe_automation import (
 
 from soe_paths import CLIPS_ROOT, ROOT, SOURCE_ROOT, TOOLS_ROOT
 from soe_core import configure_process_control, engine_status, scan_media_files
+from soe_live_stream import LiveStreamError, LiveTwitchSession, normalize_twitch_channel
 REVIEW_DIR = ROOT / "review_data"
 SETTINGS_FILE = REVIEW_DIR / "twitch_settings.json"
 AUTH_FILE = REVIEW_DIR / "twitch_auth.json"
@@ -68,6 +69,8 @@ YOUTUBE_TOKEN_FILE = REVIEW_DIR / "youtube_token.json"
 AUTOMATION_SETTINGS_FILE = REVIEW_DIR / "automation_settings.json"
 UPDATE_SETTINGS_FILE = REVIEW_DIR / "update_settings.json"
 AUTO_SCAN_WAKE = threading.Event()
+LIVE_SESSION: LiveTwitchSession | None = None
+LIVE_SESSION_LOCK = threading.Lock()
 
 # Shared dashboard/scan state. The HTTP status endpoint and scan worker both
 # read and update this dictionary under LOCK.
@@ -1331,6 +1334,28 @@ def find_output_clip(clip_id: str) -> dict[str, Any] | None:
     return None
 
 
+def process_live_capture_clip(
+    video_path: Path, channel: str, clip_id: str, source_url: str, source_title: str
+) -> dict[str, Any]:
+    """Send a completed live capture through SOE's existing clip editor and review queue."""
+    from soe_clip_factory import process_twitch_clip
+
+    processed = process_twitch_clip(
+        video_path,
+        channel,
+        clip_id,
+        source_url,
+        source_title,
+        source_platform="Twitch",
+    )
+    if not processed:
+        raise RuntimeError(f"SOE could not finish editing live moment {clip_id}. Check the clip diagnostics.")
+    queued = enqueue_processed_outputs(
+        "Twitch", clip_id, source_url, source_title, channel
+    )
+    return {"processed": True, "queued": queued}
+
+
 class Handler(BaseHTTPRequestHandler):
     def log_message(self, fmt: str, *args: Any) -> None:
         print("[SOE Twitch] " + (fmt % args))
@@ -1496,6 +1521,17 @@ class Handler(BaseHTTPRequestHandler):
                 })
             except Exception as exc:
                 self.send_json(502, {"error": f"Could not check GitHub Releases: {str(exc)[:260]}"})
+            return
+        if parsed.path == "/api/live":
+            with LIVE_SESSION_LOCK:
+                live_session = LIVE_SESSION
+            self.send_json(200, live_session.snapshot() if live_session else {
+                "active": False, "status": "idle", "message": "Live monitor is ready.",
+                "channel": "", "title": "", "elapsed_seconds": 0, "buffer_seconds": 0,
+                "buffer_limit_seconds": 300, "chat_connected": False, "chat_messages": 0,
+                "clips_created": 0, "clips_pending": 0, "trigger_count": 0,
+                "last_trigger": "", "last_clip_at": None, "last_clip_error": "", "error": "",
+            })
             return
         if parsed.path == "/api/automation":
             settings = load_automation_settings(AUTOMATION_SETTINGS_FILE)
@@ -1727,6 +1763,47 @@ class Handler(BaseHTTPRequestHandler):
                     "Automatic updates are paused. You can install a previous release without SOE immediately upgrading itself."
                 ),
             })
+            return
+        if path == "/api/live/start":
+            if data.get("confirm_rights") is not True:
+                self.send_json(400, {"error": "Confirm that you own or have permission to record and edit this live stream."})
+                return
+            try:
+                channel, channel_url = normalize_twitch_channel(str(data.get("channel_url") or ""))
+                buffer_minutes = int(data.get("buffer_minutes", 5))
+                if buffer_minutes not in {3, 5, 10}:
+                    raise ValueError("Choose a 3, 5, or 10 minute rolling buffer.")
+                with LIVE_SESSION_LOCK:
+                    if LIVE_SESSION is not None and LIVE_SESSION.is_active():
+                        self.send_json(409, {"error": "A live stream is already being monitored."})
+                        return
+                    live_session = LiveTwitchSession(
+                        channel,
+                        channel_url,
+                        process_live_capture_clip,
+                        buffer_seconds=buffer_minutes * 60,
+                        max_clips_per_hour=6,
+                    )
+                    LIVE_SESSION = live_session
+                    live_session.start()
+                self.send_json(202, {
+                    "ok": True,
+                    "channel": channel,
+                    "message": f"Live monitor started for {channel}. SOE is connecting to the public Twitch stream.",
+                })
+            except ValueError as exc:
+                self.send_json(400, {"error": str(exc)})
+            except Exception as exc:
+                self.send_json(500, {"error": f"Could not start live monitor: {str(exc)[:350]}"})
+            return
+        if path == "/api/live/stop":
+            with LIVE_SESSION_LOCK:
+                live_session = LIVE_SESSION
+            if live_session is None or not live_session.is_active():
+                self.send_json(200, {"ok": True, "message": "No live stream is being monitored."})
+                return
+            live_session.stop()
+            self.send_json(202, {"ok": True, "message": "Stopping live capture. Any clips already processing will finish."})
             return
         if path == "/api/automation":
             try:
@@ -2215,6 +2292,10 @@ def main() -> None:
         print(f"SOE desktop window could not start: {exc}")
         raise
     finally:
+        with LIVE_SESSION_LOCK:
+            live_session = LIVE_SESSION
+        if live_session is not None:
+            live_session.stop()
         server.shutdown()
         server.server_close()
 
