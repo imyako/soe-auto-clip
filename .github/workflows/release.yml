@@ -460,6 +460,15 @@ jobs:
           while IFS= read -r tag; do
             [[ "$tag" == soe-build-* && "$tag" != "$CURRENT_TAG" ]] || continue
             echo "Removing superseded build release: $tag"
-            gh release delete "$tag" --repo "$REPOSITORY" --cleanup-tag --yes
+            # Delete the release separately so an already-missing tag cannot
+            # make a successful release cleanup look like a failed workflow.
+            gh release delete "$tag" --repo "$REPOSITORY" --yes
+            ref="repos/$REPOSITORY/git/ref/tags/$tag"
+            if gh api "$ref" >/dev/null 2>&1; then
+              gh api -X DELETE "$ref" >/dev/null
+              echo "Removed release and tag: $tag"
+            else
+              echo "Removed release; its tag was already absent: $tag"
+            fi
           done <<< "$release_tags"
           echo "The latest complete Windows/macOS build remains: $CURRENT_TAG"
