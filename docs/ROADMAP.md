@@ -9,11 +9,14 @@
 - [x] YouTube OAuth client import and upload worker.
 - [x] Shorts chart discovery and recommendation panel.
 - [x] GTA-only local keep/reject preference learner.
+- [x] Written GTA editorial skill with story, caption, audio, rights, and technical QA standards.
 - [x] CI checks and verified Windows package workflow.
 
 ## P0 — Reliability before more features
 
 - [ ] Complete end-to-end Windows editing test with representative permitted GTA sources.
+- [ ] Add a per-output technical QA record (ffprobe, duration, aspect ratio, audio, caption-safe bounds, duplicate check).
+- [ ] Persist candidate-level score breakdowns, stable output IDs, and edit recipes for every clip.
 - [ ] Fix all processing failure classes surfaced by diagnostic logs.
 - [ ] Verify rendered output duration, dimensions, audio, captions, and decode integrity.
 - [ ] Ensure every runtime module and documentation asset is included in the release package.
@@ -23,9 +26,11 @@
 
 - [ ] Connect the user's authorized YouTube Analytics API scope.
 - [ ] Match uploaded output IDs to analytics records.
+- [ ] Import eligible analytics on repeatable 24-hour / 7-day observation windows.
 - [ ] Store metric snapshots at consistent observation windows.
 - [ ] Normalize comparisons by clip length/topic and sample size.
 - [ ] Add confidence-aware learning updates and a visible explanation log.
+- [ ] Add a safe continuous-learning cycle after each scan/review/analytics import, with bounded updates, exploration, versioning, and rollback.
 - [ ] Evaluate on later clips that were not used to tune earlier ranking weights.
 
 ## P2 — Better editorial intelligence
