@@ -1511,7 +1511,8 @@ def main() -> None:
             min_size=(1080, 720),
             background_color="#0b1018",
         )
-        webview.start(gui="edgechromium", debug=False)
+        gui_backend = "cocoa" if sys.platform == "darwin" else ("edgechromium" if os.name == "nt" else None)
+        webview.start(gui=gui_backend, debug=False)
     except Exception as exc:
         print(f"SOE desktop window could not start: {exc}")
         raise
