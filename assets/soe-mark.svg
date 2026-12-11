@@ -1,28 +1,18 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" role="img" aria-labelledby="title desc">
   <title id="title">SOE — Stream Optimization Engine</title>
-  <desc id="desc">A metallic S-shaped mark with a play symbol and violet orbital motion ring.</desc>
+  <desc id="desc">A single violet S ribbon with a play symbol cut into the center, on a graphite tile.</desc>
   <defs>
-    <linearGradient id="metal" x1=".1" y1="0" x2=".9" y2="1">
-      <stop offset="0" stop-color="#ffffff"/><stop offset=".32" stop-color="#aeb9d1"/>
-      <stop offset=".63" stop-color="#f4efff"/><stop offset="1" stop-color="#7e82a7"/>
+    <linearGradient id="tile" x1="0" y1="0" x2="1" y2="1">
+      <stop stop-color="#262033"/>
+      <stop offset="1" stop-color="#110e19"/>
     </linearGradient>
-    <linearGradient id="violet" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0" stop-color="#e7c8ff"/><stop offset=".52" stop-color="#a76bff"/><stop offset="1" stop-color="#5f47d9"/>
+    <linearGradient id="ribbon" x1=".15" y1="0" x2=".83" y2="1">
+      <stop stop-color="#f2e5ff"/>
+      <stop offset=".55" stop-color="#cdaaff"/>
+      <stop offset="1" stop-color="#986af1"/>
     </linearGradient>
-    <radialGradient id="bg" cx="30%" cy="12%" r="95%">
-      <stop offset="0" stop-color="#20203b"/><stop offset=".62" stop-color="#0e1020"/><stop offset="1" stop-color="#080a13"/>
-    </radialGradient>
-    <filter id="glow" x="-40%" y="-40%" width="180%" height="180%">
-      <feGaussianBlur stdDeviation="4" result="blur"/><feMerge><feMergeNode in="blur"/><feMergeNode in="SourceGraphic"/></feMerge>
-    </filter>
   </defs>
-  <rect x="8" y="8" width="240" height="240" rx="58" fill="url(#bg)" stroke="#514078" stroke-width="3"/>
-  <path d="M27 151C38 80 103 27 177 35c30 3 49 18 57 42" fill="none" stroke="url(#violet)" stroke-width="5" stroke-linecap="round" opacity=".92" filter="url(#glow)"/>
-  <path d="M28 151C46 210 113 232 176 205c24-10 40-25 50-45" fill="none" stroke="url(#violet)" stroke-width="3.5" stroke-linecap="round" opacity=".7"/>
-  <path d="M170 59H104c-28 0-46 16-46 40 0 24 17 37 43 42l53 10c12 2 18 7 18 16 0 10-8 16-22 16H65v30h89c34 0 54-17 54-46 0-25-16-39-46-45l-49-9c-12-2-18-7-18-15 0-8 7-13 19-13h56z" fill="url(#metal)" stroke="#d9d2f8" stroke-width="1.2"/>
-  <path d="M114 42l8-18 14 15 15-22 14 25" fill="none" stroke="url(#violet)" stroke-width="5" stroke-linecap="round" stroke-linejoin="round" filter="url(#glow)"/>
-  <path d="M121 116l25 15-25 15z" fill="#8e5cf5" stroke="#f1e9ff" stroke-width="1.3" filter="url(#glow)"/>
-  <path d="M185 58v140" stroke="url(#violet)" stroke-width="7" stroke-linecap="round"/>
-  <path d="M204 78v100" stroke="#e0c5ff" stroke-width="7" stroke-linecap="round" opacity=".92"/>
-  <circle cx="224" cy="76" r="3" fill="#fff" filter="url(#glow)"/>
+  <rect x="9" y="9" width="238" height="238" rx="55" fill="url(#tile)" stroke="#695487" stroke-width="3"/>
+  <path fill="url(#ribbon)" fill-rule="evenodd" d="M190 53h-79c-33 0-55 18-55 45 0 24 16 38 44 43l48 9c11 2 17 7 17 14 0 9-8 14-21 14H73l-20 26h91c35 0 57-16 57-44 0-25-17-40-46-46l-46-8c-10-2-16-6-16-13s7-12 19-12h57z
+    M120 116c-2-1-4 0-4 2v23c0 2 2 3 4 2l22-11c2-1 2-3 0-4z"/>
 </svg>

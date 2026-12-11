@@ -35,7 +35,7 @@ The GitHub Actions release workflow builds:
 - `SOE-Updater.exe`: checks for and installs the latest checksum-verified release.
 - `SOE-Setup.exe`: the one-file Windows installer, including the Rust core, FFmpeg, FFprobe and yt-dlp.
 
-The workflow compiles the Rust core with Cargo, embeds it inside the one-file SOE.exe with PyInstaller, and builds Apple Silicon and Intel macOS app bundles. Desktop releases bundle yt-dlp and a pinned, SHA-256-verified Deno runtime. A successful complete Windows/macOS build removes superseded automated build releases while preserving semantic-version releases.
+The workflow compiles the Rust core with Cargo, embeds it inside the one-file SOE.exe with PyInstaller, and builds a macOS app bundle for Apple Silicon. Desktop releases bundle yt-dlp and a pinned, SHA-256-verified Deno runtime. A successful complete Windows/macOS build removes superseded automated build releases while preserving semantic-version releases.
 
 ## Runtime data and credentials
 

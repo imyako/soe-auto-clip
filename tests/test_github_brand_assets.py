@@ -26,7 +26,10 @@ class GitHubBrandAssetsTests(unittest.TestCase):
     def test_readme_uses_only_static_assets(self) -> None:
         readme = (ROOT / "README.md").read_text(encoding="utf-8")
         self.assertIn("# SOE — Stream Optimization Engine", readme)
-        self.assertIn("assets/soe-readme-hero.svg", readme)
+        self.assertIn("assets/soe-mark.svg", readme)
+        self.assertIn("https://github.com/imyako/soe-auto-clip/releases/latest", readme)
+        self.assertIn("docs/PREVIEW_BUILD.md", readme)
+        self.assertNotIn("img.shields.io", readme)
         self.assertIn("assets/soe-studio-preview.svg", readme)
         self.assertNotIn(".gif", readme.lower())
         self.assertNotIn("animated", readme.lower())
