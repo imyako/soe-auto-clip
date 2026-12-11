@@ -49,7 +49,7 @@ def load_registry(path: Path = UPLOADS_FILE) -> dict[str, Any]:
 
 def save_registry(data: dict[str, Any], path: Path = UPLOADS_FILE) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
-    data["last_sync"] = datetime.now(timezone.utc).isoformat()
+    data["last_updated"] = datetime.now(timezone.utc).isoformat()
     temp = path.with_suffix(path.suffix + ".tmp")
     temp.write_text(json.dumps(data, indent=2, ensure_ascii=False), encoding="utf-8")
     temp.replace(path)
@@ -202,7 +202,9 @@ def sync_analytics(
         except (TypeError, ValueError):
             errors += 1
             continue
-        stored = item.setdefault("windows", {})
+        if not isinstance(item.get("windows"), dict):
+            item["windows"] = {}
+        stored = item["windows"]
         for window_name, (start_day, end_day) in windows.items():
             current = stored.get(window_name)
             if isinstance(current, dict) and current.get("status") == "complete":
@@ -256,6 +258,7 @@ def sync_analytics(
                     "end_date": end_day.isoformat(),
                     "reason": str(exc)[:240],
                 }
+    registry["last_sync"] = datetime.now(timezone.utc).isoformat()
     save_registry(registry, path)
     return {
         "linked_videos": len(registry["videos"]),
@@ -383,8 +386,13 @@ def analytics_summary(path: Path = UPLOADS_FILE) -> dict[str, Any]:
     for item in registry["videos"].values():
         if not isinstance(item, dict):
             continue
-        snapshot = (item.get("windows") or {}).get("first_7_reporting_days") or {}
-        metrics = snapshot.get("metrics") if snapshot.get("status") == "complete" else {}
+        windows = item.get("windows") if isinstance(item.get("windows"), dict) else {}
+        snapshot = windows.get("first_7_reporting_days") or {}
+        if not isinstance(snapshot, dict) or snapshot.get("status") != "complete":
+            continue
+        metrics = snapshot.get("metrics")
+        if not isinstance(metrics, dict):
+            continue
         try:
             if float(metrics.get("engagedViews", 0)) >= MIN_ENGAGED_VIEWS and metrics.get("averageViewPercentage") is not None:
                 cohort_size += 1
