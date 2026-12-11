@@ -373,6 +373,7 @@ footer{color:#a79db8}
   <div id="studioClipMeta" class="inspector-meta">Select a clip to see its source, length, and editorial score.</div>
   <div class="inspector-scorecard"><span>EDITORIAL BREAKDOWN</span><strong>AI REVIEW</strong></div>
   <div id="studioClipActions" class="actionrow"></div>
+  <div class="inspector-block"><div class="inspector-label">Visual editorial check</div><div id="studioClipVisual" class="inspector-value">Visual event classification appears with reviewed clips.</div></div>
   <div class="inspector-block"><div class="inspector-label">AI editorial reasoning</div><div id="studioClipReason" class="inspector-value">Waiting for a clip selection.</div></div>
   <div class="inspector-block"><div class="inspector-label">AI scorecard</div><div id="studioClipBreakdown" class="inspector-value">Dimension scores appear when available.</div></div>
   <div class="inspector-block"><div class="inspector-label">Soundtrack &amp; audio QA</div><div id="studioClipMusic" class="inspector-value">Music diagnostics appear with new exports.</div></div>
@@ -880,6 +881,13 @@ function selectOutput(encodedClipId){
  el("studioClipTitle").textContent=clip.name||"Finished edit";
  const sourceInfo=clip.source?.title?clip.source.title+" · ":"";
  el("studioClipMeta").textContent=sourceInfo+(clip.source?.platform||"Local source")+" · "+(clip.duration?Math.round(clip.duration)+" sec · ":"")+"Editorial score "+(clip.score??"—")+"/100"+(clip.path?"\n"+clip.path:"");
+  const visualCategory=String(clip.visual_category||"unverified").replaceAll("_"," ");
+  const visualConfidence=Number(clip.visual_confidence)||0;
+  const facecam=clip.facecam||{};
+  el("studioClipVisual").textContent=clip.visual_category
+   ? visualCategory+" · "+Math.round(visualConfidence*100)+"% confidence"+(clip.visual_reason?"\\n"+clip.visual_reason:"")+
+     (facecam.detected?"\\nOptional facecam inset added.":"\\nNo facecam required for this highlight.")
+   : "No visual editorial check is stored for this older export.";
  el("studioClipReason").textContent=clip.reason||"No editorial explanation was saved for this export.";
  const breakdown=clip.score_breakdown||{};
  const scoreLabels={hook:"Hook",context:"Context",build:"Build",payoff:"Payoff",emotion:"Emotion",standalone:"Standalone",pacing:"Pacing",integrity:"Integrity",evidence:"Evidence"};
