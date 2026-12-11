@@ -8,7 +8,10 @@ Find understandable, entertaining, rights-respecting moments; turn them into cle
 
 ## 1. Scout with context
 
-- Prioritize GTA gameplay, GTA RP, streamer reactions, funny moments, fails, unexpected events, close calls, chases, stunts, clutch plays, arguments, and surprising outcomes.
+- This SOE reaction workflow is specifically for streamer/creator reaction edits, not generic GTA VI story-scene recaps. Prioritize creators reacting to GTA gameplay, GTA RP, funny moments, fails, unexpected events, close calls, chases, stunts, clutch plays, arguments, and surprising outcomes.
+- Require an explicit creator reaction in the transcript and a persistent corner facecam before exporting a reaction-format clip. An in-game character face is not a facecam.
+- Reject ordinary story/cutscene dialogue, character-focused scenes (including Jason and Lucia story footage), generic gameplay narration, update trailers, and audio peaks without a confirmed creator reaction. A GTA VI title match is only a game-relevance gate, never evidence of a good reaction moment.
+- Do not fill a requested reaction quota with gameplay-only clips. If there is no qualifying reaction/facecam evidence, skip the source and explain why.
 - For the current reaction-first SOE profile, a source title/description is only a discovery hint; it is not proof of a usable clip.
 - Require explicit creator reaction speech and a persistent corner facecam in the actual candidate window before export. Reject story cutscenes, character dialogue, generic gameplay narration, and audio spikes without a verified creator reaction.
 - Do not fall back to gameplay-only clips when the reaction or facecam check fails. Report why the candidate was skipped rather than filling a clip quota.
@@ -28,7 +31,7 @@ A strong candidate should be judged on distinct dimensions:
 3. **Build:** Does tension, curiosity, action, or humor develop?
 4. **Payoff:** Is there a real reveal, punchline, reaction, fail, win, or satisfying outcome?
 5. **Emotion:** Is the moment funny, surprising, tense, impressive, relatable, or dramatic?
-6. **Visual/audio evidence:** Is the event actually visible or audible, not merely claimed in dialogue?
+6. **Visual/audio evidence:** Is the event actually visible or audible, not merely claimed in dialogue? For reaction format, can SOE verify a corner creator facecam and explicit reaction speech?
 7. **Standalone value:** Does the clip make sense without watching the full stream?
 8. **Pacing:** Are dead air, repeated setup, and unnecessary aftermath minimized?
 9. **Integrity:** Does the edit preserve the meaning and sequence of what happened?
@@ -66,7 +69,7 @@ Prefer a complete moment over an arbitrary duration target. Choose length based 
 - Keep the important gameplay event visible in a 9:16 frame.
 - Prefer subject-aware crop tracking over fixed center crops when the action moves.
 - Avoid cropping out HUD evidence, faces, vehicles, targets, or the payoff.
-- Use facecam plus gameplay only when both contribute; avoid tiny unreadable panels.
+- Use a persistent corner creator facecam plus gameplay for reaction exports; reject central in-game character faces as webcam evidence. Avoid tiny unreadable panels.
 - Check text safe zones, contrast, resolution, aspect ratio, frame rate, and audio continuity.
 - Do not add transitions/effects that obscure gameplay or make the clip harder to follow.
 
