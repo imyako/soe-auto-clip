@@ -154,8 +154,9 @@ class ReactionEditingTests(unittest.TestCase):
         ), patch("soe_clip_factory._post_ollama_request", return_value=payload):
             ask_ollama_to_rank([item], video=Path("gameplay.mp4"))
         self.assertFalse(visual_candidate_is_acceptable(item))
-        self.assertEqual(item.visual_category, "action_highlight")
+        self.assertEqual(item.visual_category, "rejected")
         self.assertGreaterEqual(item.visual_confidence, 0.70)
+        self.assertIn("police chase", item.visual_reason)
 
     def test_visual_judge_accepts_only_a_verified_creator_reaction_category(self) -> None:
         item = Candidate(
