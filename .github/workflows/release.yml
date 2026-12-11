@@ -1,4 +1,4 @@
-name: Build SOE Windows update package
+name: Build SOE Windows app
 
 on:
   push:
@@ -23,10 +23,12 @@ jobs:
       - uses: actions/checkout@v7
         with:
           ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+
       - uses: actions/setup-python@v7
         with:
           python-version: "3.11"
-      - name: Skip older main builds
+
+      - name: Skip stale main builds
         if: ${{ github.event_name == 'workflow_run' }}
         shell: pwsh
         env:
@@ -38,42 +40,104 @@ jobs:
             "SKIP_RELEASE=true" >> $env:GITHUB_ENV
             "Skipped stale build $validated; main has advanced to $head." >> $env:GITHUB_STEP_SUMMARY
           }
-      - name: Validate Python
+
+      - name: Install SOE runtime and packager dependencies
+        if: ${{ env.SKIP_RELEASE != 'true' }}
         shell: pwsh
         run: |
-          $files = Get-ChildItem -Recurse -Filter *.py | Where-Object { $_.FullName -notmatch '\\.git\\|venv|__pycache__' }
-          foreach ($file in $files) { python -m py_compile $file.FullName }
-      - name: Run upload and music tests
-        shell: pwsh
-        run: python -m unittest discover -s tests -v
-      - name: Stage release files
-        shell: pwsh
-        run: |
-          New-Item -ItemType Directory -Force -Path dist/soe | Out-Null
-          Copy-Item README.md, .gitignore, soe_updater.py, soe_setup.py, requirements.txt, START_SOE.bat, twitch_auto.html, INSTALL_SOE.bat, INSTALL_SOE.ps1 -Destination dist/soe
-          if (Test-Path soe_clip_factory.py) { Copy-Item soe_clip_factory.py dist/soe }
-          if (Test-Path soe_youtube_uploader.py) { Copy-Item soe_youtube_uploader.py dist/soe }
-          if (Test-Path RUN_SOE_GTA_AUTO_CLIP.bat) { Copy-Item RUN_SOE_GTA_AUTO_CLIP.bat dist/soe }
-          if (Test-Path soe_twitch_auto_ingest.py) { Copy-Item soe_twitch_auto_ingest.py dist/soe }
-          if (Test-Path soe_music_trends.py) { Copy-Item soe_music_trends.py dist/soe }
-          if (Test-Path soe_learning.py) { Copy-Item soe_learning.py dist/soe }
-          if (Test-Path soe_automation.py) { Copy-Item soe_automation.py dist/soe }
-          if (Test-Path SOE_CLIPPING_SKILL.md) { Copy-Item SOE_CLIPPING_SKILL.md dist/soe }
-      - name: Create archive and SHA256
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt pyinstaller
+
+      - name: Build SOE desktop executable
+        if: ${{ env.SKIP_RELEASE != 'true' }}
         shell: pwsh
         run: |
-          Compress-Archive -Path dist/soe/* -DestinationPath dist/SOE-windows.zip -Force
-          $hash = (Get-FileHash dist/SOE-windows.zip -Algorithm SHA256).Hash.ToLower()
-          Set-Content -NoNewline -Path dist/SOE-windows.zip.sha256 -Value "$hash  SOE-windows.zip"
-      - name: Publish GitHub Release
+          python -m PyInstaller --noconfirm --clean --onefile --windowed --name SOE --add-data "twitch_auto.html;." --collect-all faster_whisper --collect-all ctranslate2 --collect-all tokenizers --collect-all huggingface_hub --collect-all googleapiclient --collect-all google_auth_oauthlib --collect-all google.auth --collect-all google.oauth2 --hidden-import soe_clip_factory --hidden-import soe_learning --hidden-import soe_youtube_analytics --hidden-import soe_youtube_uploader --hidden-import soe_music_trends --hidden-import soe_automation --hidden-import soe_paths soe_app.py
+          if ($LASTEXITCODE -ne 0) { throw "PyInstaller failed to build SOE.exe." }
+          python -m PyInstaller --noconfirm --clean --onefile --console --name SOE-Updater soe_bootstrap.py
+          if ($LASTEXITCODE -ne 0) { throw "PyInstaller failed to build SOE-Updater.exe." }
+
+      - name: Bundle FFmpeg and yt-dlp
+        if: ${{ env.SKIP_RELEASE != 'true' }}
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path dist/tools/ffmpeg | Out-Null
+          $yt = Join-Path $env:TEMP "yt-dlp.exe"
+          Invoke-WebRequest -UseBasicParsing -Uri "https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp.exe" -OutFile $yt
+          Copy-Item $yt dist/tools/yt-dlp.exe
+          $ffmpegZip = Join-Path $env:TEMP "ffmpeg-essentials.zip"
+          $ffmpegExtract = Join-Path $env:TEMP "soe-ffmpeg"
+          Invoke-WebRequest -UseBasicParsing -Uri "https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip" -OutFile $ffmpegZip
+          Expand-Archive -Path $ffmpegZip -DestinationPath $ffmpegExtract -Force
+          $ffmpeg = Get-ChildItem $ffmpegExtract -Filter ffmpeg.exe -Recurse | Select-Object -First 1
+          $ffprobe = Get-ChildItem $ffmpegExtract -Filter ffprobe.exe -Recurse | Select-Object -First 1
+          if (-not $ffmpeg -or -not $ffprobe) { throw "FFmpeg package did not contain ffmpeg.exe and ffprobe.exe." }
+          Copy-Item $ffmpeg.FullName dist/tools/ffmpeg/ffmpeg.exe
+          Copy-Item $ffprobe.FullName dist/tools/ffmpeg/ffprobe.exe
+
+      - name: Prepare installer metadata
+        if: ${{ env.SKIP_RELEASE != 'true' }}
+        shell: pwsh
+        run: |
+          $tag = if ("${{ github.event_name }}" -eq "workflow_run") {
+            "soe-build-${{ github.event.workflow_run.run_number }}"
+          } elseif ("${{ github.event_name }}" -eq "workflow_dispatch") {
+            "soe-manual-${{ github.run_number }}"
+          } else {
+            "${{ github.ref_name }}"
+          }
+          Set-Content -NoNewline -Path dist/SOE-release.txt -Value $tag
+          "SOE_VERSION=1.0.${{ github.run_number }}" >> $env:GITHUB_ENV
+
+      - name: Install Inno Setup
+        if: ${{ env.SKIP_RELEASE != 'true' }}
+        shell: pwsh
+        run: choco install innosetup --yes --no-progress
+
+      - name: Build single-file Windows installer
+        if: ${{ env.SKIP_RELEASE != 'true' }}
+        shell: pwsh
+        run: |
+          $iscc = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) { throw "Inno Setup compiler was not found." }
+          & $iscc installer/SOE.iss
+          if ($LASTEXITCODE -ne 0) { throw "Inno Setup failed to build SOE-Setup.exe." }
+          $hash = (Get-FileHash dist/SOE-Setup.exe -Algorithm SHA256).Hash.ToLower()
+          Set-Content -NoNewline -Path dist/SOE-Setup.exe.sha256 -Value "$hash  SOE-Setup.exe"
+
+      - name: Publish one clean stable release
         if: ${{ env.SKIP_RELEASE != 'true' }}
         uses: softprops/action-gh-release@v3
         with:
           tag_name: ${{ github.event_name == 'workflow_run' && format('soe-build-{0}', github.event.workflow_run.run_number) || (github.event_name == 'workflow_dispatch' && format('soe-manual-{0}', github.run_number)) || github.ref_name }}
-          name: ${{ github.event_name == 'workflow_run' && format('SOE Auto Build {0}', github.event.workflow_run.run_number) || format('SOE Windows {0}', github.ref_name) }}
+          name: SOE Auto-Clip for Windows
           target_commitish: ${{ github.event.workflow_run.head_sha || github.sha }}
           make_latest: true
-          generate_release_notes: true
+          generate_release_notes: false
+          body: |
+            SOE Auto-Clip for Windows
+
+            Download SOE-Setup.exe and run it. The installer includes the SOE application, FFmpeg, FFprobe, and yt-dlp. SOE checks for updates automatically at launch.
           files: |
-            dist/SOE-windows.zip
-            dist/SOE-windows.zip.sha256
+            dist/SOE-Setup.exe
+            dist/SOE-Setup.exe.sha256
+
+      - name: Remove superseded releases and their tags
+        if: ${{ env.SKIP_RELEASE != 'true' }}
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $current = if ("${{ github.event_name }}" -eq "workflow_run") {
+            "soe-build-${{ github.event.workflow_run.run_number }}"
+          } elseif ("${{ github.event_name }}" -eq "workflow_dispatch") {
+            "soe-manual-${{ github.run_number }}"
+          } else {
+            "${{ github.ref_name }}"
+          }
+          $tags = gh api --paginate "repos/$env:GITHUB_REPOSITORY/releases?per_page=100" --jq '.[].tag_name'
+          foreach ($tag in ($tags -split "`n" | Where-Object { $_ -and $_ -ne $current })) {
+            gh release delete $tag --yes --cleanup-tag
+            if ($LASTEXITCODE -ne 0) { throw "Could not remove superseded release $tag." }
+          }
+          "Kept $current and removed superseded SOE releases." >> $env:GITHUB_STEP_SUMMARY
