@@ -190,6 +190,7 @@ def generate_original_soundtrack(
     import wave
     import numpy as np
 
+    check_process_cancelled()
     duration = max(4.0, min(float(duration), 180.0))
     style = infer_music_style(style_tags, transcript)
     sample_rate = 22050
@@ -212,6 +213,8 @@ def generate_original_soundtrack(
 
     # Warm pad chords provide a musical bed without using any source recording.
     for bar_index, offset in enumerate(range(0, total, chord_samples)):
+        if bar_index % 2 == 0:
+            check_process_cancelled()
         chord_root, intervals = progression[bar_index % len(progression)]
         end = min(total, offset + chord_samples)
         local_t = time_axis[offset:end] - (offset / sample_rate)
@@ -232,6 +235,8 @@ def generate_original_soundtrack(
     subdivision = beat / 2 if style != "cinematic" else beat
     step_count = int(duration / subdivision) + 1
     for step in range(step_count):
+        if step % 32 == 0:
+            check_process_cancelled()
         if style == "cinematic" and step % 2:
             continue
         if style in {"phonk", "trap"} and rng.random() < 0.14:
@@ -258,6 +263,8 @@ def generate_original_soundtrack(
     # Four-on-the-floor or half-time drums are individually synthesized.
     beat_count = int(duration / beat) + 1
     for index in range(beat_count):
+        if index % 8 == 0:
+            check_process_cancelled()
         start = index * beat_samples
         if start >= total:
             break
@@ -311,6 +318,7 @@ def generate_original_soundtrack(
     audio = np.clip(audio, -0.98, 0.98)
     pcm = (audio * 32767.0).astype("<i2")
 
+    check_process_cancelled()
     output_path.parent.mkdir(parents=True, exist_ok=True)
     with wave.open(str(output_path), "wb") as target:
         target.setnchannels(1)
@@ -924,6 +932,7 @@ _OCR_ENGINE = None
 def source_has_burned_in_captions(video: Path, clip: Candidate, out_dir: Path) -> bool:
     """OCR evenly spaced frames from the selected source segment."""
     global _OCR_ENGINE
+    check_process_cancelled()
     try:
         from rapidocr_onnxruntime import RapidOCR
         if _OCR_ENGINE is None:
@@ -942,6 +951,8 @@ def source_has_burned_in_captions(video: Path, clip: Candidate, out_dir: Path) -
         source_height = int(streams[0]["height"])
         if source_width <= 0 or source_height <= 0:
             raise ValueError("Invalid source video dimensions.")
+    except InterruptedError:
+        raise
     except Exception as exc:
         print(f"Could not determine source dimensions for caption check ({str(exc)[:140]}).")
         return False
@@ -953,6 +964,7 @@ def source_has_burned_in_captions(video: Path, clip: Candidate, out_dir: Path) -
     results: list[tuple[list[Any] | None, int, int]] = []
     with tempfile.TemporaryDirectory(prefix="soe-caption-check-") as temp_dir:
         for sample_index in range(sample_count):
+            check_process_cancelled()
             fraction = (sample_index + 0.5) / sample_count
             timestamp = clip.start + clip_length * fraction
             frame_path = Path(temp_dir) / f"frame_{sample_index:02d}.jpg"
@@ -965,6 +977,8 @@ def source_has_burned_in_captions(video: Path, clip: Candidate, out_dir: Path) -
                     continue
                 detections, _elapsed = _OCR_ENGINE(str(frame_path))
                 results.append((detections, frame_width, frame_height))
+            except InterruptedError:
+                raise
             except Exception as exc:
                 print(f"Caption sample skipped ({str(exc)[:120]}).")
     return caption_evidence_from_ocr(results)
@@ -1170,6 +1184,7 @@ def build_vertical_video_filter(ass_name: str, burn_captions: bool = True) -> st
 
 
 def export_clip(video: Path, clip: Candidate, words: list[dict[str, Any]], index: int, out_dir: Path) -> Path:
+    check_process_cancelled()
     ass_name = f"clip_{index:02d}.ass"
     ass_path = out_dir / ass_name
     output_path = out_dir / f"SOE_clip_{index:02d}.mp4"
@@ -1193,6 +1208,8 @@ def export_clip(video: Path, clip: Candidate, words: list[dict[str, Any]], index
     music_volume = configured_music_volume()
     try:
         source_has_audio = has_audio_stream(video)
+    except InterruptedError:
+        raise
     except Exception:
         source_has_audio = False
     music_track, music_style, music_source = resolve_music_bed(
