@@ -19,3 +19,5 @@ config.local.json
 *.mov
 *.wav
 *.mp3
+
+.soe_requirements_sha256
