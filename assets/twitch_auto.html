@@ -39,6 +39,29 @@ button:hover:not(:disabled){transform:translateY(-1px);filter:brightness(1.08)}
 .queue-job .queue-title{font-weight:700;font-size:13px}.queue-job .queue-meta{font-size:11px;color:var(--muted);margin-top:4px}
 .publish-preview{white-space:pre-wrap;overflow-wrap:anywhere;font-size:12px;line-height:1.55;background:#0b1320;border:1px solid #2c3d55;border-radius:12px;padding:12px;max-height:260px;overflow:auto}
 @media(max-width:760px){.queue-job{align-items:flex-start;flex-direction:column}.soe-toast{left:16px;right:16px;top:76px}}
+
+/* YaKo graphite studio theme: consistent with the approved product direction. */
+:root{--bg:#08070c;--panel:#14111c;--line:#342843;--muted:#a79db8;--text:#f3eff9;--mint:var(--soe-accent,#a66bff);--soe-accent:#a66bff;--soe-accent-soft:#2b1b46}
+body{background:radial-gradient(ellipse at 48% -22%,#302044 0,#100d16 42%,#08070c 78%);color:#f3eff9}
+header{background:#0b0911ed;border-bottom-color:#30243d}
+.hero{background:linear-gradient(110deg,#1b1425ed,#14111c 64%,#100d17);border-color:#453254}
+.panel,.studio-inspector{background:linear-gradient(155deg,#191421,#100d16);border-color:#382b45}
+.panel:hover,.studio-clip-card:hover,.clip:hover{border-color:#76539b}
+input,select{background:#0b0910;border-color:#41334d;color:#f3eff9}
+button{background:linear-gradient(180deg,#282033,#1a1522);border-color:#49385b;color:#f3eff9}
+.status,.studio-timeline,.studio-clip-card,.clip,.step,.publish-preview{background:linear-gradient(145deg,#100d16,#0b0910);border-color:#352840;color:#e4dceb}
+.studio-viewer,.studio-player{background:#050408;border-color:#352840}
+.studio-timeline-head,.studio-library-heading strong{color:#c9b8dc}
+.oauth-guide .oauth-step{background:#100d16;border-color:#352840;color:#ded4e8}
+.oauth-drop{background:linear-gradient(135deg,#1c1428,#100d16);border-color:#76539b}
+.feature-card{background:linear-gradient(145deg,#1b1425,#100d16);border-color:#3c2d4b}
+footer{color:#a79db8}
+.soe-confirm-dialog{width:min(460px,calc(100vw - 32px));padding:25px;border:1px solid #76539b;border-radius:20px;background:linear-gradient(155deg,#1c1527,#100d16);color:#f3eff9;box-shadow:0 28px 90px #000b}
+.soe-confirm-dialog::backdrop{background:#050309c9;backdrop-filter:blur(5px)}
+.soe-confirm-mark{display:grid;place-items:center;width:42px;height:42px;border:1px solid #8d62c0;border-radius:13px;background:#2a1b3e;color:#e5d3ff;font-weight:900;letter-spacing:.04em;margin-bottom:15px}
+.soe-confirm-dialog h2{margin:0 0 9px;font-size:19px}.soe-confirm-dialog p{margin:0;color:#c6b9d2;font-size:13px;line-height:1.6;white-space:pre-wrap}
+.soe-confirm-actions{display:flex;justify-content:flex-end;gap:9px;margin-top:22px}.soe-confirm-actions .danger{background:#3a1723;border-color:#9d435a;color:#ffdce3}
+.youtube-connection-status{margin-top:9px;border-color:#60458a;background:#120d1c}
 </style>
 <style id="soe-static-brand-system">
 :root{--bg:#08070c;--panel:#14111c;--line:#30263d;--muted:#a79db8;--text:#f3eff9;--soe-accent:#a66bff;--soe-accent-soft:#28183b;--mint:var(--soe-accent)}
@@ -184,6 +207,12 @@ footer{max-width:none;margin:0;padding:18px 26px 25px 250px;border-top:1px solid
 </head><body>
 <header><div class="brand"><img class="logo" src="/brand.svg" alt="SOE Stream Optimization Engine logo"><div>SOE <span style="color:#b48aff">STREAM OPTIMIZATION ENGINE</span><div class="sub">RESEARCH · DISCOVER · EDIT · PUBLISH · LEARN</div></div></div><span id="conn" class="badge">Not connected</span></header>
 <div id="soeToast" class="soe-toast" role="status" aria-live="polite"></div>
+<dialog id="soeConfirmDialog" class="soe-confirm-dialog" aria-labelledby="soeConfirmTitle">
+ <div class="soe-confirm-mark">SOE</div>
+ <h2 id="soeConfirmTitle">Confirm action</h2>
+ <p id="soeConfirmMessage"></p>
+ <div class="soe-confirm-actions"><button type="button" id="soeConfirmCancel">Cancel</button><button type="button" id="soeConfirmAccept" class="primary">Confirm</button></div>
+</dialog>
 <div class="app-shell">
  <aside class="side-nav" aria-label="SOE workspace navigation">
   <div class="side-brand"><span class="side-brand-mark">S</span><div><strong>WORKSPACE</strong><small>YOUR CREATOR DESK</small></div></div>
@@ -265,6 +294,7 @@ footer{max-width:none;margin:0;padding:18px 26px 25px 250px;border-top:1px solid
  </select>
  <div class="actionrow"><button class="primary" onclick="saveUploadSettings()">Save publishing settings</button><button id="connectYoutubeQuick" onclick="connectYoutube(this)" disabled>Connect saved Google account</button></div>
  <div class="status" id="uploadInfo">Waiting for YouTube upload status…</div>
+ <div class="status youtube-connection-status" id="youtubeConnectionStatus" role="status" aria-live="polite">YouTube account: not connected</div>
 
  <div class="oauth-guide">
   <div class="oauth-step"><span class="step-number">1</span><div><b>Create or select a Google Cloud project.</b> Enable <b>YouTube Data API v3</b> in the API Library. <a href="https://console.cloud.google.com/apis/library/youtube.googleapis.com" target="_blank" rel="noopener">Open YouTube Data API v3 ↗</a></div></div>
@@ -404,6 +434,23 @@ footer{max-width:none;margin:0;padding:18px 26px 25px 250px;border-top:1px solid
 <footer><div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:8px"><strong style="color:#dce9f5;letter-spacing:.04em">SOE <span style="color:#b58aff">BY YAKO</span></strong><span>Made by YaKo · <a href="https://github.com/imyako/soe-auto-clip" target="_blank" rel="noopener noreferrer" style="color:#c9adff;text-decoration:none">GitHub ↗</a></span></div>SOE's discovery score is a relative heuristic, not a promise of viral views. It does not use login cookies or bypass private, age-gated, DRM-protected, or sign-in-only videos. Use sources you are allowed to download and process; review applicable rights before publishing.</footer>
 <script>
 const el=id=>document.getElementById(id);
+function confirmSOE(title,message,acceptLabel="Confirm",danger=false){
+ const dialog=el("soeConfirmDialog");
+ el("soeConfirmTitle").textContent=title;
+ el("soeConfirmMessage").textContent=message;
+ const accept=el("soeConfirmAccept");
+ accept.textContent=acceptLabel;accept.classList.toggle("danger",danger);
+ return new Promise(resolve=>{
+  let settled=false;
+  const finish=value=>{if(settled)return;settled=true;dialog.close();resolve(value)};
+  el("soeConfirmCancel").onclick=()=>finish(false);
+  accept.onclick=()=>finish(true);
+  dialog.addEventListener("cancel",event=>{event.preventDefault();finish(false)},{once:true});
+  dialog.addEventListener("close",()=>{if(!settled){settled=true;resolve(false)}},{once:true});
+  dialog.showModal();
+ });
+}
+
 const outputRecords=new Map();
 let lastOutputsSignature=null;
 let selectedOutputId=null;
@@ -475,14 +522,49 @@ async function connectYoutube(trigger){
   r=await fetch("/api/youtube/connect",{method:"POST",headers:{"Content-Type":"application/json"},body:"{}"});
   d=await r.json();if(!r.ok)throw new Error(d.error||"Import a Desktop app JSON file first.");
   el("oauthFileInfo").textContent="Using the saved Google OAuth file. Your browser opens only because you clicked Connect.";
-  el("uploadInfo").textContent=d.message||"Google sign-in request sent.";
-  showToast(d.message||"Google sign-in request sent.","success");
+  el("uploadInfo").textContent="Google sign-in started. Finish the Google authorization in your browser; SOE will confirm the connection here.";
+  showToast("Google sign-in started. Waiting for confirmation…","info");
+  watchYoutubeConnection();
  }catch(e){el("uploadInfo").textContent=e.message;showToast(e.message,"error")}
  finally{
   button.textContent=originalLabel;
   if(button.id==="connectYoutube")button.disabled=!validatedOAuthFile||!validatedOAuthJson;
   else button.disabled=false;
  }
+}
+
+
+async function watchYoutubeConnection(){
+ const target=el("youtubeConnectionStatus");
+ target.textContent="YouTube account: waiting for Google sign-in to finish…";
+ const deadline=Date.now()+120000;
+ while(Date.now()<deadline){
+  try{
+   const r=await fetch("/api/status",{cache:"no-store"});const d=await r.json();
+   const message=String(d.state?.youtube_upload_status||"");
+   if(message){
+    target.textContent="YouTube account: "+message;
+    if(message.toLowerCase().includes("authorization is complete")){
+     target.textContent="✓ YouTube account connected. "+message;target.dataset.connected="true";
+     showToast("YouTube account connected successfully.","success");return true;
+    }
+    if(/authorization\/setup needed|worker stopped|failed/i.test(message)){
+     target.dataset.connected="false";showToast("YouTube connection needs attention. See the account status.","error");return false;
+    }
+   }
+  }catch(error){target.textContent="YouTube account: checking connection…"}
+  await new Promise(resolve=>setTimeout(resolve,2500));
+ }
+ target.textContent="Google sign-in has not reported completion yet. Finish the Google browser window, then click Connect again if needed.";
+ return false;
+}
+async function refreshYoutubeConnectionStatus(){
+ try{
+  const r=await fetch("/api/status",{cache:"no-store"});const d=await r.json();
+  const message=String(d.state?.youtube_upload_status||"");
+  if(message){el("youtubeConnectionStatus").textContent="YouTube account: "+message;
+   el("youtubeConnectionStatus").dataset.connected=message.toLowerCase().includes("authorization is complete")?"true":"false";}
+ }catch(error){/* The connection status will refresh on the next poll. */}
 }
 
 async function loadGoogleOAuthStatus(){
@@ -888,7 +970,7 @@ async function releaseStudioPreviewForDelete(){
 }
 async function deleteOutput(encodedClipId){
  const clip_id=decodeURIComponent(encodedClipId||"");
- if(!window.confirm("Delete this finished SOE export and its generated caption/metadata sidecars? The original source video will remain untouched."))return;
+ if(!await confirmSOE("Delete finished export?","This removes the SOE export and its generated caption/metadata sidecars. Your original source video will remain untouched.","Delete export",true))return;
  try{
   await releaseStudioPreviewForDelete();
   const r=await fetch("/api/outputs/delete",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({clip_id})});
@@ -1064,7 +1146,7 @@ async function checkUploadPostStatus(encodedClipId){
 }
 async function retryUploadPost(encodedClipId){
  const clip_id=decodeURIComponent(encodedClipId||"");
- if(!window.confirm("Retry this same Upload-Post request ID and Idempotency-Key? This will not create a new request identity."))return;
+ if(!await confirmSOE("Retry publishing request?","SOE will retry the same Upload-Post request ID and Idempotency-Key. It will not create a new request identity.","Retry request",false))return;
  try{
   const r=await fetch("/api/upload-post/retry",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({clip_id})});
   const d=await r.json();if(!r.ok)throw new Error(d.error||"Retry failed");
@@ -1183,5 +1265,5 @@ async function restoreLearningSnapshot(){
   await loadLearning();
  }catch(e){status.textContent="Could not restore snapshot: "+e.message}
 }
-initWorkspaceNavigation();loadAccentColor();setupOAuthDrop();refreshHealth();loadGoogleOAuthStatus();el("studioPlayer").addEventListener("timeupdate",updateStudioTimeline);el("studioPlayer").addEventListener("loadedmetadata",updateStudioTimeline);loadAutomationSettings();loadUploadSettings();loadMusicSettings();loadMusicTrends();loadUpdateSettings();loadLearning();loadSkills();loadTrendReport();loadPublishingQueue();loadUploadPostSettings();refreshUploadPostJobs();refreshStatus();setInterval(refreshStatus,5000);refreshLiveMonitor();setInterval(refreshLiveMonitor,3000);
+initWorkspaceNavigation();loadAccentColor();setupOAuthDrop();refreshHealth();loadGoogleOAuthStatus();refreshYoutubeConnectionStatus();el("studioPlayer").addEventListener("timeupdate",updateStudioTimeline);el("studioPlayer").addEventListener("loadedmetadata",updateStudioTimeline);loadAutomationSettings();loadUploadSettings();loadMusicSettings();loadMusicTrends();loadUpdateSettings();loadLearning();loadSkills();loadTrendReport();loadPublishingQueue();loadUploadPostSettings();refreshUploadPostJobs();refreshStatus();setInterval(refreshStatus,5000);refreshLiveMonitor();setInterval(refreshLiveMonitor,3000);
 </script></body></html>
