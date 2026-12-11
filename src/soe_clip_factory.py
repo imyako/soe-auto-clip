@@ -77,6 +77,10 @@ class Candidate:
     visual_category: str = "unverified"
     visual_confidence: float = 0.0
     visual_reason: str = ""
+    agent_reviews: list[dict[str, Any]] = field(default_factory=list)
+    agent_decision: str = "pending"
+    agent_consensus: int = 0
+    agent_reviewer_count: int = 0
 
 
 
@@ -954,13 +958,17 @@ def ask_ollama_to_rank(
     *,
     video: Path | None = None,
 ) -> None:
-    """Score candidate moments with transcript plus actual sampled video frames."""
+    """Run SOE's independent local AI team and fail closed on missing evidence."""
     if not candidates:
         return
     for candidate in candidates:
         candidate.visual_category = "unverified"
         candidate.visual_confidence = 0.0
         candidate.visual_reason = ""
+        candidate.agent_reviews = []
+        candidate.agent_decision = "pending"
+        candidate.agent_consensus = 0
+        candidate.agent_reviewer_count = 0
 
     if video is None:
         print("Visual editorial review skipped: no source video was supplied.")
@@ -969,150 +977,143 @@ def ask_ollama_to_rank(
     try:
         image_data, visual_ids = build_candidate_visual_contact_sheet(video, candidates)
         if not image_data or not visual_ids:
-            raise RuntimeError("SOE could not create a visual storyboard for candidate review.")
+            raise RuntimeError("SOE could not create the candidate visual storyboard.")
         candidates_by_id = {candidate.index: candidate for candidate in candidates}
         review_candidates = [candidates_by_id[item_id] for item_id in visual_ids]
         compact = [
             {
-                "id": c.index,
-                "start_seconds": round(c.start, 2),
-                "end_seconds": round(c.end, 2),
-                "transcript": c.transcript[:900],
-                "initial_score": c.heuristic_score,
-                "style_tags": c.style_tags,
-                "audio_event_score": c.audio_score,
+                "id": candidate.index,
+                "start_seconds": round(candidate.start, 2),
+                "end_seconds": round(candidate.end, 2),
+                "transcript": candidate.transcript[:900],
+                "initial_score": candidate.heuristic_score,
+                "style_tags": candidate.style_tags,
+                "audio_event_score": candidate.audio_score,
             }
-            for c in review_candidates
+            for candidate in review_candidates
         ]
-        try:
-            from soe_skills import skill_context
-            editorial_skills = skill_context(
-                ["clip-selection", "short-form-editor", "captions", "audio-finishing",
-                 "rights-and-publishing", "performance-learning"],
-                max_chars=4200,
-            )
-        except (ImportError, OSError, ValueError) as exc:
-            print(f"[SOE skills] Using built-in editorial rubric: {exc}")
-            editorial_skills = ""
 
-        prompt = (
-            editorial_skills + "\n\n"
-            "You are SOE's GTA VI short-form visual editor. Judge the actual video moments, "
-            "not keyword matches or transcript phrasing. You receive one storyboard contact "
-            "sheet: each labeled CANDIDATE card contains four chronological frames sampled "
-            "across that candidate's exact time window. Match the card ID to the candidate "
-            "record with the same id. The transcript and numeric audio score are supporting "
-            "context only; the frames are the primary evidence for what is happening. "
-            "A visible, persistent corner facecam is REQUIRED for this default creator-"
-            "reaction profile. The transcript must contain strong creator-reaction speech; "
-            "the frames must show the creator reacting in a way that fits that speech. "
-            "ACCEPT only creator_reaction: a visible creator reaction, not a game character "
-            "speaking, shouting, laughing, or reacting in a cutscene. "
-            "REJECT gameplay-only clips, action highlights without a creator reaction, "
-            "ordinary story scenes, Jason/Lucia couple scenes, exposition, routine driving, "
-            "generic narration, unrelated footage, and unclear moments. Never mistake an "
-            "in-game face or dialogue for a creator webcam or creator reaction. Do not infer "
-            "the speaker from mixed audio unless the visible facecam supports the reaction. "
-            "Score the full editorial story with hook clarity (16), context (12), "
-            "build/tension (12), payoff (18), emotional value (10), standalone clarity "
-            "(10), pacing (8), integrity (8), and evidence strength (6). "
-            "Return JSON only in this exact shape: "
-            "{\"rankings\":[{\"id\":1,\"keep\":true,"
-            "\"visual_category\":\"creator_reaction\",\"visual_confidence\":0.92,"
-            "\"visual_reason\":\"short description of the visible moment\","
-            "\"score\":80,\"breakdown\":{\"hook\":13,\"context\":10,"
-            "\"build\":9,\"payoff\":15,\"emotion\":8,\"standalone\":8,"
-            "\"pacing\":7,\"integrity\":7,\"evidence\":3},"
-            "\"reason\":\"brief evidence-based editorial reason\"}]}. "
-            "Use one ranking for every supplied candidate. Keep must be false for every "
-            "REJECT category. Confidence is 0.0–1.0 and measures certainty that the "
-            "moment is genuinely clip-worthy from these sampled frames. Never promise views. "
-            "Candidates:\n" + json.dumps(compact, ensure_ascii=False)
+        from soe_agent_team import (
+            RANKING_SCHEMA, PRIMARY_MODEL, VERIFIER_MODEL, TIEBREAKER_MODEL,
+            get_installed_model_names, run_agent_team,
         )
-        body = json.dumps({
-            "model": OLLAMA_MODEL,
-            "prompt": prompt,
-            "images": [image_data],
-            "stream": False,
-            "format": "json",
-            "options": {"temperature": 0.1, "num_ctx": 8192},
-        }).encode("utf-8")
+        from soe_learning import agent_learning_context
+        from soe_skills import load_skill
+
+        installed = get_installed_model_names(generate_url=OLLAMA_URL)
+        if OLLAMA_MODEL not in installed:
+            raise RuntimeError(
+                f"Primary visual model {OLLAMA_MODEL} is not installed. "
+                "Open SOE setup and install the AI team."
+            )
+
+        def request_agent(model: str, prompt: str, image: str) -> dict[str, Any]:
+            payload = json.dumps({
+                "model": model,
+                "prompt": prompt,
+                "images": [image],
+                "stream": False,
+                "format": RANKING_SCHEMA,
+                "keep_alive": 0,
+                "options": {"temperature": 0, "num_ctx": 8192},
+            }).encode("utf-8")
+            response = _post_ollama_request(payload)
+            raw = response.get("response", "")
+            parsed = json.loads(raw) if isinstance(raw, str) else raw
+            if not isinstance(parsed, dict):
+                raise RuntimeError(f"{model} returned an invalid structured response.")
+            return parsed
 
         print(
-            f"\nAsking local {OLLAMA_MODEL} to visually review "
-            f"{len(review_candidates)} GTA highlight candidates..."
+            f"\nSOE AI team reviewing {len(review_candidates)} candidate moments "
+            f"with {OLLAMA_MODEL} and {VERIFIER_MODEL}..."
         )
-        result = _post_ollama_request(body)
-        raw = result.get("response", "{}")
-        parsed = json.loads(raw)
-        by_id = {candidate.index: candidate for candidate in review_candidates}
-        for item in parsed.get("rankings", []):
-            candidate = by_id.get(int(item.get("id", -1)))
-            if candidate is None:
-                continue
-            category = str(item.get("visual_category") or "unrelated_or_unclear").strip().lower()
-            confidence = max(0.0, min(1.0, float(item.get("visual_confidence") or 0.0)))
-            keep = item.get("keep") is True
-            visual_reason = str(item.get("visual_reason") or item.get("reason") or "").strip()[:240]
-            if category not in VISUAL_ACCEPT_CATEGORIES or not keep or confidence < 0.58:
+        results = run_agent_team(
+            compact,
+            image_data,
+            primary_model=OLLAMA_MODEL or PRIMARY_MODEL,
+            verifier_model=VERIFIER_MODEL,
+            tiebreaker_model=TIEBREAKER_MODEL,
+            installed_models=installed,
+            call_model=request_agent,
+            skill_loader=load_skill,
+            learning_loader=agent_learning_context,
+        )
+
+        for candidate in review_candidates:
+            check_process_cancelled()
+            record = results.get(candidate.index)
+            if not isinstance(record, dict):
+                raise RuntimeError(
+                    f"The AI team did not return a decision for candidate {candidate.index}."
+                )
+            reviews = record.get("reviews", [])
+            candidate.agent_reviews = reviews if isinstance(reviews, list) else []
+            candidate.agent_decision = str(record.get("decision") or "rejected")
+            candidate.agent_consensus = int(record.get("consensus") or 0)
+            candidate.agent_reviewer_count = int(record.get("reviewer_count") or 0)
+
+            visual_reviews = [
+                row for row in candidate.agent_reviews
+                if isinstance(row, dict) and row.get("agent_id") != "speech_transcriber"
+            ]
+            accepted_reviews = [row for row in visual_reviews if row.get("accepted") is True]
+            confidences = [
+                float(row.get("confidence"))
+                for row in visual_reviews
+                if row.get("confidence") is not None
+            ]
+            candidate.visual_confidence = (
+                round(min(confidences), 3) if confidences else 0.0
+            )
+            primary_breakdown = record.get("primary_breakdown")
+            if isinstance(primary_breakdown, dict) and len(primary_breakdown) == 9:
+                candidate.score_breakdown = primary_breakdown
+                candidate.ai_score = round(sum(primary_breakdown.values()), 1)
+
+            if record.get("accepted") is True:
+                candidate.visual_category = "creator_reaction"
+                candidate.final_score = round(
+                    candidate.heuristic_score * 0.35
+                    + (candidate.ai_score or 0.0) * 0.45
+                    + candidate.visual_confidence * 100.0 * 0.20,
+                    1,
+                )
+                candidate.visual_reason = (
+                    f"AI team approved: {candidate.agent_consensus}/"
+                    f"{candidate.agent_reviewer_count} visual reviewers; "
+                    + " | ".join(str(row.get("reason") or "")[:120] for row in accepted_reviews[:3])
+                )[:500]
+                candidate.reason = (
+                    "Verified creator reaction · " + candidate.visual_reason
+                )[:620]
+            else:
                 candidate.visual_category = "rejected"
-                candidate.visual_confidence = confidence
-                candidate.visual_reason = visual_reason or "The sampled frames did not show a strong standalone highlight."
                 candidate.final_score = 0.0
-                candidate.reason = "Visual QA rejected: " + candidate.visual_reason
-                continue
+                dissent = [
+                    str(row.get("reason") or "reviewer rejected the visual evidence")
+                    for row in visual_reviews if row.get("accepted") is not True
+                ]
+                candidate.visual_reason = (
+                    f"AI team rejected: {candidate.agent_consensus}/"
+                    f"{candidate.agent_reviewer_count} visual reviewers approved. "
+                    + " | ".join(dissent[:3])
+                )[:500]
+                candidate.reason = "Visual AI team rejected: " + candidate.visual_reason
 
-            rubric_limits = {
-                "hook": 16, "context": 12, "build": 12, "payoff": 18,
-                "emotion": 10, "standalone": 10, "pacing": 8,
-                "integrity": 8, "evidence": 6,
-            }
-            raw_breakdown = item.get("breakdown")
-            breakdown: dict[str, float] = {}
-            if isinstance(raw_breakdown, dict):
-                for key, limit in rubric_limits.items():
-                    try:
-                        breakdown[key] = round(
-                            max(0.0, min(float(limit), float(raw_breakdown.get(key, 0)))), 1
-                        )
-                    except (TypeError, ValueError):
-                        breakdown[key] = 0.0
-            complete_breakdown = isinstance(raw_breakdown, dict) and all(
-                key in raw_breakdown for key in rubric_limits
-            )
-            if not complete_breakdown:
-                candidate.visual_category = "unverified"
-                candidate.visual_confidence = 0.0
-                candidate.visual_reason = "The visual judge returned an incomplete score breakdown."
-                continue
-
-            ai_score = sum(breakdown.values())
-            candidate.ai_score = round(ai_score, 1)
-            candidate.score_breakdown = breakdown
-            candidate.visual_category = category
-            candidate.visual_confidence = confidence
-            candidate.visual_reason = visual_reason
-            candidate.final_score = round(
-                candidate.heuristic_score * 0.35
-                + ai_score * 0.45
-                + confidence * 100.0 * 0.20,
-                1,
-            )
-            candidate.reason = (
-                f"{category.replace('_', ' ')}: {visual_reason}; "
-                + str(item.get("reason") or candidate.reason)[:180]
-            )[:420]
     except InterruptedError:
         raise
     except (urllib.error.URLError, TimeoutError, ValueError, KeyError, TypeError, RuntimeError, OSError) as exc:
-        print(f"Visual AI review unavailable; SOE will not auto-export unverified moments. ({exc})")
+        print(f"SOE multi-agent review unavailable; no unverified clip will be exported. ({exc})")
         for candidate in candidates:
             candidate.visual_category = "unverified"
             candidate.visual_confidence = 0.0
-            candidate.visual_reason = str(exc)[:240]
+            candidate.visual_reason = str(exc)[:300]
+            candidate.agent_decision = "unverified"
             candidate.final_score = 0.0
 
-    candidates.sort(key=lambda c: c.final_score, reverse=True)
+    candidates.sort(key=lambda candidate: candidate.final_score, reverse=True)
+
 
 def candidate_quality_threshold(candidates: list[Candidate]) -> float:
     """Derive a conservative cutoff from the current candidate score distribution.
@@ -1772,6 +1773,37 @@ def write_processing_error(out_dir: Path, source_name: str, exc: BaseException) 
         pass
 
 
+
+
+def record_agent_predictions_for_manifest(manifest_path: Path) -> None:
+    """Attach each exported clip's agent predictions to its stable learning ID."""
+    try:
+        rows = json.loads(manifest_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return
+    if not isinstance(rows, list):
+        return
+    try:
+        from soe_learning import record_agent_predictions
+    except ImportError:
+        return
+    for row in rows:
+        if not isinstance(row, dict) or not row.get("clip_id"):
+            continue
+        try:
+            record_agent_predictions(
+                str(row["clip_id"]),
+                row.get("agent_reviews") or [],
+                {
+                    "tags": row.get("style_tags") or [],
+                    "transcript": row.get("transcript") or "",
+                    "source_title": row.get("source_title") or "",
+                },
+            )
+        except (ValueError, OSError, TypeError) as exc:
+            print(f"Could not persist AI learning predictions for a clip: {exc}")
+
+
 def process_twitch_clip(
     video: Path,
     broadcaster_name: str,
@@ -1926,6 +1958,10 @@ def process_twitch_clip(
                 "visual_category": candidate.visual_category,
                 "visual_confidence": candidate.visual_confidence,
                 "visual_reason": candidate.visual_reason,
+                "agent_reviews": candidate.agent_reviews,
+                "agent_decision": candidate.agent_decision,
+                "agent_consensus": candidate.agent_consensus,
+                "agent_reviewer_count": candidate.agent_reviewer_count,
                 "music": (
                     json.loads(output_path.with_suffix(".render.json").read_text(encoding="utf-8")).get("music", {})
                     if output_path.with_suffix(".render.json").is_file() else {}
@@ -1956,6 +1992,7 @@ def process_twitch_clip(
             }], indent=2, ensure_ascii=False),
             encoding="utf-8"
         )
+        record_agent_predictions_for_manifest(out_dir / "selected_clips.json")
         print(f"Created vertical GTA/gaming short: {output_path}")
         return True
     except InterruptedError:
@@ -2124,6 +2161,10 @@ def process_video(video: Path, clip_seconds: int = DEFAULT_CLIP_SECONDS,
                     "visual_category": clip.visual_category,
                     "visual_confidence": clip.visual_confidence,
                     "visual_reason": clip.visual_reason,
+                    "agent_reviews": clip.agent_reviews,
+                    "agent_decision": clip.agent_decision,
+                    "agent_consensus": clip.agent_consensus,
+                    "agent_reviewer_count": clip.agent_reviewer_count,
                     "reaction_timeline": reaction_timeline_markers(words, clip.start, clip.end),
                     "music": (
                         json.loads(path.with_suffix(".render.json").read_text(encoding="utf-8")).get("music", {})
