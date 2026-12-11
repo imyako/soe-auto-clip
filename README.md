@@ -59,7 +59,7 @@ Scheduled scouting is optional and starts disabled. You can explicitly enable a 
 | **macOS — Apple Silicon** | [SOE-macOS-arm64.zip](https://github.com/imyako/soe-auto-clip/releases/latest/download/SOE-macOS-arm64.zip) | Extract, move `SOE.app` to Applications, then open it. |
 | **macOS — Intel** | [SOE-macOS-x64.zip](https://github.com/imyako/soe-auto-clip/releases/latest/download/SOE-macOS-x64.zip) | Extract, move `SOE.app` to Applications, then open it. |
 
-macOS packages are currently not notarized with a Developer ID certificate. On first launch, Finder may require Control-click → **Open**. The macOS app includes SOE, FFmpeg, FFprobe, yt-dlp, and the Rust core.
+macOS packages are currently not notarized with a Developer ID certificate. On first launch, Finder may require Control-click → **Open**. The macOS app includes SOE, yt-dlp, the Deno JavaScript runtime, FFmpeg, FFprobe, and the Rust core.
 
 ## First run
 
