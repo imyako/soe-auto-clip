@@ -21,7 +21,7 @@ WHISPER_MODEL = "small"
 DEFAULT_CLIP_SECONDS = 45
 DEFAULT_CLIP_COUNT = 3
 from soe_paths import CLIPS_ROOT, ROOT, TOOLS_ROOT
-from soe_core import probe_media, run_ffmpeg_command, scan_media_files, score_candidates
+from soe_core import build_candidate_windows, probe_media, run_ffmpeg_command, scan_media_files, score_candidates
 
 OUTPUT_ROOT = CLIPS_ROOT
 MUSIC_ROOT = ROOT / "music"
@@ -555,35 +555,25 @@ def make_candidates(
             f"the requested {clip_seconds}s clip length."
         )
 
-    # Generate regular windows so the search covers the full recording without
-    # creating thousands of nearly identical candidate clips.
-    hop = max(10, min(18, clip_seconds // 3))
-    start_times = list(range(0, max(1, int(duration - clip_seconds) + 1), hop))
-    if duration - clip_seconds not in start_times:
-        start_times.append(int(duration - clip_seconds))
+    # Build every transcript/scene/audio window in one native batch. The
+    # Python bridge keeps an equivalent fallback when the Rust sidecar is absent.
+    windows = build_candidate_windows(
+        duration=duration,
+        clip_seconds=clip_seconds,
+        segments=segments,
+        scene_times=scene_times,
+        audio_profile=audio_profile or {},
+    )
 
-    windows: list[dict[str, Any]] = []
     scoring_inputs: list[dict[str, Any]] = []
-    for window_id, start in enumerate(start_times, 1):
-        end = min(duration, start + clip_seconds)
-        spoken = [segment for segment in segments if segment.end > start and segment.start < end]
-        transcript = " ".join(segment.text for segment in spoken).strip()
-        cuts = sum(1 for timestamp in scene_times if start < timestamp < end)
-        audio_score = score_audio_window(audio_profile or {}, start, end)
-        windows.append({
-            "id": window_id,
-            "start": float(start),
-            "end": float(end),
-            "transcript": transcript,
-            "scene_changes": cuts,
-            "audio_score": audio_score,
-        })
+    for window in windows:
+        transcript = str(window["transcript"])
         if transcript:
             scoring_inputs.append({
-                "id": window_id,
+                "id": int(window["id"]),
                 "transcript": transcript,
-                "duration": end - start,
-                "scene_changes": cuts,
+                "duration": float(window["end"]) - float(window["start"]),
+                "scene_changes": int(window["scene_changes"]),
             })
 
     # One native call scores every spoken window; the core performs the batch.
