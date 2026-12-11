@@ -108,8 +108,11 @@ def stop_process_tree(proc: subprocess.Popen) -> None:
 def run_cancellable(args: list[str], timeout: int) -> subprocess.CompletedProcess:
     global ACTIVE_PROCESS
     raise_if_cancelled()
-    proc = subprocess.Popen(args, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                            text=True, encoding="utf-8", errors="replace")
+    process_options = {"creationflags": getattr(subprocess, "CREATE_NO_WINDOW", 0)} if os.name == "nt" else {}
+    proc = subprocess.Popen(
+        args, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+        text=True, encoding="utf-8", errors="replace", **process_options
+    )
     with PROCESS_LOCK: ACTIVE_PROCESS = proc
     started = time.monotonic()
     try:
