@@ -2244,7 +2244,8 @@ class Handler(BaseHTTPRequestHandler):
                 self.send_json(400, {"error": str(exc)[:300]})
                 return
             message = "Google OAuth Desktop JSON saved locally. This is a one-time import; click Connect saved Google account when you are ready to sign in."
-            set_state(youtube_upload_status=message, notification={"kind": "info", "message": message})
+            # The page shows a local success toast; do not persist another toast in server state.
+            set_state(youtube_upload_status=message, notification=None)
             self.send_json(200, {"ok": True, "configured": True, "message": message})
             return
         if path == "/api/youtube/connect":
