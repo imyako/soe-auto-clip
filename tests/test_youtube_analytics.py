@@ -170,6 +170,42 @@ class YouTubeAnalyticsTests(unittest.TestCase):
         expected = (1 + 0.5) / len(global_reference)
         self.assertAlmostEqual(normalized["short-2"], expected)
 
+    def test_duration_normalization_prevents_short_clip_penalty(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "youtube_uploads.json"
+            import json
+            retentions = [30, 40, 50, 60, 70, 80]
+            durations = [12, 14, 15, 55, 56, 58]
+            for index, (retention, duration) in enumerate(zip(retentions, durations)):
+                record_uploaded_video(
+                    f"clip-{index}", f"video-{index}",
+                    style_tags=["funny"] if index < 3 else ["other"],
+                    clip_duration=duration,
+                    uploaded_at="2026-12-01T10:00:00+00:00",
+                    path=path,
+                )
+                data = json.loads(path.read_text(encoding="utf-8"))
+                item = data["videos"][f"clip-{index}"]
+                # Keep topic and posting-time peers equal so this test isolates
+                # the duration comparison.
+                item["topic_group"] = "gta6_general"
+                item["windows"] = {
+                    "first_7_reporting_days": {
+                        "status": "complete",
+                        "metrics": {
+                            "engagedViews": 600,
+                            "averageViewPercentage": retention,
+                            "likes": 60,
+                            "shares": 12,
+                        },
+                    }
+                }
+                path.write_text(json.dumps(data), encoding="utf-8")
+
+            adjustment, learned = performance_adjustment(["funny"], path)
+            self.assertEqual(learned, ["funny"])
+            self.assertAlmostEqual(adjustment, 0.0, delta=0.05)
+
     def test_performance_learning_waits_for_a_minimum_cohort(self):
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / "youtube_uploads.json"
