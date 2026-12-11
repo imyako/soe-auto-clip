@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import csv
 import hashlib
+import http.client
 import json
 import os
 import random
@@ -11,11 +12,13 @@ import subprocess
 import sys
 import time
 import tempfile
+import threading
 import urllib.error
 import urllib.request
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit
 
 OLLAMA_URL = "http://localhost:11434/api/generate"
 OLLAMA_MODEL = "qwen3.5:9b"
@@ -331,6 +334,8 @@ def read_audio_energy_profile(audio_path: Path) -> dict[str, Any]:
     """Read one-second RMS/peak windows through Rust, with a dependency-free Python fallback."""
     try:
         return audio_profile(audio_path)
+    except InterruptedError:
+        raise
     except Exception as exc:
         print(f"Audio event analysis unavailable ({exc}); continuing with transcript analysis.")
         return {"rms": [], "peak": [], "p90": 0.0}
@@ -384,6 +389,7 @@ def transcribe(audio_path: Path) -> tuple[list[SpeechSegment], list[dict[str, An
         word_rows: list[dict[str, Any]] = []
         # Iterating the generator performs the actual transcription.
         for seg in segments_iter:
+            check_process_cancelled()
             text = (seg.text or "").strip()
             if text:
                 segments.append(SpeechSegment(float(seg.start), float(seg.end), text))
@@ -402,7 +408,10 @@ def transcribe(audio_path: Path) -> tuple[list[SpeechSegment], list[dict[str, An
     try:
         print("Trying NVIDIA CUDA acceleration (float16)...")
         gpu_model = WhisperModel(WHISPER_MODEL, device="cuda", compute_type="float16")
+        check_process_cancelled()
         return run_model(gpu_model)
+    except InterruptedError:
+        raise
     except Exception as exc:
         try:
             del gpu_model
@@ -412,15 +421,20 @@ def transcribe(audio_path: Path) -> tuple[list[SpeechSegment], list[dict[str, An
         gc.collect()
         print(f"CUDA transcription unavailable ({str(exc)[:180]}). Falling back to CPU int8.")
         cpu_model = WhisperModel(WHISPER_MODEL, device="cpu", compute_type="int8")
+        check_process_cancelled()
         return run_model(cpu_model)
 
 
 def scene_boundaries(video: Path) -> list[float]:
     try:
+        check_process_cancelled()
         from scenedetect import detect, AdaptiveDetector
         print("\nDetecting scene changes (PySceneDetect)...")
         scenes = detect(str(video), AdaptiveDetector(), show_progress=True)
+        check_process_cancelled()
         return [float(start.get_seconds()) for start, _end in scenes[1:]]
+    except InterruptedError:
+        raise
     except Exception as exc:
         print(f"Scene detection skipped ({exc}). Transcript analysis will continue.")
         return []
@@ -620,6 +634,55 @@ def make_candidates(
     return candidates[:120]
 
 
+def _post_ollama_request(body: bytes) -> dict[str, Any]:
+    """Call local Ollama while keeping the scan thread responsive to cancellation."""
+    parsed = urlsplit(OLLAMA_URL)
+    if parsed.scheme != "http" or not parsed.hostname:
+        raise RuntimeError("SOE's local Ollama endpoint must use HTTP on a local host.")
+    connection = http.client.HTTPConnection(parsed.hostname, parsed.port or 80, timeout=240)
+    finished = threading.Event()
+    result: dict[str, Any] = {}
+
+    def send_request() -> None:
+        try:
+            connection.request(
+                "POST",
+                parsed.path or "/",
+                body=body,
+                headers={"Content-Type": "application/json"},
+            )
+            response = connection.getresponse()
+            result["status"] = response.status
+            result["body"] = response.read()
+        except Exception as exc:
+            result["error"] = exc
+        finally:
+            finished.set()
+            connection.close()
+
+    check_process_cancelled()
+    worker = threading.Thread(
+        target=send_request, name="SOE-local-AI-review", daemon=True
+    )
+    worker.start()
+    try:
+        while not finished.wait(0.2):
+            check_process_cancelled()
+        check_process_cancelled()
+    except InterruptedError:
+        # Closing the local HTTP connection aborts the in-flight request too.
+        connection.close()
+        raise
+
+    if "error" in result:
+        raise urllib.error.URLError(result["error"])
+    status = int(result.get("status", 0))
+    if status < 200 or status >= 300:
+        detail = bytes(result.get("body") or b"").decode("utf-8", errors="replace")
+        raise urllib.error.URLError(f"Local Ollama returned HTTP {status}: {detail[:400]}")
+    return json.loads(bytes(result.get("body") or b"{}").decode("utf-8"))
+
+
 def ask_ollama_to_rank(candidates: list[Candidate]) -> None:
     if not candidates:
         return
@@ -669,8 +732,7 @@ def ask_ollama_to_rank(candidates: list[Candidate]) -> None:
     )
     try:
         print(f"\nAsking local {OLLAMA_MODEL} to review the strongest moments...")
-        with urllib.request.urlopen(request, timeout=240) as response:
-            result = json.loads(response.read().decode("utf-8"))
+        result = _post_ollama_request(body)
         raw = result.get("response", "{}")
         parsed = json.loads(raw)
         by_id = {c.index: c for c in candidates}
