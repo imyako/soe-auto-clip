@@ -54,7 +54,7 @@ jobs:
         run: |
           python -m PyInstaller --noconfirm --clean --onefile --windowed --name SOE --add-data "twitch_auto.html;." --collect-all faster_whisper --collect-all ctranslate2 --collect-all tokenizers --collect-all huggingface_hub --collect-all googleapiclient --collect-all google_auth_oauthlib --collect-all google.auth --collect-all google.oauth2 --hidden-import soe_clip_factory --hidden-import soe_learning --hidden-import soe_youtube_analytics --hidden-import soe_youtube_uploader --hidden-import soe_music_trends --hidden-import soe_automation --hidden-import soe_paths soe_app.py
           if ($LASTEXITCODE -ne 0) { throw "PyInstaller failed to build SOE.exe." }
-          python -m PyInstaller --noconfirm --clean --onefile --console --name SOE-Updater soe_bootstrap.py
+          python -m PyInstaller --noconfirm --clean --onefile --windowed --name SOE-Updater soe_bootstrap.py
           if ($LASTEXITCODE -ne 0) { throw "PyInstaller failed to build SOE-Updater.exe." }
 
       - name: Bundle FFmpeg and yt-dlp
@@ -74,6 +74,14 @@ jobs:
           if (-not $ffmpeg -or -not $ffprobe) { throw "FFmpeg package did not contain ffmpeg.exe and ffprobe.exe." }
           Copy-Item $ffmpeg.FullName dist/tools/ffmpeg/ffmpeg.exe
           Copy-Item $ffprobe.FullName dist/tools/ffmpeg/ffprobe.exe
+          Get-ChildItem $ffmpeg.Directory.FullName -Filter "*.dll" -File | Copy-Item -Destination dist/tools/ffmpeg
+          $ffmpegRoot = $ffmpeg.Directory.Parent.FullName
+          $licenseFiles = Get-ChildItem $ffmpegRoot -Recurse -File | Where-Object { $_.Name -match "^(LICENSE|COPYING|README)" -and $_.Extension -in @(".txt", ".md", ".html") }
+          foreach ($license in $licenseFiles) {
+            $destination = Join-Path dist/tools/ffmpeg ("licenses/" + $license.Name)
+            New-Item -ItemType Directory -Force -Path (Split-Path $destination) | Out-Null
+            Copy-Item $license.FullName $destination -Force
+          }
 
       - name: Prepare installer metadata
         if: ${{ env.SKIP_RELEASE != 'true' }}
