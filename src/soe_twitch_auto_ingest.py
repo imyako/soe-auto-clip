@@ -1422,9 +1422,22 @@ class Handler(BaseHTTPRequestHandler):
                 ready = bool(candidate and candidate.is_file() and (
                     os.name == "nt" or os.access(candidate, os.X_OK)
                 ))
+                version = None
+                if ready and name in {"yt_dlp", "deno"}:
+                    try:
+                        version_result = subprocess.run(
+                            [str(candidate), "--version"], capture_output=True,
+                            text=True, encoding="utf-8", errors="replace", timeout=10,
+                            check=False,
+                        )
+                        if version_result.returncode == 0:
+                            version = (version_result.stdout or "").strip()[:80] or None
+                    except (OSError, subprocess.TimeoutExpired):
+                        version = None
                 tools_status[name] = {
                     "ready": ready,
                     "path": str(candidate) if candidate else None,
+                    "version": version,
                 }
             self.send_json(200, {
                 "platform": sys.platform,
@@ -1434,7 +1447,7 @@ class Handler(BaseHTTPRequestHandler):
                 "tools": tools_status,
                 "core": engine_status(),
                 "first_run_note": (
-                    "SOE is a self-contained Mac app, not a package installer. "
+                    "SOE is self-contained. Deno is bundled for current YouTube challenge solving. "
                     "The Whisper speech model downloads automatically when the first clip is edited."
                 ),
             })
