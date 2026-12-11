@@ -43,7 +43,7 @@ SOE brings source discovery, assisted editing, finished-clip review, publishing 
 | **Clip review** | Review one finished clip at a time. Keep and reject actions teach local style preferences; Delete removes the SOE export and generated sidecars, not the original source. |
 | **Publishing** | Prepares titles, descriptions, tags, and hashtags. YouTube uploads use the channel owner's own OAuth authorization and publishing approval checks. |
 | **Learning** | Separates creator keep/reject feedback from scan observations and mature, linked YouTube Analytics. Missing metrics are not treated as zero. |
-| **Native desktop** | Ships as a Windows installer and self-contained macOS app ZIPs, with bundled media utilities and a Rust-first core. |
+| **Native desktop** | Ships as a Windows installer and self-contained macOS app ZIPs, with bundled media utilities, Deno-backed YouTube discovery, and a Rust-first media core. |
 
 ## Manual scan by default
 
@@ -59,7 +59,7 @@ Scheduled scouting is optional and starts disabled. You can explicitly enable a 
 | **macOS — Apple Silicon** | [SOE-macOS-arm64.zip](https://github.com/imyako/soe-auto-clip/releases/latest/download/SOE-macOS-arm64.zip) | Extract, move `SOE.app` to Applications, then open it. |
 | **macOS — Intel** | [SOE-macOS-x64.zip](https://github.com/imyako/soe-auto-clip/releases/latest/download/SOE-macOS-x64.zip) | Extract, move `SOE.app` to Applications, then open it. |
 
-macOS packages are currently not notarized with a Developer ID certificate. On first launch, Finder may require Control-click → **Open**. The macOS app includes SOE, FFmpeg, FFprobe, yt-dlp, and the Rust core.
+macOS packages are currently not notarized with a Developer ID certificate. On first launch, Finder may require Control-click → **Open**. The macOS app includes SOE, FFmpeg, FFprobe, yt-dlp, Deno, and the Rust core.
 
 ## First run
 
@@ -74,7 +74,7 @@ macOS packages are currently not notarized with a Developer ID certificate. On f
 
 <img src="assets/soe-workflow.svg" alt="Static SOE product workflow: discover, analyze, edit, then review and publish" width="100%" />
 
-The Rust core handles media indexing, stream inspection, deterministic scoring, and FFmpeg orchestration. Python remains the integration layer for Whisper, local AI, OAuth, and platform APIs.
+The Rust core handles media indexing, FFprobe inspection, one-second PCM audio-energy profiling, batched transcript scoring, and FFmpeg orchestration. The desktop package also includes a pinned, checksum-verified Deno runtime for yt-dlp's current YouTube challenge-solving path. Python remains the integration layer for Whisper, local AI, OAuth, and platform APIs.
 
 ## Project structure
 
