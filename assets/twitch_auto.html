@@ -493,7 +493,9 @@ async function refreshStatus(){
    const discoverySummary=Object.keys(diagnostic).length
     ? "\nYouTube search diagnostics: "+(diagnostic.queries||0)+" completed queries, "+(diagnostic.entries_seen||0)+" raw entries, "+(diagnostic.accepted||0)+" eligible GTA VI candidates, "+(diagnostic.title_filtered||0)+" title-filtered."
     : "";
-   el("status").textContent=`${s.state.message}\n\nPublic videos/clips found: ${s.state.found||0}\nDownloaded: ${s.state.downloaded||0}\nEdited: ${s.state.processed||0}${discoverySummary}\nTwitch: ${s.connected?"connected (optional source)":"not connected (optional)"}\nLast updated: ${s.state.updated_at?new Date(s.state.updated_at).toLocaleString():"—"}${s.state.errors?.length?"\n\nNotes:\n"+s.state.errors.join("\n"):""}`;
+  const discovery=s.state.youtube_discovery_diagnostics||{};
+  const discoverySummary=Object.keys(discovery).length ? "\nYouTube discovery: "+(discovery.queries||0)+" queries · "+(discovery.entries_seen||0)+" raw entries · "+(discovery.accepted||0)+" eligible GTA VI candidates · "+(discovery.title_filtered||0)+" title-filtered." : "";
+  el("status").textContent=`${s.state.message}\n\nPublic videos/clips found: ${s.state.found||0}\nDownloaded: ${s.state.downloaded||0}\nEdited: ${s.state.processed||0}${discoverySummary}\nTwitch: ${s.connected?"connected (optional source)":"not connected (optional)"}\nLast updated: ${s.state.updated_at?new Date(s.state.updated_at).toLocaleString():"—"}${s.state.errors?.length?"\n\nNotes:\n"+s.state.errors.join("\n"):""}`;
   const activeScan=["running","searching","downloading","processing","cancelling"].includes(s.state.status);
   el("scan").disabled=activeScan;
   el("cancel").disabled=!activeScan||s.state.status==="cancelling";
