@@ -54,6 +54,7 @@ SCAN_MUTEX = threading.Lock()
 SCAN_RUNNING = False
 CANCEL_FILE = REVIEW_DIR / "soe_cancel.flag"
 ACTIVE_PROCESS: subprocess.Popen | None = None
+ACTIVE_PROCESSES: dict[int, subprocess.Popen] = {}
 PROCESS_LOCK = threading.Lock()
 SCAN_FINISHED = threading.Event()
 SCAN_FINISHED.set()
@@ -127,10 +128,12 @@ def stop_process_tree(proc: subprocess.Popen) -> None:
 
 
 def request_stop_process_tree(proc: subprocess.Popen) -> None:
-    """Start process-tree termination without blocking the dashboard's HTTP thread."""
+    """Terminate one subprocess and its descendants without blocking the UI."""
     if proc.poll() is not None:
         return
     if os.name == "nt":
+        # taskkill handles descendants; Popen.kill guarantees the tracked root
+        # is terminated even if taskkill is delayed or unavailable.
         try:
             subprocess.Popen(
                 ["taskkill", "/PID", str(proc.pid), "/T", "/F"],
@@ -139,10 +142,11 @@ def request_stop_process_tree(proc: subprocess.Popen) -> None:
                 creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
             )
         except OSError:
-            try:
-                proc.kill()
-            except Exception:
-                pass
+            pass
+        try:
+            proc.kill()
+        except Exception:
+            pass
     else:
         try:
             os.killpg(proc.pid, signal.SIGTERM)
@@ -155,31 +159,57 @@ def request_stop_process_tree(proc: subprocess.Popen) -> None:
                 pass
         else:
             def escalate() -> None:
-                time.sleep(0.75)
+                time.sleep(0.5)
                 if proc.poll() is None:
                     try:
                         os.killpg(proc.pid, signal.SIGKILL)
                     except (ProcessLookupError, PermissionError):
-                        pass
+                        try:
+                            proc.kill()
+                        except Exception:
+                            pass
             threading.Thread(
                 target=escalate, name="SOE-cancel-escalation", daemon=True
             ).start()
 
 
-def request_stop_active_process() -> bool:
-    """Terminate the currently observed yt-dlp/FFmpeg/native child immediately."""
+def request_stop_active_process() -> int:
+    """Terminate every active media/search subprocess owned by the scan."""
     with PROCESS_LOCK:
-        process = ACTIVE_PROCESS
-    if process is None or process.poll() is not None:
-        return False
-    request_stop_process_tree(process)
-    return True
+        processes = list(ACTIVE_PROCESSES.values())
+        if ACTIVE_PROCESS is not None and all(
+            item is not ACTIVE_PROCESS for item in processes
+        ):
+            processes.append(ACTIVE_PROCESS)
+    stopped = 0
+    for process in processes:
+        try:
+            if process.poll() is None:
+                request_stop_process_tree(process)
+                stopped += 1
+        except Exception:
+            # One inaccessible child must not prevent stopping the others.
+            continue
+    return stopped
 
 
-def observe_active_process(proc: subprocess.Popen | None) -> None:
+def observe_active_process(
+    proc: subprocess.Popen | None,
+    active: bool = True,
+) -> None:
+    """Register/unregister the exact child so overlapping media work cannot clear it."""
     global ACTIVE_PROCESS
     with PROCESS_LOCK:
-        ACTIVE_PROCESS = proc
+        if proc is None:
+            return
+        pid = int(proc.pid)
+        if active:
+            ACTIVE_PROCESSES[pid] = proc
+            ACTIVE_PROCESS = proc
+        else:
+            ACTIVE_PROCESSES.pop(pid, None)
+            if ACTIVE_PROCESS is proc:
+                ACTIVE_PROCESS = next(reversed(ACTIVE_PROCESSES.values()), None) if ACTIVE_PROCESSES else None
 
 
 def run_cancellable(args: list[str], timeout: int) -> subprocess.CompletedProcess:
@@ -193,7 +223,7 @@ def run_cancellable(args: list[str], timeout: int) -> subprocess.CompletedProces
         args, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
         text=True, encoding="utf-8", errors="replace", **process_options
     )
-    with PROCESS_LOCK: ACTIVE_PROCESS = proc
+    observe_active_process(proc, True)
     started = time.monotonic()
     try:
         while True:
@@ -216,8 +246,7 @@ def run_cancellable(args: list[str], timeout: int) -> subprocess.CompletedProces
             except subprocess.TimeoutExpired:
                 continue
     finally:
-        with PROCESS_LOCK:
-            if ACTIVE_PROCESS is proc: ACTIVE_PROCESS = None
+        observe_active_process(proc, False)
 
 
 def load_json(path: Path, fallback: Any) -> Any:
