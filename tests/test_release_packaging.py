@@ -44,8 +44,11 @@ class ReleasePackagingTests(unittest.TestCase):
 
     def test_release_stays_draft_until_all_platform_assets_are_present(self) -> None:
         workflow = (ROOT / ".github" / "workflows" / "release.yml").read_text(encoding="utf-8")
-        self.assertIn("draft: true", workflow)
-        self.assertIn("make_latest: false", workflow)
+        self.assertIn('gh release create $tag', workflow)
+        self.assertIn('--notes-file $notesPath', workflow)
+        self.assertIn('--draft', workflow)
+        self.assertIn('--target $target', workflow)
+        self.assertNotIn('softprops/action-gh-release', workflow)
         self.assertIn("needs: macos-package", workflow)
         self.assertIn("gh release edit \"$CURRENT_TAG\" --repo \"$REPOSITORY\" --draft=false --latest", workflow)
         self.assertIn("SOE-Setup.exe", workflow)
