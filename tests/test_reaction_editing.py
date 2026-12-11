@@ -10,7 +10,11 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
-from soe_clip_factory import build_vertical_video_filter, make_candidates
+from soe_clip_factory import (
+    Candidate, ask_ollama_to_rank, build_candidate_visual_contact_sheet,
+    build_vertical_video_filter, make_candidates, reaction_timeline_markers,
+    visual_candidate_is_acceptable,
+)
 from soe_facecam import is_corner_facecam_detection
 from soe_live_stream import LiveTwitchSession, SAMPLE_RATE, score_live_transcript
 
@@ -79,7 +83,7 @@ class ReactionEditingTests(unittest.TestCase):
         self.assertEqual(window["reaction_context"]["kind"], "streamer_reaction")
         self.assertIn("streamer reaction", window["reason"])
 
-    def test_reaction_candidates_replace_generic_gameplay_candidates_when_present(self) -> None:
+    def test_only_strong_creator_reaction_candidates_are_preserved(self) -> None:
         segments = [
             SimpleNamespace(start=12.0, end=15.0, text="No way! Oh my god!"),
             SimpleNamespace(start=45.0, end=50.0, text="We are driving down the street now."),
@@ -103,9 +107,8 @@ class ReactionEditingTests(unittest.TestCase):
 
         self.assertTrue(candidates)
         self.assertTrue(all("streamer_reaction" in item.style_tags for item in candidates))
-        self.assertTrue(all("streamer reaction" in item.reason for item in candidates))
 
-    def test_gameplay_windows_are_not_used_when_no_strong_reaction_exists(self) -> None:
+    def test_gameplay_windows_are_rejected_without_strong_reaction(self) -> None:
         segments = [
             SimpleNamespace(start=12.0, end=15.0, text="Jason and Lucia are walking together."),
             SimpleNamespace(start=45.0, end=50.0, text="We are driving down the street now."),
@@ -125,6 +128,159 @@ class ReactionEditingTests(unittest.TestCase):
             )
 
         self.assertEqual(candidates, [])
+
+    def test_visual_judge_rejects_gameplay_only_even_when_the_action_is_strong(self) -> None:
+        item = Candidate(
+            index=1, start=0, end=30, heuristic_score=70, ai_score=None,
+            final_score=70, reason="test", transcript="", style_tags=[],
+            audio_score=8,
+        )
+        breakdown = {
+            "hook": 13, "context": 10, "build": 10, "payoff": 16,
+            "emotion": 8, "standalone": 9, "pacing": 6, "integrity": 7,
+            "evidence": 5,
+        }
+        payload = {
+            "response": __import__("json").dumps({"rankings": [{
+                "id": 1, "keep": True, "visual_category": "action_highlight",
+                "visual_confidence": 0.91,
+                "visual_reason": "A clear police chase escalates into a crash.",
+                "score": 84, "breakdown": breakdown,
+                "reason": "Strong action with a clear payoff.",
+            }]}),
+        }
+        with patch(
+            "soe_clip_factory.build_candidate_visual_contact_sheet",
+            return_value=("ZmFrZS1pbWFnZQ==", [1]),
+        ), patch("soe_clip_factory._post_ollama_request", return_value=payload):
+            ask_ollama_to_rank([item], video=Path("gameplay.mp4"))
+        self.assertFalse(visual_candidate_is_acceptable(item))
+        self.assertEqual(item.visual_category, "rejected")
+        self.assertGreaterEqual(item.visual_confidence, 0.70)
+        self.assertIn("police chase", item.visual_reason)
+
+    def test_visual_judge_accepts_only_a_verified_creator_reaction_category(self) -> None:
+        item = Candidate(
+            index=3, start=0, end=30, heuristic_score=70, ai_score=None,
+            final_score=70, reason="test", transcript="No way! Oh my god!",
+            style_tags=["streamer_reaction"], audio_score=8,
+        )
+        payload = {
+            "response": __import__("json").dumps({"rankings": [{
+                "id": 3, "keep": True, "visual_category": "creator_reaction",
+                "visual_confidence": 0.91,
+                "visual_reason": "The streamer visibly reacts with surprise.",
+                "score": 84, "breakdown": {
+                    "hook": 13, "context": 10, "build": 10, "payoff": 16,
+                    "emotion": 8, "standalone": 9, "pacing": 6, "integrity": 7,
+                    "evidence": 5,
+                }, "reason": "A visible creator reaction matches the speech.",
+            }]}),
+        }
+        with patch(
+            "soe_clip_factory.build_candidate_visual_contact_sheet",
+            return_value=("ZmFrZS1pbWFnZQ==", [3]),
+        ), patch("soe_clip_factory._post_ollama_request", return_value=payload):
+            ask_ollama_to_rank([item], video=Path("reaction.mp4"))
+        self.assertTrue(visual_candidate_is_acceptable(item))
+        self.assertEqual(item.visual_category, "creator_reaction")
+
+    def test_visual_judge_rejects_ordinary_jason_lucia_story_setup(self) -> None:
+        item = Candidate(
+            index=4, start=0, end=30, heuristic_score=80, ai_score=None,
+            final_score=80, reason="test", transcript="Jason and Lucia are together.",
+            style_tags=["story"], audio_score=0,
+        )
+        payload = {
+            "response": __import__("json").dumps({"rankings": [{
+                "id": 4, "keep": False, "visual_category": "ordinary_story_scene",
+                "visual_confidence": 0.97,
+                "visual_reason": "The frames show a couple walking with no action or payoff.",
+                "score": 22, "breakdown": {
+                    "hook": 2, "context": 3, "build": 1, "payoff": 1,
+                    "emotion": 2, "standalone": 4, "pacing": 3, "integrity": 4,
+                    "evidence": 2,
+                }, "reason": "Routine story setup.",
+            }]}),
+        }
+        with patch(
+            "soe_clip_factory.build_candidate_visual_contact_sheet",
+            return_value=("ZmFrZS1pbWFnZQ==", [4]),
+        ), patch("soe_clip_factory._post_ollama_request", return_value=payload):
+            ask_ollama_to_rank([item], video=Path("story.mp4"))
+        self.assertFalse(visual_candidate_is_acceptable(item))
+        self.assertEqual(item.visual_category, "rejected")
+
+    def test_visual_review_failure_does_not_mark_a_candidate_acceptable(self) -> None:
+        item = Candidate(
+            index=2, start=0, end=30, heuristic_score=80, ai_score=None,
+            final_score=80, reason="test", transcript="", style_tags=[],
+            audio_score=1,
+        )
+        with patch(
+            "soe_clip_factory.build_candidate_visual_contact_sheet",
+            side_effect=RuntimeError("vision model unavailable"),
+        ):
+            ask_ollama_to_rank([item], video=Path("source.mp4"))
+        self.assertFalse(visual_candidate_is_acceptable(item))
+        self.assertEqual(item.visual_category, "unverified")
+
+    def test_reaction_timeline_marks_exact_phrase_timestamps_relative_to_clip(self) -> None:
+        words = [
+            {"start": 9.0, "end": 9.2, "word": "outside"},
+            {"start": 11.0, "end": 11.2, "word": "No"},
+            {"start": 11.25, "end": 11.6, "word": "way!"},
+            {"start": 21.0, "end": 21.2, "word": "later"},
+        ]
+        markers = reaction_timeline_markers(words, 10.0, 20.0)
+        self.assertEqual(markers, [{
+            "start": 1.0, "end": 1.6, "phrase": "no way",
+        }])
+
+    def test_reaction_timeline_ignores_gaps_between_phrase_words(self) -> None:
+        words = [
+            {"start": 11.0, "end": 11.2, "word": "Oh"},
+            {"start": 12.2, "end": 12.4, "word": "my"},
+            {"start": 12.5, "end": 12.8, "word": "god!"},
+        ]
+        self.assertEqual(reaction_timeline_markers(words, 10.0, 20.0), [])
+
+    def test_visual_contact_sheet_samples_each_candidate_window(self) -> None:
+        import base64
+        import cv2
+        import numpy as np
+
+        class FakeCapture:
+            def __init__(self, *_args):
+                self.timestamps = []
+            def isOpened(self):
+                return True
+            def get(self, prop):
+                if prop == cv2.CAP_PROP_FPS:
+                    return 30.0
+                if prop == cv2.CAP_PROP_FRAME_COUNT:
+                    return 900
+                return 0
+            def set(self, prop, value):
+                if prop == cv2.CAP_PROP_POS_MSEC:
+                    self.timestamps.append(value)
+                return True
+            def read(self):
+                return True, np.full((180, 320, 3), 90, dtype=np.uint8)
+            def release(self):
+                return None
+
+        capture = FakeCapture()
+        item = Candidate(
+            index=7, start=10, end=40, heuristic_score=70, ai_score=None,
+            final_score=70, reason="test", transcript="", style_tags=[],
+            audio_score=2,
+        )
+        with patch("cv2.VideoCapture", return_value=capture):
+            encoded, ids = build_candidate_visual_contact_sheet(Path("source.mp4"), [item])
+        self.assertEqual(ids, [7])
+        self.assertEqual(len(capture.timestamps), 4)
+        self.assertTrue(base64.b64decode(encoded).startswith(bytes((255, 216))))
 
     def test_facecam_detector_accepts_corner_webcam_but_rejects_gameplay_faces(self) -> None:
         self.assertTrue(is_corner_facecam_detection(30, 30, 90, 90, 1280, 720))

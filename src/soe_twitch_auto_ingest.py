@@ -44,9 +44,10 @@ YT_ARCHIVE_FILE = REVIEW_DIR / "youtube_download_archive.json"
 TWITCH_CLIP_ARCHIVE_FILE = REVIEW_DIR / "twitch_public_clip_archive.json"
 YT_DISCOVERY_QUERIES = [
     "GTA 6 streamer reactions facecam",
-    "GTA 6 streamers react funny moments",
-    "GTA 6 streamer rage scream surprise",
-    "GTA 6 roleplay streamer reactions",
+    "GTA 6 streamer reacts live funny moments",
+    "GTA 6 Twitch streamer rage surprise reaction",
+    "GTA 6 live streamer no way reaction",
+    "GTA 6 roleplay creator facecam reactions",
 ]
 SCAN_DAYS = 7
 LOCK = threading.Lock()
@@ -306,12 +307,19 @@ def is_reaction_source_candidate(item: dict[str, Any]) -> bool:
     description = str(item.get("description") or "").casefold()
     text = title + " " + description
     intent_terms = (
-        "streamer reaction", "streamer reacts", "streamer react", "reaction",
-        "reacts to", "reacted to", "facecam", "funny moments", "funny moment",
-        "rage", "screams", "screaming", "jump scare", "scared", "surprised",
-        "hilarious", "unexpected", "no way", "fails", "fail compilation",
-        "twitch clips", "stream highlights", "roleplay reaction", "gta rp",
+        "streamer reaction", "streamer reacts", "streamer react",
+        "creator reaction", "creator reacts", "reaction", "reacts to",
+        "reacted to", "facecam", "streamer", "streaming", "live stream",
+        "twitch", "streamer rage", "streamer screams", "streamer surprised",
+        "roleplay reaction", "gta rp streamer",
     )
+    low_value_terms = (
+        "jason and lucia are a couple", "relationship explained",
+        "official trailer", "teaser trailer", "update explained",
+        "release date", "review", "benchmark", "graphics comparison",
+    )
+    if any(term in title for term in low_value_terms):
+        return False
     return any(term in text for term in intent_terms)
 
 
@@ -1926,6 +1934,11 @@ class Handler(BaseHTTPRequestHandler):
                             "transcript": record.get("transcript") or "",
                             "reason": record.get("reason") or "",
                             "score_breakdown": record.get("score_breakdown") or {},
+                            "visual_category": record.get("visual_category") or "unverified",
+                            "visual_confidence": record.get("visual_confidence") or 0,
+                            "visual_reason": record.get("visual_reason") or "",
+                            "facecam": record.get("facecam") or {},
+                            "reaction_timeline": record.get("reaction_timeline") or [],
                             "music": record.get("music") or render_report.get("music") or {},
                             "technical_qa": technical_qa if isinstance(technical_qa, dict) else {},
                             "edit_recipe": record.get("edit_recipe") or render_report.get("edit_recipe") or {}
