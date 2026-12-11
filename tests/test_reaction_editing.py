@@ -12,7 +12,8 @@ sys.path.insert(0, str(ROOT / "src"))
 
 from soe_clip_factory import (
     Candidate, ask_ollama_to_rank, build_candidate_visual_contact_sheet,
-    build_vertical_video_filter, make_candidates, visual_candidate_is_acceptable,
+    build_vertical_video_filter, make_candidates, reaction_timeline_markers,
+    visual_candidate_is_acceptable,
 )
 from soe_facecam import is_corner_facecam_detection
 from soe_live_stream import LiveTwitchSession, SAMPLE_RATE, score_live_transcript
@@ -223,6 +224,26 @@ class ReactionEditingTests(unittest.TestCase):
             ask_ollama_to_rank([item], video=Path("source.mp4"))
         self.assertFalse(visual_candidate_is_acceptable(item))
         self.assertEqual(item.visual_category, "unverified")
+
+    def test_reaction_timeline_marks_exact_phrase_timestamps_relative_to_clip(self) -> None:
+        words = [
+            {"start": 9.0, "end": 9.2, "word": "outside"},
+            {"start": 11.0, "end": 11.2, "word": "No"},
+            {"start": 11.25, "end": 11.6, "word": "way!"},
+            {"start": 21.0, "end": 21.2, "word": "later"},
+        ]
+        markers = reaction_timeline_markers(words, 10.0, 20.0)
+        self.assertEqual(markers, [{
+            "start": 1.0, "end": 1.6, "phrase": "no way",
+        }])
+
+    def test_reaction_timeline_ignores_gaps_between_phrase_words(self) -> None:
+        words = [
+            {"start": 11.0, "end": 11.2, "word": "Oh"},
+            {"start": 12.2, "end": 12.4, "word": "my"},
+            {"start": 12.5, "end": 12.8, "word": "god!"},
+        ]
+        self.assertEqual(reaction_timeline_markers(words, 10.0, 20.0), [])
 
     def test_visual_contact_sheet_samples_each_candidate_window(self) -> None:
         import base64
