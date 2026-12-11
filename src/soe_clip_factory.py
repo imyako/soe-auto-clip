@@ -1930,6 +1930,7 @@ def process_twitch_clip(
                 "visual_category": candidate.visual_category,
                 "visual_confidence": candidate.visual_confidence,
                 "visual_reason": candidate.visual_reason,
+                "reaction_timeline": reaction_timeline_markers(words, 0.0, duration),
                 "music": (
                     json.loads(output_path.with_suffix(".render.json").read_text(encoding="utf-8")).get("music", {})
                     if output_path.with_suffix(".render.json").is_file() else {}
