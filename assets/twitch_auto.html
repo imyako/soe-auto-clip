@@ -522,11 +522,12 @@ function selectOutput(encodedClipId){
   ? '<div class="actionrow" style="margin-top:9px"><input id="ytlink_'+safeId+'" type="text" placeholder="Published YouTube URL or video ID" aria-label="YouTube video URL or ID" style="flex:1;min-width:160px;margin:0"><button onclick="linkYoutubeVideo(\''+encoded+'\')">Link published Short</button></div>'
   : "";
   el("studioClipActions").innerHTML=
-   '<div class="review-actions" aria-label="Clip review controls">'+
-   '<button type="button" class="reject" onclick="clipFeedback(\\'reject\\',\\''+tags+'\\',\\''+encoded+'\\')" title="Reject and move to the next clip">✕ Reject</button>'+
-   '<button type="button" class="delete" onclick="deleteOutput(\\''+encoded+'\\')" title="Delete this SOE export only">⌫ Delete</button>'+
-   '<button type="button" class="keep" onclick="clipFeedback(\\'keep\\',\\''+tags+'\\',\\''+encoded+'\\')" title="Keep and move to the next clip">♥ Keep</button>'+
-   '</div><div class="review-hint">← Reject · Delete removes the SOE export only · Keep →</div>'+manual;
+  el("studioClipActions").innerHTML =
+   `<div class="review-actions" aria-label="Clip review controls">
+    <button type="button" class="reject" onclick="clipFeedback('reject','${tags}','${encoded}')" title="Reject and move to the next clip">✕ Reject</button>
+    <button type="button" class="delete" onclick="deleteOutput('${encoded}')" title="Delete this SOE export only">⌫ Delete</button>
+    <button type="button" class="keep" onclick="clipFeedback('keep','${tags}','${encoded}')" title="Keep and move to the next clip">♥ Keep</button>
+   </div><div class="review-hint">← Reject · Delete removes the SOE export only · Keep →</div>`+manual;
  document.querySelectorAll(".studio-clip-card").forEach(card=>card.classList.toggle("selected",card.dataset.outputId===encodeURIComponent(clipId)));
  updateStudioTimeline();
 }
