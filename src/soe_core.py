@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import math
 import os
 import re
 import shutil
@@ -247,6 +248,164 @@ def _python_score_candidate(candidate: dict[str, Any]) -> dict[str, Any]:
         "score": round(max(0.0, min(100.0, score)), 6),
         "reason": ", ".join(reasons) if reasons else "dialogue density and pacing",
     }
+
+
+def _python_candidate_window_fallback(
+    duration: float,
+    clip_seconds: int,
+    segments: list[dict[str, Any]],
+    scene_times: list[float],
+    audio_profile: dict[str, Any],
+) -> list[dict[str, Any]]:
+    """Compatibility implementation matching the native candidate-window builder."""
+    duration = float(duration)
+    clip_seconds = int(clip_seconds)
+    if not math.isfinite(duration) or duration <= 0 or clip_seconds <= 0:
+        raise ValueError("Candidate-window duration and clip length must be positive.")
+    if duration <= clip_seconds:
+        return []
+
+    hop = max(10, min(18, clip_seconds // 3))
+    max_start = int(duration - clip_seconds)
+    starts = list(range(0, max_start + 1, hop))
+    if not starts or starts[-1] != max_start:
+        starts.append(max_start)
+
+    safe_segments = []
+    for row in segments:
+        try:
+            start = float(row["start"])
+            end = float(row["end"])
+            text = str(row.get("text") or "")
+        except (KeyError, TypeError, ValueError):
+            continue
+        text = text.strip()
+        if math.isfinite(start) and math.isfinite(end) and end > start and text:
+            safe_segments.append({"start": start, "end": end, "text": text})
+    safe_segments.sort(key=lambda row: row["start"])
+
+    safe_scenes = sorted(
+        float(value) for value in scene_times
+        if isinstance(value, (int, float)) and math.isfinite(float(value))
+    )
+    rms = []
+    for value in audio_profile.get("rms", []) if isinstance(audio_profile, dict) else []:
+        try:
+            number = float(value)
+        except (TypeError, ValueError):
+            continue
+        if math.isfinite(number):
+            rms.append(number)
+    try:
+        p90 = float(audio_profile.get("p90") or 0.0) if isinstance(audio_profile, dict) else 0.0
+    except (TypeError, ValueError):
+        p90 = 0.0
+    median = max(1.0, sorted(rms)[len(rms) // 2]) if rms else 1.0
+
+    windows = []
+    for index, start_value in enumerate(starts, 1):
+        start = float(start_value)
+        end = min(duration, start + clip_seconds)
+        transcript = " ".join(
+            row["text"] for row in safe_segments
+            if row["end"] > start and row["start"] < end
+        ).strip()
+        cuts = sum(1 for timestamp in safe_scenes if start < timestamp < end)
+
+        left = max(0, int(start))
+        right = min(len(rms), max(left + 1, int(end) + 1))
+        block = rms[left:right]
+        audio_score = 0.0
+        if block:
+            average = sum(block) / len(block)
+            peak = max(block)
+            score = min(12.0, max(0.0, math.log2(max(1.0, peak / median)) * 3.0))
+            score += min(5.0, max(0.0, (average / median - 1.0) * 2.0))
+            if p90 > 0.0 and peak >= p90:
+                score += 2.0
+            audio_score = round(min(18.0, score), 1)
+
+        windows.append({
+            "id": index,
+            "start": start,
+            "end": end,
+            "transcript": transcript,
+            "scene_changes": cuts,
+            "audio_score": audio_score,
+        })
+    return windows
+
+
+def build_candidate_windows(
+    duration: float,
+    clip_seconds: int,
+    segments: list[Any],
+    scene_times: list[float],
+    audio_profile: dict[str, Any] | None = None,
+) -> list[dict[str, Any]]:
+    """Assemble sliding transcript/scene/audio windows in Rust when available."""
+    profile = audio_profile if isinstance(audio_profile, dict) else {}
+    normalized_segments = []
+    for row in segments:
+        try:
+            if isinstance(row, dict):
+                start, end, text_value = row.get("start", 0.0), row.get("end", 0.0), row.get("text", "")
+            else:
+                start, end, text_value = row.start, row.end, row.text
+            normalized_segments.append({
+                "start": float(start), "end": float(end), "text": str(text_value or "")
+            })
+        except (AttributeError, TypeError, ValueError):
+            continue
+
+    payload = {
+        "duration": float(duration),
+        "clip_seconds": int(clip_seconds),
+        "segments": normalized_segments,
+        "scene_times": [float(value) for value in scene_times],
+        "audio_profile": {
+            "rms": [float(value) for value in profile.get("rms", [])],
+            "p90": float(profile.get("p90") or 0.0),
+        },
+    }
+    executable = _engine_executable()
+    if executable is not None:
+        try:
+            result = subprocess.run(
+                [str(executable), "build-candidate-windows"],
+                input=json.dumps(payload, ensure_ascii=False, allow_nan=False),
+                check=True, capture_output=True, text=True,
+                encoding="utf-8", errors="replace", timeout=45,
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0) if os.name == "nt" else 0,
+            )
+            windows = json.loads(result.stdout)
+            valid = (
+                isinstance(windows, list)
+                and all(
+                    isinstance(row, dict)
+                    and row.get("id") == index
+                    and isinstance(row.get("start"), (int, float))
+                    and math.isfinite(float(row["start"]))
+                    and isinstance(row.get("end"), (int, float))
+                    and math.isfinite(float(row["end"]))
+                    and isinstance(row.get("transcript"), str)
+                    and isinstance(row.get("scene_changes"), int)
+                    and row["scene_changes"] >= 0
+                    and isinstance(row.get("audio_score"), (int, float))
+                    and 0.0 <= float(row["audio_score"]) <= 18.0
+                    for index, row in enumerate(windows, 1)
+                )
+            )
+            if valid:
+                return windows
+        except (
+            OSError, subprocess.SubprocessError, json.JSONDecodeError,
+            TypeError, ValueError, OverflowError,
+        ):
+            pass
+    return _python_candidate_window_fallback(
+        duration, clip_seconds, normalized_segments, scene_times, profile
+    )
 
 
 def score_candidates(candidates: list[dict[str, Any]]) -> list[dict[str, Any]]:
