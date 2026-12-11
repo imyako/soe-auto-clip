@@ -12,16 +12,20 @@ import soe_twitch_auto_ingest as backend
 
 
 class DiscoveryTests(unittest.TestCase):
-    def test_source_filter_rejects_story_update_but_accepts_reaction_video(self):
-        self.assertFalse(backend.is_reaction_source_candidate({
+    def test_source_filter_accepts_gameplay_highlights_and_reactions_but_skips_update_setup(self):
+        self.assertFalse(backend.is_editorial_source_candidate({
             "title": "GTA 6 Jason and Lucia are a couple",
             "description": "A story scene showing the new update.",
         }))
-        self.assertFalse(backend.is_reaction_source_candidate({
+        self.assertFalse(backend.is_editorial_source_candidate({
             "title": "GTA 6 Just Got a New Update",
             "description": "New story and gameplay footage.",
         }))
-        self.assertTrue(backend.is_reaction_source_candidate({
+        self.assertTrue(backend.is_editorial_source_candidate({
+            "title": "GTA 6 best gameplay moments",
+            "description": "A wild police chase and unexpected crash.",
+        }))
+        self.assertTrue(backend.is_editorial_source_candidate({
             "title": "GTA 6 streamer reaction to a crazy police chase",
             "description": "Live facecam reaction.",
         }))
