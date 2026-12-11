@@ -3,6 +3,15 @@ param(
 )
 
 $ErrorActionPreference = "Stop"
+[Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+$pythonLauncher = Get-Command py.exe -ErrorAction SilentlyContinue
+if (-not $pythonLauncher) {
+    throw "Python 3.11 or newer is required. Install Python from https://www.python.org/downloads/windows/ and rerun INSTALL_SOE.bat."
+}
+& $pythonLauncher.Source -3 -c "import sys; raise SystemExit(0 if sys.version_info >= (3, 11) else 1)" 2>$null
+if ($LASTEXITCODE -ne 0) {
+    throw "SOE requires Python 3.11 or newer. Update Python and rerun INSTALL_SOE.bat."
+}
 $repoName = "imyako/soe-auto-clip"
 $apiUrl = "https://api.github.com/repos/$repoName/releases/latest"
 $headers = @{
