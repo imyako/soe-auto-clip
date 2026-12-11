@@ -12,11 +12,11 @@ class StartupLogTests(unittest.TestCase):
     def test_startup_traceback_uses_real_line_breaks(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             log_file = Path(temporary) / "logs" / "soe.log"
-            append_startup_exception_log(log_file, "Traceback (most recent call last):\\nRuntimeError: startup failed\\n")
+            append_startup_exception_log(log_file, "Traceback (most recent call last):\nRuntimeError: startup failed\n")
             content = log_file.read_text(encoding="utf-8")
-            self.assertIn("Traceback (most recent call last):\\nRuntimeError", content)
-            self.assertNotIn("\\\\n", content)
-            self.assertTrue(content.endswith("\\n"))
+            self.assertIn("Traceback (most recent call last):\nRuntimeError", content)
+            self.assertNotIn("\\n", content)
+            self.assertTrue(content.endswith("\n"))
 
     def test_legacy_manifest_paths_are_repaired_after_move(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
