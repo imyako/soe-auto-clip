@@ -50,7 +50,7 @@ jobs:
       - name: Compile Windows runtime sources
         shell: pwsh
         run: |
-          $files = @("soe_updater.py", "soe_setup.py", "soe_twitch_auto_ingest.py", "soe_clip_factory.py", "soe_youtube_uploader.py", "INSTALL_SOE.ps1")
+          $files = @("soe_updater.py", "soe_setup.py", "soe_twitch_auto_ingest.py", "soe_clip_factory.py", "soe_youtube_uploader.py")
           foreach ($file in $files) {
             if (-not (Test-Path $file)) { throw "Missing release file: $file" }
             python -m py_compile $file
