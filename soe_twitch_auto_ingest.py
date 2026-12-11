@@ -640,8 +640,13 @@ def enqueue_processed_outputs(platform: str, external_id: str, source_url: str,
                 "Edited with SOE. Confirm you have the rights and permissions needed "
                 "for all footage and audio before making this video public."
             )[:5000]
+            try:
+                clip_duration = max(0.0, float(record.get("end", 0)) - float(record.get("start", 0)))
+            except (TypeError, ValueError):
+                clip_duration = None
             payload = {
                 "file": str(output.resolve()),
+                "clip_id": str(record.get("clip_id") or job_id),
                 "title": title,
                 "description": description,
                 "tags": ["gaming", "gta", "grand theft auto", "highlights", "shorts"],
@@ -649,6 +654,9 @@ def enqueue_processed_outputs(platform: str, external_id: str, source_url: str,
                 "source_platform": platform,
                 "source_url": source_link,
                 "creator": creator,
+                "style_tags": record.get("style_tags") if isinstance(record.get("style_tags"), list) else [],
+                "clip_duration": clip_duration,
+                "editorial_score": record.get("editorial_potential_score"),
                 "_attempts": 0
             }
             temp = job.with_suffix(".tmp")
@@ -865,7 +873,10 @@ class Handler(BaseHTTPRequestHandler):
             return
         if parsed.path == "/api/learning":
             from soe_learning import learning_summary
-            self.send_json(200, learning_summary())
+            from soe_youtube_analytics import analytics_summary
+            summary = learning_summary()
+            summary["youtube_analytics"] = analytics_summary()
+            self.send_json(200, summary)
             return
         if parsed.path == "/api/automation":
             settings = load_automation_settings(AUTOMATION_SETTINGS_FILE)
@@ -951,9 +962,20 @@ class Handler(BaseHTTPRequestHandler):
                     for record in records if isinstance(records, list) else []:
                         if not isinstance(record, dict):
                             continue
+                        raw_path = Path(str(record.get("file") or manifest.parent.name)).expanduser()
+                        output_path = raw_path if raw_path.is_absolute() else ROOT / raw_path
+                        clip_id = str(record.get("clip_id") or hashlib.sha256(
+                            str(output_path.resolve()).encode("utf-8")
+                        ).hexdigest()[:24])
+                        try:
+                            clip_duration = max(0.0, float(record.get("end", 0)) - float(record.get("start", 0)))
+                        except (TypeError, ValueError):
+                            clip_duration = None
                         outputs.append({
-                            "name": Path(str(record.get("file") or manifest.parent.name)).name,
+                            "name": raw_path.name,
                             "path": str(record.get("file") or ""),
+                            "clip_id": clip_id,
+                            "duration": clip_duration,
                             "score": record.get("editorial_potential_score"),
                             "source": record.get("source") or {
                                 "platform": record.get("source_platform", "Local"),
@@ -1053,11 +1075,31 @@ class Handler(BaseHTTPRequestHandler):
                 self.send_json(400, {"error": "Clip tags must be a list."})
                 return
             try:
-                result = record_feedback(tags, choice, str(data.get("reason", "")))
+                result = record_feedback(
+                    tags, choice, str(data.get("reason", "")),
+                    clip_id=data.get("clip_id")
+                )
             except ValueError as exc:
                 self.send_json(400, {"error": str(exc)})
                 return
             self.send_json(200, result)
+            return
+        if path == "/api/learning/analytics/sync":
+            try:
+                from soe_youtube_analytics import analytics_summary, sync_analytics
+                before = analytics_summary()
+                if not before.get("linked_videos"):
+                    self.send_json(200, {
+                        **before,
+                        "message": "No SOE-uploaded clips are linked yet. Analytics sync will be available after SOE uploads a finished clip."
+                    })
+                    return
+                from soe_youtube_uploader import youtube_analytics_service
+                service = youtube_analytics_service()
+                result = sync_analytics(service)
+                self.send_json(200, result)
+            except Exception as exc:
+                self.send_json(400, {"error": str(exc)[:360]})
             return
         if path == "/api/connect":
             client_id = str(data.get("client_id", "")).strip()
