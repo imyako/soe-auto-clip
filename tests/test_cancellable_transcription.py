@@ -71,11 +71,11 @@ class CancellableTranscriptionTests(unittest.TestCase):
                 Path("fake-source.wav")
             )
 
-        self.assertEqual(self.chunk_sizes, [15 * 16000, 15 * 16000, 1 * 16000])
+        self.assertEqual(self.chunk_sizes, [5 * 16000, 5 * 16000, 5 * 16000, 5 * 16000, 5 * 16000, 5 * 16000, 1 * 16000])
         self.assertEqual(self.languages, [None, "en", "en"])
         self.assertEqual(language, "en")
-        self.assertEqual([round(item.start, 1) for item in segments], [0.1, 15.1, 30.1])
-        self.assertEqual([round(item["start"], 1) for item in words], [0.2, 15.2, 30.2])
+        self.assertEqual([round(item.start, 1) for item in segments], [0.1, 5.1, 10.1, 15.1, 20.1, 25.1, 30.1])
+        self.assertEqual([round(item["start"], 1) for item in words], [0.2, 5.2, 10.2, 15.2, 20.2, 25.2, 30.2])
 
     def test_cancel_between_windows_stops_before_transcribing_the_next_window(self):
         checks = 0
@@ -95,7 +95,7 @@ class CancellableTranscriptionTests(unittest.TestCase):
             with self.assertRaisesRegex(InterruptedError, "Scan cancelled by user"):
                 soe_clip_factory.transcribe(Path("fake-source.wav"))
 
-        self.assertEqual(self.chunk_sizes, [15 * 16000])
+        self.assertEqual(self.chunk_sizes, [5 * 16000])
 
 
 if __name__ == "__main__":
