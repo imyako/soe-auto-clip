@@ -2,23 +2,27 @@
 
 ## Current foundation
 
-- [x] Windows-first local app and dashboard.
-- [x] Public GTA source discovery and bounded download queue.
+- [x] Windows local desktop app and dashboard.
+- [ ] Validate Apple Silicon and Intel macOS app bundles on physical Macs.
+- [x] GTA 6-focused public source discovery and bounded download queue.
+- [x] Filter explicit GTA V-only YouTube titles and discover the Twitch GTA VI category only.
 - [x] Local transcript/audio/scene candidate analysis.
 - [x] Vertical clip rendering and output manifests.
+- [x] In-app finished-clip gallery with streamed video previews.
 - [x] YouTube OAuth client import and upload worker.
 - [x] Shorts chart discovery and recommendation panel.
 - [x] GTA-only local keep/reject preference learner.
 - [x] Written GTA editorial skill with story, caption, audio, rights, and technical QA standards.
 - [x] CI checks and verified Windows package workflow.
 - [x] Native Windows SOE executable and single-file installer build pipeline.
+- [ ] Validate Intel and Apple Silicon macOS app packaging workflow.
 - [x] Bundle FFmpeg, FFprobe, and yt-dlp so users do not install them separately.
 - [x] Separate installed binaries from user data; add checksum-verified automatic update bootstrap.
 - [x] Default to generated original music and automatic authorized upload; retain official Shorts music as an optional manual exception.
 
 ## P0 — Reliability before more features
 
-- [ ] Complete end-to-end Windows editing test with representative permitted GTA sources.
+- [ ] Complete end-to-end Windows and macOS editing tests with representative permitted GTA 6 sources.
 - [ ] Add a per-output technical QA record (ffprobe, duration, aspect ratio, audio, caption-safe bounds, duplicate check).
 - [ ] Persist candidate-level score breakdowns, stable output IDs, and edit recipes for every clip.
 - [ ] Fix all processing failure classes surfaced by diagnostic logs.
@@ -46,7 +50,7 @@
 - [ ] Generate alternate hooks and titles without misleading viewers.
 - [ ] Add duplicate detection across clips and source channels.
 
-## P3 — Expand beyond GTA
+## P3 — Expand beyond GTA 6
 
 - [ ] Generalize the taxonomy to gaming categories.
 - [ ] Add reactions and livestream formats.
