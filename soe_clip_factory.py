@@ -1,0 +1,848 @@
+from __future__ import annotations
+
+import csv
+import json
+import re
+import subprocess
+import sys
+import time
+import urllib.error
+import urllib.request
+from dataclasses import asdict, dataclass
+from pathlib import Path
+from typing import Any
+
+OLLAMA_URL = "http://localhost:11434/api/generate"
+OLLAMA_MODEL = "qwen3.5:9b"
+WHISPER_MODEL = "small"
+DEFAULT_CLIP_SECONDS = 45
+DEFAULT_CLIP_COUNT = 3
+OUTPUT_ROOT = Path(__file__).resolve().parent / "clips"
+INBOX_ROOT = Path(__file__).resolve().parent / "inbox"
+PROCESSED_FILE = Path(__file__).resolve().parent / "review_data" / "processed_sources.json"
+SUPPORTED_VIDEO = {".mp4", ".mov", ".mkv", ".webm", ".avi", ".m4v"}
+PREFERENCES_FILE = Path(__file__).resolve().parent / "review_data" / "preferences.json"
+
+HOOK_TERMS = {
+    "wait", "what", "bro", "look", "listen", "no way", "oh my god",
+    "are you serious", "that's crazy", "thats crazy", "insane", "unbelievable",
+    "i can't believe", "you won't believe", "watch this", "how did",
+    "why did", "secret", "finally", "never", "every time", "actually",
+    "caught", "exposed", "failed", "clutch", "craziest", "wild"
+}
+PAYOFF_TERMS = {
+    "because", "but then", "until", "turns out", "so i", "and then",
+    "the reason", "that's why", "thats why", "it worked", "he said",
+    "she said", "i realized", "we found", "and suddenly"
+}
+FILLER_OPENERS = ("and ", "but ", "so ", "because ", "then ", "uh ", "um ")
+
+
+@dataclass
+class SpeechSegment:
+    start: float
+    end: float
+    text: str
+
+
+@dataclass
+class Candidate:
+    index: int
+    start: float
+    end: float
+    heuristic_score: float
+    ai_score: float | None
+    final_score: float
+    reason: str
+    transcript: str
+    style_tags: list[str]
+    audio_score: float
+
+
+def run_checked(args: list[str], cwd: Path | None = None) -> subprocess.CompletedProcess:
+    return subprocess.run(
+        args, cwd=str(cwd) if cwd else None,
+        capture_output=True, text=True, encoding="utf-8", errors="replace",
+        check=True
+    )
+
+
+def ffprobe_duration(video: Path) -> float:
+    result = run_checked([
+        "ffprobe", "-v", "error", "-show_entries", "format=duration",
+        "-of", "default=noprint_wrappers=1:nokey=1", str(video)
+    ])
+    return float(result.stdout.strip())
+
+
+def extract_audio(video: Path, audio_path: Path) -> None:
+    run_checked([
+        "ffmpeg", "-y", "-i", str(video), "-vn", "-ac", "1",
+        "-ar", "16000", "-c:a", "pcm_s16le", str(audio_path)
+    ])
+
+
+
+def read_audio_energy_profile(audio_path: Path) -> dict[str, Any]:
+    """Read 1-second RMS/peak energy windows from the mono 16kHz WAV."""
+    try:
+        import numpy as np
+        import wave
+        with wave.open(str(audio_path), "rb") as wav:
+            channels = wav.getnchannels()
+            sample_width = wav.getsampwidth()
+            sample_rate = wav.getframerate()
+            frames = wav.getnframes()
+            raw = wav.readframes(frames)
+        if sample_width != 2:
+            return {"rms": [], "peak": [], "p90": 0.0}
+        samples = np.frombuffer(raw, dtype=np.int16)
+        if channels > 1:
+            samples = samples.reshape(-1, channels).mean(axis=1).astype(np.int16)
+        per_second = max(1, sample_rate)
+        rms_values, peak_values = [], []
+        for offset in range(0, len(samples), per_second):
+            block = samples[offset:offset + per_second].astype(np.float32)
+            if block.size == 0:
+                continue
+            rms = float(np.sqrt(np.mean(block * block)))
+            peak = float(np.max(np.abs(block)))
+            rms_values.append(rms)
+            peak_values.append(peak)
+        p90 = float(np.percentile(rms_values, 90)) if rms_values else 0.0
+        return {"rms": rms_values, "peak": peak_values, "p90": p90}
+    except Exception as exc:
+        print(f"Audio event analysis unavailable ({exc}); continuing with transcript analysis.")
+        return {"rms": [], "peak": [], "p90": 0.0}
+
+
+def score_audio_window(profile: dict[str, Any], start: float, end: float) -> float:
+    """Score relative audio energy peaks; this helps catch shouts, impacts and chaos."""
+    rms = profile.get("rms", [])
+    if not rms:
+        return 0.0
+    left = max(0, int(start))
+    right = min(len(rms), max(left + 1, int(end) + 1))
+    block = rms[left:right]
+    if not block:
+        return 0.0
+    import math
+    median = float(sorted(rms)[len(rms) // 2]) if rms else 0.0
+    p90 = float(profile.get("p90", 0.0))
+    avg = sum(block) / len(block)
+    peak = max(block)
+    # Compare against the recording's own baseline so loud streams do not win
+    # solely because the microphone gain is high.
+    baseline = max(1.0, median)
+    peak_ratio = peak / baseline
+    avg_ratio = avg / baseline
+    score = min(12.0, max(0.0, math.log2(max(1.0, peak_ratio)) * 3.0))
+    score += min(5.0, max(0.0, (avg_ratio - 1.0) * 2.0))
+    if p90 > 0 and peak >= p90:
+        score += 2.0
+    return round(min(18.0, score), 1)
+
+
+def transcribe(audio_path: Path) -> tuple[list[SpeechSegment], list[dict[str, Any]], str]:
+    try:
+        from faster_whisper import WhisperModel
+    except ImportError as exc:
+        raise RuntimeError(
+            "faster-whisper is not installed in this environment. "
+            "Activate the SOE virtual environment and install requirements."
+        ) from exc
+
+    print(f"\nLoading Faster-Whisper '{WHISPER_MODEL}' on CPU (int8)...")
+    print("The first run downloads the Whisper model. This is separate from Ollama.")
+    model = WhisperModel(WHISPER_MODEL, device="cpu", compute_type="int8")
+    segments_iter, info = model.transcribe(
+        str(audio_path),
+        beam_size=3,
+        word_timestamps=True,
+        vad_filter=True,
+        condition_on_previous_text=False
+    )
+    segments: list[SpeechSegment] = []
+    word_rows: list[dict[str, Any]] = []
+    # Iterating the generator performs the actual transcription.
+    for seg in segments_iter:
+        text = (seg.text or "").strip()
+        if text:
+            segments.append(SpeechSegment(float(seg.start), float(seg.end), text))
+        for word in (seg.words or []):
+            token = (word.word or "").strip()
+            if token:
+                word_rows.append({
+                    "start": float(word.start),
+                    "end": float(word.end),
+                    "word": token
+                })
+    language = getattr(info, "language", "unknown")
+    return segments, word_rows, language
+
+
+def scene_boundaries(video: Path) -> list[float]:
+    try:
+        from scenedetect import detect, AdaptiveDetector
+        print("\nDetecting scene changes (PySceneDetect)...")
+        scenes = detect(str(video), AdaptiveDetector(), show_progress=True)
+        return [float(start.get_seconds()) for start, _end in scenes[1:]]
+    except Exception as exc:
+        print(f"Scene detection skipped ({exc}). Transcript analysis will continue.")
+        return []
+
+
+def score_transcript(text: str, duration: float, scene_changes: int) -> tuple[float, str]:
+    lower = re.sub(r"\s+", " ", text.lower()).strip()
+    words = re.findall(r"\b[\w']+\b", lower)
+    count = len(words)
+    if not lower or count < 12:
+        return 0.0, "Too little dialogue"
+
+    rate = count / max(duration, 1) * 60.0
+    score = 35.0
+    reasons: list[str] = []
+
+    hook_hits = [term for term in HOOK_TERMS if term in lower]
+    payoff_hits = [term for term in PAYOFF_TERMS if term in lower]
+    questions = lower.count("?")
+    exclamations = lower.count("!")
+    second_person = sum(1 for w in words if w in {"you", "your", "you're", "youre"})
+    repeated = len(set(words)) / max(count, 1)
+
+    if hook_hits:
+        score += min(20, 7 + 3 * (len(hook_hits) - 1))
+        reasons.append("strong hook language")
+    if payoff_hits:
+        score += min(12, 5 + 2 * (len(payoff_hits) - 1))
+        reasons.append("story/payoff language")
+    if questions:
+        score += min(8, questions * 3)
+        reasons.append("curiosity/questions")
+    if exclamations:
+        score += min(5, exclamations * 1.5)
+        reasons.append("high-energy phrasing")
+    if second_person >= 3:
+        score += 4
+        reasons.append("direct audience address")
+    if 85 <= rate <= 190:
+        score += 12
+        reasons.append("lively speech pace")
+    elif 60 <= rate < 85 or 190 < rate <= 220:
+        score += 6
+    elif rate < 45:
+        score -= 8
+    if count >= 55:
+        score += 5
+    if count > 150:
+        score -= 5
+    if repeated > 0.88:
+        score -= 5
+    if lower.startswith(FILLER_OPENERS):
+        score -= 5
+    if scene_changes:
+        score += min(6, scene_changes * 1.2)
+        reasons.append("visual scene changes")
+
+    score = max(0.0, min(100.0, score))
+    return score, ", ".join(reasons) if reasons else "dialogue density and pacing"
+
+
+
+def infer_style_tags(text: str, duration: float, scene_changes: int) -> list[str]:
+    lower = text.lower()
+    tags: list[str] = []
+    rules = {
+        "funny": ["lol", "lmao", "haha", "hilarious", "funny", "joke", "bruh"],
+        "reaction": ["oh my god", "no way", "what", "bro", "wait", "look at"],
+        "surprise": ["no way", "insane", "unbelievable", "what the", "i can't believe"],
+        "story": ["then", "because", "until", "turns out", "and suddenly", "the reason"],
+        "clutch": ["clutch", "last second", "barely", "1 hp", "one hp", "saved"],
+        "fail": ["fail", "failed", "died", "crashed", "mistake", "missed", "lost"],
+        "rage": ["rage", "angry", "mad", "pissed", "furious"],
+        "suspense": ["wait for it", "what happens", "almost", "until", "don't move"],
+        "gta_style": ["gta", "grand theft auto", "los santos"],
+        "roblox_style": ["roblox", "obby", "blox"]
+    }
+    for tag, terms in rules.items():
+        if any(term in lower for term in terms):
+            tags.append(tag)
+    words = re.findall(r"\b[\w']+\b", lower)
+    rate = len(words) / max(duration, 1) * 60.0
+    if rate >= 130 or "!" in text:
+        tags.append("high_energy")
+    if scene_changes >= 3:
+        tags.append("pacing")
+    return list(dict.fromkeys(tags))[:8]
+
+
+def apply_review_preferences(candidates: list[Candidate]) -> None:
+    try:
+        data = json.loads(PREFERENCES_FILE.read_text(encoding="utf-8"))
+        tag_stats = data.get("tags", {})
+    except (OSError, json.JSONDecodeError, AttributeError):
+        return
+    for candidate in candidates:
+        adjustment = 0.0
+        for tag in candidate.style_tags:
+            stat = tag_stats.get(tag, {})
+            likes = max(0, int(stat.get("likes", 0)))
+            dislikes = max(0, int(stat.get("dislikes", 0)))
+            total = likes + dislikes
+            if total:
+                # Smoothed preference: one vote cannot dominate the ranking.
+                preference = (likes - dislikes) / (total + 2.0)
+                adjustment += preference * 4.0
+        adjustment = max(-12.0, min(12.0, adjustment))
+        candidate.final_score = round(max(0.0, min(100.0, candidate.final_score + adjustment)), 1)
+        if adjustment > 1:
+            candidate.reason += " · matches your SOE taste profile"
+        elif adjustment < -1:
+            candidate.reason += " · lower match to your SOE taste profile"
+    candidates.sort(key=lambda c: c.final_score, reverse=True)
+
+
+def make_candidates(
+    segments: list[SpeechSegment],
+    duration: float,
+    clip_seconds: int,
+    scene_times: list[float],
+    audio_profile: dict[str, Any] | None = None
+) -> list[Candidate]:
+    if duration <= clip_seconds:
+        raise RuntimeError(
+            f"This video is {duration:.1f}s long; it must be longer than "
+            f"the requested {clip_seconds}s clip length."
+        )
+
+    # Generate regular windows so the search covers the full recording without
+    # creating thousands of nearly identical candidate clips.
+    hop = max(10, min(18, clip_seconds // 3))
+    start_times = list(range(0, max(1, int(duration - clip_seconds) + 1), hop))
+    if duration - clip_seconds not in start_times:
+        start_times.append(int(duration - clip_seconds))
+
+    candidates: list[Candidate] = []
+    for start in start_times:
+        end = min(duration, start + clip_seconds)
+        spoken = [s for s in segments if s.end > start and s.start < end]
+        transcript = " ".join(s.text for s in spoken).strip()
+        cuts = sum(1 for t in scene_times if start < t < end)
+        audio_score = score_audio_window(audio_profile or {}, start, end)
+        if transcript:
+            score, reason = score_transcript(transcript, end - start, cuts)
+        else:
+            # Gameplay-only windows can still qualify through audio peaks and scene changes.
+            score = 18.0 if (audio_score >= 7 or cuts >= 4) else 0.0
+            reason = "gameplay audio peaks" if audio_score >= 7 else "frequent scene changes"
+        score = min(100.0, score + audio_score)
+        if audio_score >= 7:
+            reason += ", strong audio events"
+        if score <= 0:
+            continue
+        candidates.append(Candidate(
+            index=len(candidates) + 1,
+            start=float(start),
+            end=float(end),
+            heuristic_score=round(score, 1),
+            ai_score=None,
+            final_score=round(score, 1),
+            reason=reason,
+            transcript=transcript,
+            style_tags=infer_style_tags(transcript, end - start, cuts),
+            audio_score=audio_score
+        ))
+
+    candidates.sort(key=lambda c: c.heuristic_score, reverse=True)
+    # Keep AI review bounded even for multi-hour streams.
+    return candidates[:120]
+
+
+def ask_ollama_to_rank(candidates: list[Candidate]) -> None:
+    if not candidates:
+        return
+    compact = [
+        {"id": c.index, "transcript": c.transcript[:900], "initial_score": c.heuristic_score,
+         "style_tags": c.style_tags, "audio_event_score": c.audio_score}
+        for c in candidates if c.transcript
+    ][:15]
+    if not compact:
+        return
+    prompt = (
+        "You are an editor selecting self-contained short-form video moments. "
+        "Evaluate each transcript for: immediate hook, understandable context, "
+        "clear payoff or interesting moment, emotional energy, and whether it can "
+        "stand alone without misleading edits. Do not claim you can predict virality. "
+        "Give a relative editorial-potential score from 0 to 100. Penalize clips that "
+        "start mid-thought or lack a payoff. Return JSON only as "
+        '{"rankings":[{"id":1,"score":80,"reason":"short reason"}]}. '
+        "Candidates:\n" + json.dumps(compact, ensure_ascii=False)
+    )
+    body = json.dumps({
+        "model": OLLAMA_MODEL,
+        "prompt": prompt,
+        "stream": False,
+        "format": "json",
+        "options": {"temperature": 0.1, "num_ctx": 8192}
+    }).encode("utf-8")
+    request = urllib.request.Request(
+        OLLAMA_URL, data=body, headers={"Content-Type": "application/json"}
+    )
+    try:
+        print(f"\nAsking local {OLLAMA_MODEL} to review the strongest moments...")
+        with urllib.request.urlopen(request, timeout=240) as response:
+            result = json.loads(response.read().decode("utf-8"))
+        raw = result.get("response", "{}")
+        parsed = json.loads(raw)
+        by_id = {c.index: c for c in candidates}
+        for item in parsed.get("rankings", []):
+            candidate = by_id.get(int(item.get("id", -1)))
+            if candidate:
+                ai_score = max(0.0, min(100.0, float(item.get("score", 0))))
+                candidate.ai_score = round(ai_score, 1)
+                candidate.final_score = round(
+                    candidate.heuristic_score * 0.45 + ai_score * 0.55, 1
+                )
+                candidate.reason = str(item.get("reason", candidate.reason))[:240]
+    except (urllib.error.URLError, TimeoutError, ValueError, KeyError, TypeError) as exc:
+        print(f"Local AI review unavailable; keeping transcript-based ranking. ({exc})")
+    candidates.sort(key=lambda c: c.final_score, reverse=True)
+
+
+def select_non_overlapping(candidates: list[Candidate], count: int) -> list[Candidate]:
+    selected: list[Candidate] = []
+    for candidate in candidates:
+        if all(
+            candidate.end <= chosen.start or candidate.start >= chosen.end
+            for chosen in selected
+        ):
+            selected.append(candidate)
+        if len(selected) >= count:
+            break
+    return selected
+
+
+def ass_time(seconds: float) -> str:
+    seconds = max(0.0, seconds)
+    hours = int(seconds // 3600)
+    minutes = int((seconds % 3600) // 60)
+    secs = seconds % 60
+    return f"{hours}:{minutes:02d}:{secs:05.2f}"
+
+
+def ass_escape(text: str) -> str:
+    return text.replace("\\", r"\\").replace("{", r"\{").replace("}", r"\}")
+
+
+def write_ass(words: list[dict[str, Any]], clip: Candidate, path: Path) -> None:
+    local_words = [
+        {"start": w["start"] - clip.start, "end": w["end"] - clip.start, "word": w["word"]}
+        for w in words
+        if w["end"] > clip.start and w["start"] < clip.end
+    ]
+    groups: list[list[dict[str, Any]]] = []
+    current: list[dict[str, Any]] = []
+    for word in local_words:
+        if word["end"] <= 0 or word["start"] >= clip.end - clip.start:
+            continue
+        if current:
+            gap = word["start"] - current[-1]["end"]
+            previous = current[-1]["word"]
+            if len(current) >= 4 or gap > 0.55 or re.search(r"[.!?]$", previous):
+                groups.append(current)
+                current = []
+        current.append(word)
+    if current:
+        groups.append(current)
+
+    header = """[Script Info]
+ScriptType: v4.00+
+PlayResX: 1080
+PlayResY: 1920
+ScaledBorderAndShadow: yes
+WrapStyle: 2
+
+[V4+ Styles]
+Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
+Style: Default,Arial,62,&H00FFFFFF,&H0000D7FF,&H00101010,&H90000000,-1,0,0,0,100,100,0,0,1,5,2,2,65,65,300,1
+
+[Events]
+Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
+"""
+    lines = [header]
+    for group in groups:
+        text = " ".join(ass_escape(w["word"]) for w in group)
+        start = max(0.0, group[0]["start"])
+        end = min(clip.end - clip.start, group[-1]["end"] + 0.08)
+        if end <= start:
+            continue
+        lines.append(
+            f"Dialogue: 0,{ass_time(start)},{ass_time(end)},Default,,0,0,0,,{text}\n"
+        )
+    path.write_text("".join(lines), encoding="utf-8-sig")
+
+
+def export_clip(video: Path, clip: Candidate, words: list[dict[str, Any]], index: int, out_dir: Path) -> Path:
+    ass_name = f"clip_{index:02d}.ass"
+    ass_path = out_dir / ass_name
+    write_ass(words, clip, ass_path)
+    output_path = out_dir / f"SOE_clip_{index:02d}.mp4"
+
+    # Preserve the complete horizontal gameplay frame in a centered foreground;
+    # use a blurred full-screen duplicate as the vertical background.
+    filter_complex = (
+        "[0:v]split=2[bg][fg];"
+        "[bg]scale=1080:1920:force_original_aspect_ratio=increase,"
+        "crop=1080:1920,gblur=sigma=24:steps=2,eq=brightness=-0.12:saturation=0.78[bgv];"
+        "[fg]scale=1080:1080:force_original_aspect_ratio=decrease:flags=lanczos[fgv];"
+        "[bgv][fgv]overlay=(W-w)/2:(H-h)/2,"
+        f"subtitles={ass_name}:original_size=1080x1920[v]"
+    )
+    cmd = [
+        "ffmpeg", "-y", "-ss", f"{clip.start:.3f}", "-i", str(video),
+        "-t", f"{clip.end - clip.start:.3f}",
+        "-filter_complex", filter_complex,
+        "-map", "[v]", "-map", "0:a?",
+        "-c:v", "h264_nvenc", "-preset", "p5", "-cq", "21",
+        "-c:a", "aac", "-b:a", "192k",
+        "-movflags", "+faststart", str(output_path)
+    ]
+    try:
+        run_checked(cmd, cwd=out_dir)
+    except subprocess.CalledProcessError as exc:
+        # Fallback is useful if NVENC is present in FFmpeg but not usable on this
+        # particular driver/runtime. Keep the failure details out of the user's way.
+        error = (exc.stderr or "")[-1200:]
+        print("NVENC render failed; retrying this clip with x264...")
+        if error:
+            print(error)
+        fallback = cmd.copy()
+        encoder_index = fallback.index("h264_nvenc")
+        fallback[encoder_index] = "libx264"
+        fallback[fallback.index("p5")] = "veryfast"
+        fallback[fallback.index("21")] = "20"
+        run_checked(fallback, cwd=out_dir)
+    return output_path
+
+
+def write_report(candidates: list[Candidate], path: Path) -> None:
+    with path.open("w", newline="", encoding="utf-8-sig") as handle:
+        writer = csv.writer(handle)
+        writer.writerow([
+            "rank", "start_seconds", "end_seconds", "editorial_potential",
+            "heuristic_score", "local_ai_score", "audio_event_score", "reason", "transcript"
+        ])
+        for rank, c in enumerate(candidates, 1):
+            writer.writerow([
+                rank, round(c.start, 2), round(c.end, 2), c.final_score,
+                c.heuristic_score, c.ai_score, c.audio_score, c.reason, c.transcript
+            ])
+
+
+
+
+def process_twitch_clip(video: Path, broadcaster_name: str, clip_id: str,
+                        source_url: str = "", source_title: str = "",
+                        source_platform: str = "Twitch") -> bool:
+    """Polish a short source clip (typically 5-65 sec) as a vertical short."""
+    video = video.resolve()
+    if not video.is_file():
+        print(f"{source_platform} source file missing: {video}")
+        return False
+
+    safe_broadcaster = re.sub(r"[^A-Za-z0-9_-]+", "_", broadcaster_name).strip("_") or "channel"
+    safe_clip = re.sub(r"[^A-Za-z0-9_-]+", "_", clip_id).strip("_") or video.stem
+    safe_platform = re.sub(r"[^A-Za-z0-9_-]+", "_", source_platform).strip("_") or "Source"
+    out_dir = OUTPUT_ROOT / f"{safe_platform}_{safe_broadcaster}_{safe_clip}"
+    out_dir.mkdir(parents=True, exist_ok=True)
+    duration = ffprobe_duration(video)
+    if duration < 5 or duration > 65:
+        print(f"Skipping {source_platform} clip with unsupported duration: {duration:.1f}s")
+        return False
+
+    try:
+        audio_path = out_dir / "source_audio_16k.wav"
+        print(f"\nPolishing {source_platform} clip: {source_title or video.name} ({duration:.1f}s)")
+        extract_audio(video, audio_path)
+        segments, words, language = transcribe(audio_path)
+        audio_profile = read_audio_energy_profile(audio_path)
+        scene_times = scene_boundaries(video)
+        transcript = " ".join(s.text for s in segments).strip()
+        audio_score = score_audio_window(audio_profile, 0, duration)
+        if transcript:
+            score, reason = score_transcript(transcript, duration, len(scene_times))
+        else:
+            score = 16.0 if audio_score >= 6 or len(scene_times) >= 2 else 8.0
+            reason = "short gameplay moment; audio/scene analysis"
+        score = max(0.0, min(100.0, score + audio_score))
+        tags = infer_style_tags(transcript, duration, len(scene_times))
+        candidate = Candidate(
+            index=1,
+            start=0.0,
+            end=float(duration),
+            heuristic_score=round(score, 1),
+            ai_score=None,
+            final_score=round(score, 1),
+            reason=reason,
+            transcript=transcript,
+            style_tags=tags,
+            audio_score=audio_score
+        )
+        if transcript:
+            ask_ollama_to_rank([candidate])
+        apply_review_preferences([candidate])
+        ass_path = out_dir / "clip_01.ass"
+        output_path = export_clip(video, candidate, words, 1, out_dir)
+        (out_dir / "selected_clips.json").write_text(
+            json.dumps([{
+                "file": str(output_path),
+                "start": 0.0,
+                "end": duration,
+                "editorial_potential_score": candidate.final_score,
+                "heuristic_score": candidate.heuristic_score,
+                "audio_event_score": candidate.audio_score,
+                "reason": candidate.reason,
+                "transcript": candidate.transcript,
+                "style_tags": candidate.style_tags,
+                "source_platform": source_platform,
+                "source_url": source_url,
+                "source_title": source_title,
+                "creator": broadcaster_name,
+                "source_id": clip_id,
+                "processing_note": "SOE processed this source for local evaluation. Confirm permission and applicable platform terms before redistribution."
+            }], indent=2, ensure_ascii=False),
+            encoding="utf-8"
+        )
+        print(f"Created vertical GTA/gaming short: {output_path}")
+        return True
+    except Exception as exc:
+        print(f"Could not polish {source_platform} clip {clip_id}: {exc}")
+        return False
+
+
+def source_fingerprint(video: Path) -> str:
+    stat = video.stat()
+    return f"{str(video.resolve()).lower()}|{stat.st_size}|{stat.st_mtime_ns}"
+
+
+def load_processed() -> dict[str, Any]:
+    try:
+        data = json.loads(PROCESSED_FILE.read_text(encoding="utf-8"))
+        return data if isinstance(data, dict) else {}
+    except (OSError, json.JSONDecodeError):
+        return {}
+
+
+def save_processed(data: dict[str, Any]) -> None:
+    PROCESSED_FILE.parent.mkdir(parents=True, exist_ok=True)
+    PROCESSED_FILE.write_text(json.dumps(data, indent=2), encoding="utf-8")
+
+
+def process_video(video: Path, clip_seconds: int = DEFAULT_CLIP_SECONDS,
+                  clip_count: int = DEFAULT_CLIP_COUNT,
+                  source_metadata: dict[str, Any] | None = None) -> bool:
+    video = video.resolve()
+    if not video.is_file() or video.suffix.lower() not in SUPPORTED_VIDEO:
+        return False
+
+    out_dir = OUTPUT_ROOT / video.stem
+    out_dir.mkdir(parents=True, exist_ok=True)
+    audio_path = out_dir / "source_audio_16k.wav"
+
+    try:
+        duration = ffprobe_duration(video)
+        print(f"\n{'=' * 64}")
+        print(f"SOE GTA CLIP FACTORY: {video.name}")
+        print(f"Duration: {duration / 60:.1f} minutes")
+        print("Extracting streamer audio...")
+        extract_audio(video, audio_path)
+
+        print("Analyzing dialogue and speech timestamps...")
+        segments, words, language = transcribe(audio_path)
+        print(f"Transcribed {len(segments)} speech segments. Language: {language}")
+
+        print("Measuring audio peaks for reactions, impacts and gameplay events...")
+        audio_profile = read_audio_energy_profile(audio_path)
+
+        print("Detecting visual scene changes...")
+        scene_times = scene_boundaries(video)
+
+        (out_dir / "transcript.json").write_text(
+            json.dumps({
+                "source": str(video),
+                "duration_seconds": duration,
+                "language": language,
+                "segments": [asdict(s) for s in segments],
+                "words": words,
+                "audio_event_profile": {
+                    "seconds_analyzed": len(audio_profile.get("rms", [])),
+                    "p90_rms": audio_profile.get("p90", 0)
+                },
+                "scene_change_count": len(scene_times)
+            }, indent=2, ensure_ascii=False),
+            encoding="utf-8"
+        )
+
+        candidates = make_candidates(
+            segments, duration, clip_seconds, scene_times, audio_profile
+        )
+        if not candidates:
+            raise RuntimeError(
+                "SOE could not find candidate moments. This recording may be silent, "
+                "too short, or have no detectable dialogue, audio peaks or scene changes."
+            )
+        print(f"Found {len(candidates)} candidate moments.")
+        ask_ollama_to_rank(candidates)
+        apply_review_preferences(candidates)
+        write_report(candidates, out_dir / "candidate_report.csv")
+
+        selected = select_non_overlapping(candidates, clip_count)
+        if not selected:
+            raise RuntimeError("No non-overlapping moments could be selected.")
+
+        print("\nSelected GTA moments:")
+        for i, candidate in enumerate(selected, 1):
+            print(
+                f"  {i}. {candidate.start:7.1f}s–{candidate.end:7.1f}s "
+                f"| score {candidate.final_score:4.1f} "
+                f"| audio {candidate.audio_score:4.1f} | {candidate.reason}"
+            )
+
+        print("\nRendering vertical clips with timed captions and NVENC...")
+        exported = []
+        for i, candidate in enumerate(selected, 1):
+            result = export_clip(video, candidate, words, i, out_dir)
+            exported.append(result)
+            print(f"  Created: {result}")
+
+        (out_dir / "selected_clips.json").write_text(
+            json.dumps([
+                {
+                    "file": str(path),
+                    "start": clip.start,
+                    "end": clip.end,
+                    "editorial_potential_score": clip.final_score,
+                    "heuristic_score": clip.heuristic_score,
+                    "audio_event_score": clip.audio_score,
+                    "reason": clip.reason,
+                    "transcript": clip.transcript,
+                    "style_tags": clip.style_tags,
+                    "source": source_metadata or {}
+                }
+                for path, clip in zip(exported, selected)
+            ], indent=2, ensure_ascii=False),
+            encoding="utf-8"
+        )
+        print(f"\nDONE. {len(exported)} candidate clips created.")
+        print(f"Output: {out_dir}")
+        print("Review the clips before publishing. Scores are editorial rankings, not view guarantees.")
+        return True
+
+    except FileNotFoundError as exc:
+        print(f"Required program not found: {exc}")
+        print("Check that FFmpeg and FFprobe are installed and on PATH.")
+    except subprocess.CalledProcessError as exc:
+        print("A video-processing command failed:")
+        print((exc.stderr or str(exc))[-2500:])
+    except Exception as exc:
+        print(f"SOE could not process {video.name}: {exc}")
+    return False
+
+
+def stable_file(path: Path, wait_seconds: float = 2.0) -> bool:
+    try:
+        first = path.stat().st_size
+        if first <= 0:
+            return False
+        time.sleep(wait_seconds)
+        second = path.stat().st_size
+        return first == second and second > 0
+    except OSError:
+        return False
+
+
+def run_inbox_watch(clip_seconds: int, clip_count: int) -> int:
+    INBOX_ROOT.mkdir(parents=True, exist_ok=True)
+    OUTPUT_ROOT.mkdir(parents=True, exist_ok=True)
+    processed = load_processed()
+
+    print("\n" + "=" * 64)
+    print("  SOE GTA CLIP FACTORY | AUTOMATIC INBOX MODE")
+    print("=" * 64)
+    print(f"\nDrop your GTA streams/recordings into:\n{INBOX_ROOT}")
+    print(f"\nSOE will create {clip_count} clips of {clip_seconds} seconds per source.")
+    print("It checks for new files every 10 seconds.")
+    print("This standalone inbox mode processes local files only.")
+    print("For automatic YouTube discovery and fetching, run RUN_SOE_GTA_AUTO_CLIP.bat.")
+    print("\nKeep this window open. Press Ctrl+C to stop.\n")
+
+    while True:
+        try:
+            files = sorted(
+                [p for p in INBOX_ROOT.iterdir()
+                 if p.is_file() and p.suffix.lower() in SUPPORTED_VIDEO],
+                key=lambda p: p.stat().st_mtime
+            )
+            for video in files:
+                try:
+                    fingerprint = source_fingerprint(video)
+                except OSError:
+                    continue
+                if processed.get(str(video.resolve()).lower()) == fingerprint:
+                    continue
+                if not stable_file(video):
+                    print(f"Waiting for file to finish copying/recording: {video.name}")
+                    continue
+
+                success = process_video(video, clip_seconds, clip_count)
+                if success:
+                    processed[str(video.resolve()).lower()] = fingerprint
+                    save_processed(processed)
+                else:
+                    print(f"Not marking {video.name} as processed; it can be retried after fixing the error.")
+            time.sleep(10)
+        except KeyboardInterrupt:
+            print("\nSOE GTA Clip Factory stopped.")
+            return 0
+
+
+def main() -> int:
+    import argparse
+    parser = argparse.ArgumentParser(description="SOE local GTA/gaming stream clip factory.")
+    parser.add_argument("--watch-inbox", action="store_true",
+                        help="Automatically process new videos placed in the SOE inbox folder.")
+    parser.add_argument("--input", type=str, help="Process one local video file.")
+    parser.add_argument("--clip-seconds", type=int, default=DEFAULT_CLIP_SECONDS)
+    parser.add_argument("--clip-count", type=int, default=DEFAULT_CLIP_COUNT)
+    args = parser.parse_args()
+
+    if not 30 <= args.clip_seconds <= 60:
+        parser.error("--clip-seconds must be between 30 and 60.")
+    if not 1 <= args.clip_count <= 20:
+        parser.error("--clip-count must be between 1 and 20.")
+
+    if args.watch_inbox:
+        return run_inbox_watch(args.clip_seconds, args.clip_count)
+    if args.input:
+        path = Path(args.input).expanduser()
+        if not path.is_file():
+            print(f"Video file not found: {path}")
+            return 1
+        return 0 if process_video(path, args.clip_seconds, args.clip_count) else 1
+
+    print("\nSOE GTA CLIP FACTORY")
+    print("1. Start automatic inbox mode")
+    print("2. Process one video file")
+    choice = input("Choose 1 or 2: ").strip()
+    if choice == "1":
+        return run_inbox_watch(args.clip_seconds, args.clip_count)
+    if choice == "2":
+        raw = input("Video file path: ").strip().strip('"').strip("'")
+        if raw:
+            return 0 if process_video(Path(raw).expanduser(), args.clip_seconds, args.clip_count) else 1
+    print("No valid action selected.")
+    return 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
