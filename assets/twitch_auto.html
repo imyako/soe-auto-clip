@@ -866,8 +866,15 @@ async function refreshHealth(){
   const setupButton=el("visualAISetupButton");
   if(setupButton&&ai.ready){setupButton.disabled=true;setupButton.textContent="Visual AI ready ✓";}
   else if(setupButton&&setupButton.textContent==="Visual AI ready ✓"){setupButton.disabled=false;setupButton.textContent="Set up Visual AI automatically";}
-  if(ai.ollama_installed===false&&el("visualAISetupProgress").textContent.startsWith("Visual AI is required")){
-   el("visualAISetupProgress").textContent="Install the Ollama app once. After that, SOE automatically starts its local service and downloads "+(ai.model||"qwen3.5:9b")+" when you press Set up Visual AI automatically.";
+  const visualProgress=el("visualAISetupProgress");
+  if(ai.ready){
+   visualProgress.textContent=(ai.model||"Visual AI model")+" is installed and ready. SOE can now verify creator reactions.";
+  }else if(ai.ollama_installed===false&&visualProgress.textContent.startsWith("Visual AI is required")){
+   visualProgress.textContent="Install the Ollama app once. After that, SOE starts its local service and downloads "+(ai.model||"qwen3.5:9b")+" automatically when you press Set up Visual AI automatically.";
+  }else if(ai.ollama_installed&&ai.server_ready&&!ai.model_installed&&visualProgress.textContent.startsWith("Visual AI is required")){
+   visualProgress.textContent="Ollama is running. Press Set up Visual AI automatically to download "+(ai.model||"qwen3.5:9b")+".";
+  }else if(ai.ollama_installed&&!ai.server_ready&&visualProgress.textContent.startsWith("Visual AI is required")){
+   visualProgress.textContent="Ollama is installed but not running. Press Set up Visual AI automatically and SOE will start it.";
   }
   el("setupHealth").textContent=(d.packaged?"SOE packaged app":"SOE development run")+" · "+d.platform+"\n"+
    row("YouTube discovery (yt-dlp)","yt_dlp")+"\n"+row("JavaScript runtime (Deno)","deno")+"\n"+row("Video encoder (FFmpeg)","ffmpeg")+"\n"+
