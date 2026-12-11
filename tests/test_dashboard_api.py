@@ -1,0 +1,89 @@
+from __future__ import annotations
+
+import json
+import sys
+import threading
+import unittest
+from http.server import ThreadingHTTPServer
+from pathlib import Path
+from urllib.error import HTTPError
+from urllib.request import Request, urlopen
+
+REPOSITORY_ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(REPOSITORY_ROOT / "src"))
+
+import soe_twitch_auto_ingest as soe_server  # noqa: E402
+
+
+class DashboardApiSmokeTests(unittest.TestCase):
+    """Exercise the real local HTTP handler without opening the desktop GUI."""
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.httpd = ThreadingHTTPServer(("127.0.0.1", 0), soe_server.Handler)
+        cls.thread = threading.Thread(
+            target=cls.httpd.serve_forever,
+            name="soe-dashboard-api-smoke-test",
+            daemon=True,
+        )
+        cls.thread.start()
+        cls.base_url = f"http://127.0.0.1:{cls.httpd.server_port}"
+
+    @classmethod
+    def tearDownClass(cls) -> None:
+        cls.httpd.shutdown()
+        cls.httpd.server_close()
+        cls.thread.join(timeout=5)
+
+    def get_json(self, path: str) -> tuple[int, dict]:
+        with urlopen(self.base_url + path, timeout=5) as response:
+            return response.status, json.loads(response.read().decode("utf-8"))
+
+    def test_dashboard_serves_manual_first_studio(self) -> None:
+        with urlopen(self.base_url + "/", timeout=5) as response:
+            html = response.read().decode("utf-8")
+            self.assertEqual(response.status, 200)
+            self.assertIn("text/html", response.headers.get("Content-Type", ""))
+        self.assertIn('id="scan"', html)
+        self.assertIn('id="testYoutube"', html)
+        self.assertIn("Scanning starts only when you press Scan", html)
+
+    def test_health_endpoint_reports_runtime_contract(self) -> None:
+        status, payload = self.get_json("/api/health")
+        self.assertEqual(status, 200)
+        self.assertIn("platform", payload)
+        self.assertIn("packaged", payload)
+        self.assertIn("data_dir", payload)
+        self.assertIn("log_file", payload)
+        self.assertEqual(
+            set(payload.get("tools", {})),
+            {"yt_dlp", "deno", "ffmpeg", "ffprobe"},
+        )
+        self.assertIn("backend", payload.get("core", {}))
+
+    def test_status_endpoint_reports_scan_state(self) -> None:
+        status, payload = self.get_json("/api/status")
+        self.assertEqual(status, 200)
+        self.assertIn("connected", payload)
+        self.assertIn("state", payload)
+        self.assertIn("status", payload["state"])
+        self.assertIn("can_cancel", payload)
+
+    def test_invalid_automation_settings_are_rejected(self) -> None:
+        body = json.dumps({"enabled": "yes", "interval_hours": 6}).encode("utf-8")
+        request = Request(
+            self.base_url + "/api/automation",
+            data=body,
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        with self.assertRaises(HTTPError) as raised:
+            urlopen(request, timeout=5)
+        self.assertEqual(raised.exception.code, 400)
+        payload = json.loads(raised.exception.read().decode("utf-8"))
+        self.assertIn("error", payload)
+        self.assertIn("enabled or paused", payload["error"])
+
+
+if __name__ == "__main__":
+    unittest.main()
