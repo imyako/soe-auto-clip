@@ -16,6 +16,7 @@ class DashboardBrandingTests(unittest.TestCase):
         script = "\n".join(scripts)
         self.assertEqual(script.count("const discoverySummary="), 1)
         self.assertIn('id="testYoutube"', html)
+        self.assertIn(".review-actions{display:grid;grid-template-columns:repeat(3,minmax(0,1fr))", html)
         self.assertIn("async function testYouTubeDiscovery()", script)
         self.assertIn('"/api/diagnostics/youtube"', script)
         self.assertIn('row("JavaScript runtime (Deno)","deno")', script)
