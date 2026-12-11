@@ -31,6 +31,8 @@ class ReleasePackagingTests(unittest.TestCase):
         installer = (ROOT / "installer" / "SOE.iss").read_text(encoding="utf-8")
         workflow = (ROOT / ".github" / "workflows" / "release.yml").read_text(encoding="utf-8")
         self.assertIn(r'Source: "..\dist\tools\deno.exe"', installer)
+        self.assertIn(r'SetupIconFile=..\dist\SOE.ico', installer)
+        self.assertEqual(installer.count(r'IconFilename: "{app}\SOE.exe"'), 3)
         self.assertIn('cp "$DENO_EXTRACT/deno" "$APP_MACOS/tools/deno"', workflow)
         self.assertIn('chmod +x "$APP_MACOS/tools/yt-dlp" "$APP_MACOS/tools/deno"', workflow)
 
