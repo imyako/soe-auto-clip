@@ -1,0 +1,46 @@
+name: Build SOE Windows update package
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  package:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Validate Python
+        shell: pwsh
+        run: |
+          $files = Get-ChildItem -Recurse -Filter *.py | Where-Object { $_.FullName -notmatch '\\.git\\|venv|__pycache__' }
+          foreach ($file in $files) { python -m py_compile $file.FullName }
+      - name: Stage release files
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path dist/soe | Out-Null
+          Copy-Item README.md, .gitignore, soe_updater.py -Destination dist/soe
+          if (Test-Path soe_clip_factory.py) { Copy-Item soe_clip_factory.py dist/soe }
+          if (Test-Path soe_youtube_uploader.py) { Copy-Item soe_youtube_uploader.py dist/soe }
+          if (Test-Path requirements-youtube.txt) { Copy-Item requirements-youtube.txt dist/soe }
+          if (Test-Path RUN_SOE_GTA_AUTO_CLIP.bat) { Copy-Item RUN_SOE_GTA_AUTO_CLIP.bat dist/soe }
+          if (Test-Path soe_twitch_auto_ingest.py) { Copy-Item soe_twitch_auto_ingest.py dist/soe }
+      - name: Create archive and SHA256
+        shell: pwsh
+        run: |
+          Compress-Archive -Path dist/soe/* -DestinationPath dist/SOE-windows.zip -Force
+          $hash = (Get-FileHash dist/SOE-windows.zip -Algorithm SHA256).Hash.ToLower()
+          Set-Content -NoNewline -Path dist/SOE-windows.zip.sha256 -Value "$hash  SOE-windows.zip"
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          files: |
+            dist/SOE-windows.zip
+            dist/SOE-windows.zip.sha256
