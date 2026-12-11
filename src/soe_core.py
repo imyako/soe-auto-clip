@@ -301,22 +301,25 @@ def build_candidate_windows(
     if executable is None:
         return None
 
-    segment_rows = [
-        {"start": float(segment.start), "end": float(segment.end), "text": str(segment.text)}
-        if hasattr(segment, "start") else {
-            "start": float(segment["start"]),
-            "end": float(segment["end"]),
-            "text": str(segment["text"]),
+    try:
+        segment_rows = [
+            {"start": float(segment.start), "end": float(segment.end), "text": str(segment.text)}
+            if hasattr(segment, "start") else {
+                "start": float(segment["start"]),
+                "end": float(segment["end"]),
+                "text": str(segment["text"]),
+            }
+            for segment in segments
+        ]
+        payload = {
+            "segments": segment_rows,
+            "duration": float(duration),
+            "clip_seconds": int(clip_seconds),
+            "scene_times": [float(value) for value in scene_times],
+            "audio_profile": audio_profile or {"rms": [], "p90": 0.0},
         }
-        for segment in segments
-    ]
-    payload = {
-        "segments": segment_rows,
-        "duration": float(duration),
-        "clip_seconds": int(clip_seconds),
-        "scene_times": [float(value) for value in scene_times],
-        "audio_profile": audio_profile or {"rms": [], "p90": 0.0},
-    }
+    except (AttributeError, KeyError, TypeError, ValueError, OverflowError):
+        return None
     try:
         result = subprocess.run(
             [str(executable), "build-candidate-windows"],
