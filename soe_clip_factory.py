@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import csv
 import json
+import random
 import re
 import subprocess
 import sys
@@ -18,6 +19,8 @@ WHISPER_MODEL = "small"
 DEFAULT_CLIP_SECONDS = 45
 DEFAULT_CLIP_COUNT = 3
 OUTPUT_ROOT = Path(__file__).resolve().parent / "clips"
+MUSIC_ROOT = Path(__file__).resolve().parent / "music"
+MUSIC_EXTENSIONS = {".mp3", ".wav", ".m4a", ".aac", ".flac", ".ogg"}
 INBOX_ROOT = Path(__file__).resolve().parent / "inbox"
 PROCESSED_FILE = Path(__file__).resolve().parent / "review_data" / "processed_sources.json"
 SUPPORTED_VIDEO = {".mp4", ".mov", ".mkv", ".webm", ".avi", ".m4v"}
@@ -73,6 +76,26 @@ def ffprobe_duration(video: Path) -> float:
         "-of", "default=noprint_wrappers=1:nokey=1", str(video)
     ])
     return float(result.stdout.strip())
+
+
+
+def has_audio_stream(video: Path) -> bool:
+    result = run_checked([
+        "ffprobe", "-v", "error", "-select_streams", "a:0",
+        "-show_entries", "stream=index", "-of", "csv=p=0", str(video)
+    ])
+    return bool(result.stdout.strip())
+
+
+def choose_music_track() -> Path | None:
+    """Pick a local soundtrack supplied by the user; never fetch copyrighted tracks."""
+    MUSIC_ROOT.mkdir(parents=True, exist_ok=True)
+    tracks = [
+        path for path in MUSIC_ROOT.iterdir()
+        if path.is_file() and path.suffix.lower() in MUSIC_EXTENSIONS
+    ]
+    return random.choice(tracks) if tracks else None
+
 
 
 def extract_audio(video: Path, audio_path: Path) -> None:
@@ -498,15 +521,53 @@ def export_clip(video: Path, clip: Candidate, words: list[dict[str, Any]], index
         "[bgv][fgv]overlay=(W-w)/2:(H-h)/2,"
         f"subtitles={ass_name}:original_size=1080x1920[v]"
     )
-    cmd = [
-        "ffmpeg", "-y", "-ss", f"{clip.start:.3f}", "-i", str(video),
-        "-t", f"{clip.end - clip.start:.3f}",
-        "-filter_complex", filter_complex,
-        "-map", "[v]", "-map", "0:a?",
-        "-c:v", "h264_nvenc", "-preset", "p5", "-cq", "21",
-        "-c:a", "aac", "-b:a", "192k",
-        "-movflags", "+faststart", str(output_path)
-    ]
+    clip_duration = max(0.1, clip.end - clip.start)
+    music_track = choose_music_track()
+    audio_map = "0:a?"
+    if music_track:
+        print(f"Adding licensed local music bed: {music_track.name}")
+        fade_length = min(1.0, clip_duration / 2)
+        fade_out_start = max(0.0, clip_duration - fade_length)
+        try:
+            source_has_audio = has_audio_stream(video)
+        except Exception:
+            source_has_audio = False
+        if source_has_audio:
+            audio_filter = (
+                "[0:a]volume=1.0[game];"
+                f"[1:a]volume=0.14,afade=t=in:st=0:d=0.8,"
+                f"afade=t=out:st={fade_out_start:.3f}:d={fade_length:.3f}[music];"
+                "[game][music]amix=inputs=2:duration=longest:dropout_transition=1,"
+                "alimiter=limit=0.95[aout]"
+            )
+        else:
+            audio_filter = (
+                f"[1:a]volume=0.18,afade=t=in:st=0:d=0.8,"
+                f"afade=t=out:st={fade_out_start:.3f}:d={fade_length:.3f},"
+                "alimiter=limit=0.95[aout]"
+            )
+        filter_complex = filter_complex + ";" + audio_filter
+        audio_map = "[aout]"
+        cmd = [
+            "ffmpeg", "-y", "-ss", f"{clip.start:.3f}", "-i", str(video),
+            "-stream_loop", "-1", "-i", str(music_track),
+            "-t", f"{clip_duration:.3f}",
+            "-filter_complex", filter_complex,
+            "-map", "[v]", "-map", audio_map,
+            "-c:v", "h264_nvenc", "-preset", "p5", "-cq", "21",
+            "-c:a", "aac", "-b:a", "192k",
+            "-movflags", "+faststart", str(output_path)
+        ]
+    else:
+        cmd = [
+            "ffmpeg", "-y", "-ss", f"{clip.start:.3f}", "-i", str(video),
+            "-t", f"{clip_duration:.3f}",
+            "-filter_complex", filter_complex,
+            "-map", "[v]", "-map", "0:a?",
+            "-c:v", "h264_nvenc", "-preset", "p5", "-cq", "21",
+            "-c:a", "aac", "-b:a", "192k",
+            "-movflags", "+faststart", str(output_path)
+        ]
     try:
         run_checked(cmd, cwd=out_dir)
     except subprocess.CalledProcessError as exc:
