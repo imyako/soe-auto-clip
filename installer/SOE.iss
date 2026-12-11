@@ -1,0 +1,42 @@
+#define MyAppName "SOE Auto-Clip"
+#define MyAppPublisher "YaKo"
+#define MyAppExeName "SOE-Updater.exe"
+#define MyAppVersion GetEnv("SOE_VERSION")
+
+[Setup]
+AppId={{9DCA8D6B-72DB-4C1C-89BE-1B0E0C43FA71}
+AppName={#MyAppName}
+AppVersion={#MyAppVersion}
+AppPublisher={#MyAppPublisher}
+DefaultDirName={localappdata}\Programs\YaKo\SOE
+DefaultGroupName=YaKo\SOE Auto-Clip
+DisableProgramGroupPage=yes
+PrivilegesRequired=lowest
+OutputDir=..\dist
+OutputBaseFilename=SOE-Setup
+Compression=lzma2
+SolidCompression=yes
+WizardStyle=modern
+UninstallDisplayIcon={app}\SOE.exe
+CloseApplications=yes
+RestartApplications=no
+ArchitecturesInstallIn64BitMode=x64
+ArchitecturesAllowed=x64
+
+[Tasks]
+Name: "desktopicon"; Description: "Create a desktop shortcut"; GroupDescription: "Additional shortcuts:"; Flags: unchecked
+
+[Files]
+Source: "..\dist\SOE.exe"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\dist\SOE-Updater.exe"; DestDir: "{app}"; Flags: ignoreversion onlyifdoesntexist
+Source: "..\dist\SOE-release.txt"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\dist\tools\yt-dlp.exe"; DestDir: "{app}\tools"; Flags: ignoreversion
+Source: "..\dist\tools\ffmpeg\ffmpeg.exe"; DestDir: "{app}\tools\ffmpeg"; Flags: ignoreversion
+Source: "..\dist\tools\ffmpeg\ffprobe.exe"; DestDir: "{app}\tools\ffmpeg"; Flags: ignoreversion
+
+[Icons]
+Name: "{autoprograms}\YaKo\SOE Auto-Clip"; Filename: "{app}\{#MyAppExeName}"; WorkingDir: "{app}"
+Name: "{autodesktop}\SOE Auto-Clip"; Filename: "{app}\{#MyAppExeName}"; WorkingDir: "{app}"; Tasks: desktopicon
+
+[Run]
+Filename: "{app}\{#MyAppExeName}"; Description: "Launch SOE Auto-Clip"; WorkingDir: "{app}"; Flags: nowait postinstall skipifsilent
