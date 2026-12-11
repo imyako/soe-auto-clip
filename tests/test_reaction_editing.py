@@ -2,13 +2,15 @@ from __future__ import annotations
 
 import sys
 import unittest
+from types import SimpleNamespace
+from unittest.mock import patch
 from collections import deque
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
-from soe_clip_factory import build_vertical_video_filter
+from soe_clip_factory import build_vertical_video_filter, make_candidates
 from soe_live_stream import LiveTwitchSession, SAMPLE_RATE, score_live_transcript
 
 
@@ -64,6 +66,32 @@ class ReactionEditingTests(unittest.TestCase):
         self.assertAlmostEqual(window["event_second"], 98.0)
         self.assertEqual(window["reaction_context"]["kind"], "streamer_reaction")
         self.assertIn("streamer reaction", window["reason"])
+
+    def test_reaction_candidates_replace_generic_gameplay_candidates_when_present(self) -> None:
+        segments = [
+            SimpleNamespace(start=12.0, end=15.0, text="No way! Oh my god!"),
+            SimpleNamespace(start=45.0, end=50.0, text="We are driving down the street now."),
+        ]
+        def score_rows(inputs):
+            return [
+                {"id": index, "score": 20.0, "reason": "test candidate"}
+                for index, _item in enumerate(inputs, 1)
+            ]
+
+        with patch("soe_clip_factory.build_candidate_windows", return_value=None), patch(
+            "soe_clip_factory.score_candidates", side_effect=score_rows
+        ), patch("soe_clip_factory.score_audio_window", return_value=0.0):
+            candidates = make_candidates(
+                segments,
+                duration=60.0,
+                clip_seconds=30,
+                scene_times=[],
+                audio_profile={},
+            )
+
+        self.assertTrue(candidates)
+        self.assertTrue(all("streamer_reaction" in item.style_tags for item in candidates))
+        self.assertTrue(all("streamer reaction" in item.reason for item in candidates))
 
     def test_vertical_filter_adds_webcam_reaction_inset_when_face_is_found(self) -> None:
         filter_graph = build_vertical_video_filter(
