@@ -1,8 +1,4 @@
-"""Packaged Windows entry point for SOE Auto-Clip.
-
-SOE.exe stores writable settings/media under %LOCALAPPDATA%\\YaKo\\SOE while
-keeping the installed executable and bundled command-line tools separate.
-"""
+"""Cross-platform packaged entry point for SOE Auto-Clip."""
 from __future__ import annotations
 
 import os
@@ -14,8 +10,13 @@ from pathlib import Path
 
 def configure_packaged_runtime() -> Path:
     install_root = Path(sys.executable).resolve().parent
-    local_app_data = Path(os.environ.get("LOCALAPPDATA", str(Path.home() / "AppData" / "Local")))
-    data_root = local_app_data / "YaKo" / "SOE"
+    if sys.platform == "darwin":
+        data_root = Path.home() / "Library" / "Application Support" / "YaKo" / "SOE"
+    elif os.name == "nt":
+        local_app_data = Path(os.environ.get("LOCALAPPDATA", str(Path.home() / "AppData" / "Local")))
+        data_root = local_app_data / "YaKo" / "SOE"
+    else:
+        data_root = Path(os.environ.get("XDG_DATA_HOME", str(Path.home() / ".local" / "share"))) / "YaKo" / "SOE"
     data_root.mkdir(parents=True, exist_ok=True)
     tools_root = install_root / "tools"
 
@@ -27,7 +28,12 @@ def configure_packaged_runtime() -> Path:
     os.environ["PATH"] = os.pathsep.join(search_paths + [existing])
 
     bundled_root = Path(getattr(sys, "_MEIPASS", install_root))
-    dashboard_source = bundled_root / "assets" / "twitch_auto.html"
+    dashboard_candidates = [
+        bundled_root / "assets" / "twitch_auto.html",
+        install_root / "assets" / "twitch_auto.html",
+        install_root.parent / "Resources" / "assets" / "twitch_auto.html",
+    ]
+    dashboard_source = next((candidate for candidate in dashboard_candidates if candidate.is_file()), dashboard_candidates[0])
     dashboard_target = data_root / "twitch_auto.html"
     if dashboard_source.is_file():
         try:
@@ -39,9 +45,10 @@ def configure_packaged_runtime() -> Path:
     for folder in ("review_data", "downloads", "music", "inbox", "upload_queue", "logs"):
         (data_root / folder).mkdir(parents=True, exist_ok=True)
 
-    # Move older exports out of the private app-data folder into Videos\\clips.
+    # Move older exports into the user's standard media library once.
+    from soe_paths import CLIPS_ROOT
     legacy_clips = data_root / "clips"
-    videos_clips = Path(os.environ.get("USERPROFILE", str(Path.home()))) / "Videos" / "clips"
+    videos_clips = CLIPS_ROOT
     if legacy_clips.is_dir():
         for old_file in legacy_clips.rglob("*"):
             if not old_file.is_file():
