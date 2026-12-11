@@ -12,7 +12,7 @@ echo Downloading the official SOE installer...
 echo The package checksum will be verified before installation.
 echo.
 
-powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -Command "$ErrorActionPreference='Stop'; try { Invoke-WebRequest -UseBasicParsing -Uri 'https://raw.githubusercontent.com/imyako/soe-auto-clip/main/INSTALL_SOE.ps1' -OutFile '%INSTALLER%'; & powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File '%INSTALLER%'; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }; exit 0 } catch { Write-Host $_ -ForegroundColor Red; exit 1 }"
+powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -Command "$ErrorActionPreference='Stop'; [Net.ServicePointManager]::SecurityProtocol=[Net.SecurityProtocolType]::Tls12; try { Invoke-WebRequest -UseBasicParsing -Uri 'https://raw.githubusercontent.com/imyako/soe-auto-clip/main/INSTALL_SOE.ps1' -OutFile '%INSTALLER%'; & powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File '%INSTALLER%'; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }; exit 0 } catch { Write-Host $_ -ForegroundColor Red; exit 1 }"
 set "RC=%ERRORLEVEL%"
 del "%INSTALLER%" >nul 2>nul
 
