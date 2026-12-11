@@ -1,0 +1,5 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Setup and troubleshooting guide
+    url: https://github.com/imyako/soe-auto-clip/blob/main/README.md
+    about: Check installation, OAuth, music, and current feature limitations before opening an issue.
