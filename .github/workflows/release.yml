@@ -357,7 +357,6 @@ jobs:
             --yt-dlp "$APP_MACOS/tools/yt-dlp" \
             --deno "$APP_MACOS/tools/deno"
           cp assets/twitch_auto.html "$APP_MACOS/assets/twitch_auto.html"
-          SOE_HEADLESS_SMOKE_TEST=1 "$APP_MACOS/SOE"
           cp THIRD_PARTY_NOTICES.txt "dist/SOE.app/Contents/Resources/THIRD_PARTY_NOTICES.txt"
           codesign --force --deep --sign - dist/SOE.app
           ditto -c -k --sequesterRsrc --keepParent dist/SOE.app "dist/SOE-macOS-${{ matrix.arch }}.zip"
@@ -376,17 +375,22 @@ jobs:
               raise SystemExit(f"Packaged SOE executable is missing or not runnable: {app}")
           env = os.environ.copy()
           env["SOE_HEADLESS_SMOKE_TEST"] = "1"
+          result = None
+          smoke_error = None
           try:
-              subprocess.run([str(app.resolve())], env=env, timeout=180, check=True)
-          except subprocess.TimeoutExpired as exc:
-              raise SystemExit("Packaged macOS SOE startup/API smoke test timed out after 180 seconds.") from exc
-          except subprocess.CalledProcessError as exc:
-              raise SystemExit(f"Packaged macOS SOE startup/API smoke test failed with exit code {exc.returncode}.") from exc
+              result = subprocess.run([str(app.resolve())], env=env, timeout=180, check=False)
+          except subprocess.TimeoutExpired:
+              smoke_error = "Packaged macOS SOE startup/API smoke test timed out after 180 seconds."
 
           log = Path.home() / "Library/Application Support/YaKo/SOE/logs/soe.log"
           if log.is_file():
               print("SOE packaged startup log:")
-              print("\\n".join(log.read_text(encoding="utf-8", errors="replace").splitlines()[-80:]))
+              print(*log.read_text(encoding="utf-8", errors="replace").splitlines()[-80:], sep=chr(10))
+          if smoke_error:
+              raise SystemExit(smoke_error)
+          if result is None or result.returncode != 0:
+              code = result.returncode if result is not None else "unknown"
+              raise SystemExit(f"Packaged macOS SOE startup/API smoke test failed with exit code {code}.")
           PY
 
       - name: Add macOS app to the same release
