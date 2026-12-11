@@ -22,11 +22,10 @@ jobs:
           import py_compile
           files = list(Path(".").rglob("*.py"))
           files = [p for p in files if ".venv" not in p.parts and "venv" not in p.parts]
-          if not files:
-              print("No Python files yet; repository scaffold validation passed.")
           for path in files:
               py_compile.compile(str(path), doraise=True)
           print(f"Validated {len(files)} Python files.")
+          PY
       - name: Test upload queue and settings
         run: python -m unittest discover -s tests -v
       - name: Check dashboard JavaScript
@@ -38,7 +37,6 @@ jobs:
           scripts = re.findall(r"<script>(.*?)</script>", html, flags=re.S)
           if not scripts:
               raise SystemExit("No inline dashboard script found.")
-          Path("dashboard_check.js").write_text("\\n".join(scripts), encoding="utf-8")
+          Path("dashboard_check.js").write_text("\n".join(scripts), encoding="utf-8")
           PY
           node --check dashboard_check.js
-          PY
