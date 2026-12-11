@@ -175,11 +175,24 @@ jobs:
         if: ${{ env.SKIP_RELEASE != 'true' }}
         shell: pwsh
         run: |
-          $env:SOE_HEADLESS_SMOKE_TEST = "1"
-          & (Join-Path (Get-Location) "dist/SOE.exe")
-          $exitCode = $LASTEXITCODE
-          Remove-Item Env:SOE_HEADLESS_SMOKE_TEST -ErrorAction SilentlyContinue
-          if ($exitCode -ne 0) { throw "Packaged SOE startup/API smoke test failed with exit code $exitCode." }
+          $startInfo = [System.Diagnostics.ProcessStartInfo]::new()
+          $startInfo.FileName = Join-Path (Get-Location) "dist/SOE.exe"
+          $startInfo.UseShellExecute = $false
+          $startInfo.Environment["SOE_HEADLESS_SMOKE_TEST"] = "1"
+          $process = [System.Diagnostics.Process]::Start($startInfo)
+          if (-not $process.WaitForExit(180000)) {
+            $process.Kill()
+            throw "Packaged SOE startup/API smoke test timed out after 180 seconds."
+          }
+          $exitCode = $process.ExitCode
+          $logFile = Join-Path $env:LOCALAPPDATA "YaKo/SOE/logs/soe.log"
+          if (Test-Path $logFile) {
+            Write-Host "SOE packaged startup log:"
+            Get-Content -Path $logFile -Tail 80
+          }
+          if ($exitCode -ne 0) {
+            throw "Packaged SOE startup/API smoke test failed with exit code $exitCode. See SOE log above."
+          }
 
       - name: Prepare installer metadata
         if: ${{ env.SKIP_RELEASE != 'true' }}
@@ -346,6 +359,32 @@ jobs:
           ditto -c -k --sequesterRsrc --keepParent dist/SOE.app "dist/SOE-macOS-${{ matrix.arch }}.zip"
           shasum -a 256 "dist/SOE-macOS-${{ matrix.arch }}.zip" > "dist/SOE-macOS-${{ matrix.arch }}.zip.sha256"
 
+      - name: Smoke-test packaged SOE.app dashboard and bundled tools
+        if: ${{ env.SKIP_RELEASE != 'true' }}
+        run: |
+          python - <<'PY'
+          import os
+          import subprocess
+          from pathlib import Path
+
+          app = Path("dist/SOE.app/Contents/MacOS/SOE")
+          if not app.is_file() or not os.access(app, os.X_OK):
+              raise SystemExit(f"Packaged SOE executable is missing or not runnable: {app}")
+          env = os.environ.copy()
+          env["SOE_HEADLESS_SMOKE_TEST"] = "1"
+          try:
+              subprocess.run([str(app.resolve())], env=env, timeout=180, check=True)
+          except subprocess.TimeoutExpired as exc:
+              raise SystemExit("Packaged macOS SOE startup/API smoke test timed out after 180 seconds.") from exc
+          except subprocess.CalledProcessError as exc:
+              raise SystemExit(f"Packaged macOS SOE startup/API smoke test failed with exit code {exc.returncode}.") from exc
+
+          log = Path.home() / "Library/Application Support/YaKo/SOE/logs/soe.log"
+          if log.is_file():
+              print("SOE packaged startup log:")
+              print("\\n".join(log.read_text(encoding="utf-8", errors="replace").splitlines()[-80:]))
+          PY
+
       - name: Add macOS app to the same release
         if: ${{ env.SKIP_RELEASE != 'true' }}
         env:
@@ -395,7 +434,7 @@ jobs:
           gh release edit "$CURRENT_TAG" --repo "$REPOSITORY" --draft=false --latest
           echo "Published complete desktop release: $CURRENT_TAG"
       - name: Remove superseded automated build releases
-        if: ${{ success() && github.event_name == 'workflow_run' && github.event.workflow_run.event == 'push' && github.event.workflow_run.head_branch == 'main' }}
+        if: ${{ success() && github.event_name == 'workflow_run' && github.event.workflow_run.event == 'push' && github.event.workflow_run.head_branch == 'main' && steps.gate.outputs.current == 'true' }}
         env:
           GH_TOKEN: ${{ github.token }}
           CURRENT_TAG: ${{ github.event_name == 'workflow_run' && format('soe-build-{0}', github.event.workflow_run.run_number) || (github.event_name == 'workflow_dispatch' && format('soe-manual-{0}', github.run_number)) || github.ref_name }}
