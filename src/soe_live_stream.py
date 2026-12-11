@@ -93,7 +93,7 @@ def score_live_transcript(text: str) -> dict[str, Any]:
     corroborating evidence, not standalone permission to label gameplay as a
     streamer reaction.
     """
-    original = re.sub(r"\\s+", " ", str(text or "")).strip()
+    original = re.sub(r"\s+", " ", str(text or "")).strip()
     normalized = original.lower()
     matches = list(dict.fromkeys(phrase for phrase in LIVE_REACTION_PHRASES if phrase in normalized))
     tokens = re.findall(r"[a-z']+", normalized)
@@ -109,7 +109,7 @@ def score_live_transcript(text: str) -> dict[str, Any]:
     if exclamations >= 2:
         score += 1.0
         signals.append("excited delivery")
-    uppercase_words = re.findall(r"\\b[A-Z]{2,}\\b", original)
+    uppercase_words = re.findall(r"\b[A-Z]{2,}\b", original)
     if len(uppercase_words) >= 2:
         score += 0.6
         signals.append("emphatic speech")
@@ -321,7 +321,7 @@ class LiveTwitchSession:
         self,
         channel: str,
         channel_url: str,
-        clip_callback: Callable[[Path, str, str, str, str], Any],
+        clip_callback: Callable[..., Any],
         *,
         buffer_seconds: int = DEFAULT_BUFFER_SECONDS,
         max_clips_per_hour: int = DEFAULT_CLIPS_PER_HOUR,
