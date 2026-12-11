@@ -1428,6 +1428,7 @@ class Handler(BaseHTTPRequestHandler):
                         version_result = subprocess.run(
                             [str(candidate), "--version"], capture_output=True,
                             text=True, encoding="utf-8", errors="replace", timeout=10,
+                            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0) if os.name == "nt" else 0,
                             check=False,
                         )
                         if version_result.returncode == 0:
