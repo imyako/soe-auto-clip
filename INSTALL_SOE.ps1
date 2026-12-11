@@ -62,7 +62,7 @@ try {
     }
     [System.IO.Compression.ZipFile]::ExtractToDirectory($zipPath, $extractDir)
 
-    $required = @("START_SOE.bat", "soe_updater.py", "soe_setup.py", "soe_twitch_auto_ingest.py", "soe_clip_factory.py", "soe_youtube_uploader.py", "twitch_auto.html")
+    $required = @("START_SOE.bat", "soe_updater.py", "soe_setup.py", "soe_twitch_auto_ingest.py", "soe_clip_factory.py", "soe_youtube_uploader.py", "soe_music_trends.py", "twitch_auto.html")
     foreach ($name in $required) {
         if (-not (Test-Path (Join-Path $extractDir $name) -PathType Leaf)) {
             throw "The Windows package is missing required file: $name"
