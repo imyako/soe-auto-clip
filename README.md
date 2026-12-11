@@ -103,14 +103,14 @@ The source checkout is for development. Normal Windows use is through the single
 
 ## macOS application
 
-SOE also builds a native `.app` package for both Apple Silicon (arm64) and Intel (x64) Macs.
+SOE is distributed as a self-contained `.app` bundle inside a ZIP for both Apple Silicon (arm64) and Intel (x64) Macs. It is not a `.pkg` installer or a setup wizard; the app and required command-line media tools are already bundled.
 
 1. Open the [latest release](https://github.com/imyako/soe-auto-clip/releases/latest).
 2. Download the ZIP that matches your Mac: `SOE-macOS-arm64.zip` for Apple Silicon or `SOE-macOS-x64.zip` for Intel.
 3. Extract it and move `SOE.app` into Applications.
 4. On first launch, macOS may require Control-clicking the app and choosing **Open** because release builds are not notarized with a Developer ID certificate.
 
-The macOS app bundles its media tools and opens in its own desktop window. Working settings and credentials live under `~/Library/Application Support/YaKo/SOE`; finished exports go to `~/Movies/clips`. macOS updates are installed by downloading a newer release ZIP; Windows keeps its automatic updater.
+The macOS app bundles SOE, yt-dlp, FFmpeg, FFprobe, and the Rust core, and opens in its own desktop window. No Homebrew, Python, or separate media-tool installation is required. The first transcription downloads the Whisper model automatically when SOE begins editing its first clip; this is separate from source discovery. A local Ollama installation is optional. Working settings and credentials live under `~/Library/Application Support/YaKo/SOE`; diagnostic logs are in `~/Library/Application Support/YaKo/SOE/logs/soe.log`; finished exports go to `~/Movies/clips`. The dashboard's SOE setup check confirms the bundled tools are present. macOS updates are installed by downloading a newer release ZIP; Windows keeps its automatic updater.
 
 macOS packages are currently unsigned/not notarized with a Developer ID. The first launch may require Control-click → **Open** in Finder.
 

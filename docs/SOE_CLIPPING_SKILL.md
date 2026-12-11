@@ -31,6 +31,10 @@ A strong candidate should be judged on distinct dimensions:
 
 Do not reward a hook phrase alone. "Wait for it" is not a hook if nothing pays it off. Do not cut so tightly that context or the payoff disappears.
 
+### Runtime scoring calibration
+
+When the local language model reviews a transcript, use a 100-point evidence-based rubric: hook clarity (16), context (12), build/tension (12), payoff (18), emotional value (10), standalone clarity (10), pacing (8), integrity/no misleading edit (8), and evidence strength (6). Persist the per-dimension breakdown with the candidate. The model must disclose the limits of its inputs: transcript, rule-based score, style tags, and numeric audio-energy features only. It must not claim to see video or hear specific sounds unless a future vision/audio model actually receives those inputs. Missing or invalid model output falls back to the deterministic score, not an invented AI score.
+
 ## 3. Build an edit with a story arc
 
 Default structure (adapt to the moment; do not force every clip into a formula):

@@ -3,6 +3,7 @@ use std::ffi::OsStr;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
+use std::process::Command;
 
 #[derive(Debug)]
 struct MediaFile {
@@ -64,17 +65,50 @@ fn print_files(files: &[MediaFile]) {
     println!("[{}]", rows);
 }
 
+
+fn probe_media(path: &Path) -> Result<String, String> {
+    if !path.is_file() {
+        return Err(format!("media file does not exist: {}", path.display()));
+    }
+    let output = Command::new("ffprobe")
+        .args([
+            "-v", "error",
+            "-show_entries",
+            "format=duration:stream=codec_type,codec_name,width,height,sample_rate,channels",
+            "-of", "json",
+        ])
+        .arg(path)
+        .output()
+        .map_err(|error| format!("could not start ffprobe: {error}"))?;
+    if !output.status.success() {
+        return Err(format!(
+            "ffprobe failed for {}: {}",
+            path.display(),
+            String::from_utf8_lossy(&output.stderr).trim()
+        ));
+    }
+    String::from_utf8(output.stdout)
+        .map_err(|error| format!("ffprobe returned non-UTF-8 JSON: {error}"))
+}
+
 fn run() -> Result<(), String> {
     let mut arguments = env::args_os().skip(1);
     let command = arguments.next().ok_or_else(||
-        "usage: soe-core --version | scan-files <directory> <extension...>".to_string())?;
+        "usage: soe-core --version | scan-files <directory> <extension...> | probe-media <file>".to_string())?;
 
     if command == OsStr::new("--version") {
-        println!("{{\"engine\":\"SOE Core\",\"version\":\"0.1.0\"}}");
+        println!("{{\"engine\":\"SOE Core\",\"version\":\"0.2.0\"}}");
+        return Ok(());
+    }
+    if command == OsStr::new("probe-media") {
+        let path = arguments.next().map(PathBuf::from)
+            .ok_or_else(|| "probe-media requires a file path".to_string())?;
+        let json = probe_media(&path)?;
+        print!("{json}");
         return Ok(());
     }
     if command != OsStr::new("scan-files") {
-        return Err("unknown command; expected scan-files or --version".to_string());
+        return Err("unknown command; expected scan-files, probe-media, or --version".to_string());
     }
 
     let directory = arguments.next().map(PathBuf::from)
@@ -100,7 +134,7 @@ fn main() {
 
 #[cfg(test)]
 mod tests {
-    use super::scan_media_files;
+    use super::{probe_media, scan_media_files};
     use std::fs;
     use std::path::PathBuf;
     use std::time::{SystemTime, UNIX_EPOCH};
@@ -110,6 +144,14 @@ mod tests {
         let path = std::env::temp_dir().join(format!("soe-core-test-{}-{nonce}", std::process::id()));
         fs::create_dir_all(&path).unwrap();
         path
+    }
+
+    #[test]
+    fn probe_media_rejects_missing_files() {
+        let root = temporary_directory();
+        let result = probe_media(&root.join("missing.mp4"));
+        assert!(result.unwrap_err().contains("does not exist"));
+        fs::remove_dir_all(root).unwrap();
     }
 
     #[test]

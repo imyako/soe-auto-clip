@@ -424,10 +424,19 @@ def youtube_trend(entry: dict[str, Any]) -> tuple[float, float]:
 
 
 def yt_dlp_command() -> list[str]:
-    """Use the bundled yt-dlp executable in packaged builds, Python module in source mode."""
-    bundled = TOOLS_ROOT / "yt-dlp.exe"
-    if bundled.is_file():
-        return [str(bundled)]
+    """Use the platform-native bundled yt-dlp executable in packaged builds."""
+    bundled_names = ("yt-dlp.exe", "yt-dlp", "yt-dlp_macos") if os.name == "nt" else (
+        "yt-dlp", "yt-dlp_macos", "yt-dlp.exe"
+    )
+    for name in bundled_names:
+        bundled = TOOLS_ROOT / name
+        if bundled.is_file() and (os.name == "nt" or os.access(bundled, os.X_OK)):
+            return [str(bundled)]
+    if getattr(sys, "frozen", False):
+        raise RuntimeError(
+            f"SOE's bundled yt-dlp tool is missing or not executable in {TOOLS_ROOT}. "
+            "Close SOE and reinstall the latest matching macOS build."
+        )
     return [sys.executable, "-m", "yt_dlp"]
 
 
@@ -755,6 +764,11 @@ def scan_and_process() -> None:
         youtube_videos = discover_youtube_videos()
         raise_if_cancelled()
         with LOCK: errors.extend([x for x in (STATE.get("errors") or []) if x not in errors])
+        if not youtube_videos and errors:
+            raise RuntimeError(
+                "SOE could not complete YouTube discovery. Check the setup status and "
+                "error details below. First issue: " + errors[0][:420]
+            )
         update_youtube_reference_feed(youtube_videos)
         total_found = len(youtube_videos)
         set_state(status="downloading", message=f"Found {total_found} YouTube candidates. Fetching up to {YT_MAX_DOWNLOADS_PER_SCAN} new videos…", found=total_found)
@@ -1085,15 +1099,47 @@ class Handler(BaseHTTPRequestHandler):
             chart = get_chart(country=country, period=period, force=force)
             self.send_json(200, chart)
             return
+        if parsed.path == "/api/health":
+            executable_suffix = ".exe" if os.name == "nt" else ""
+            tool_paths = {
+                "yt_dlp": next((TOOLS_ROOT / name for name in (
+                    ("yt-dlp.exe", "yt-dlp", "yt-dlp_macos") if os.name == "nt"
+                    else ("yt-dlp", "yt-dlp_macos", "yt-dlp.exe")
+                ) if (TOOLS_ROOT / name).is_file()), None),
+                "ffmpeg": TOOLS_ROOT / "ffmpeg" / ("ffmpeg.exe" if os.name == "nt" else "ffmpeg"),
+                "ffprobe": TOOLS_ROOT / "ffmpeg" / ("ffprobe.exe" if os.name == "nt" else "ffprobe"),
+            }
+            tools_status = {}
+            for name, candidate in tool_paths.items():
+                ready = bool(candidate and candidate.is_file() and (
+                    os.name == "nt" or os.access(candidate, os.X_OK)
+                ))
+                tools_status[name] = {
+                    "ready": ready,
+                    "path": str(candidate) if candidate else None,
+                }
+            self.send_json(200, {
+                "platform": sys.platform,
+                "packaged": bool(getattr(sys, "frozen", False)),
+                "data_dir": str(ROOT),
+                "log_file": str(ROOT / "logs" / "soe.log"),
+                "tools": tools_status,
+                "core": engine_status(),
+                "first_run_note": (
+                    "SOE is a self-contained Mac app, not a package installer. "
+                    "The Whisper speech model downloads automatically when the first clip is edited."
+                ),
+            })
+            return
         if parsed.path == "/api/youtube/oauth-client":
             self.send_json(200, {"configured": YOUTUBE_CLIENT_FILE.is_file()})
             return
         if parsed.path == "/api/music/settings":
             preferences = load_json(REVIEW_DIR / "preferences.json", {})
             try:
-                volume = float(preferences.get("music_volume", 0.14))
+                volume = float(preferences.get("music_volume", 0.22))
             except (TypeError, ValueError):
-                volume = 0.14
+                volume = 0.22
             volume = max(0.0, min(0.5, volume))
             music_root = ROOT / "music"
             extensions = {".mp3", ".wav", ".m4a", ".aac", ".flac", ".ogg"}
@@ -1156,9 +1202,12 @@ class Handler(BaseHTTPRequestHandler):
                             clip_duration = max(0.0, float(record.get("end", 0)) - float(record.get("start", 0)))
                         except (TypeError, ValueError):
                             clip_duration = None
+                        output_stat = output_path.stat()
                         outputs.append({
                             "name": output_path.name,
                             "path": str(output_path),
+                            "size_bytes": output_stat.st_size,
+                            "modified_ns": output_stat.st_mtime_ns,
                             "clip_id": clip_id,
                             "video_url": f"/media/{urllib.parse.quote(clip_id, safe='')}",
                             "duration": clip_duration,
@@ -1169,7 +1218,10 @@ class Handler(BaseHTTPRequestHandler):
                             },
                             "folder": manifest.parent.name,
                             "style_tags": record.get("style_tags") or [],
-                            "transcript": record.get("transcript") or ""
+                            "transcript": record.get("transcript") or "",
+                            "reason": record.get("reason") or "",
+                            "score_breakdown": record.get("score_breakdown") or {},
+                            "music": record.get("music") or {}
                         })
             outputs.sort(key=lambda x: Path(x.get("path") or "").stat().st_mtime if Path(x.get("path") or "").is_file() else 0, reverse=True)
             self.send_json(200, {"clips": outputs[:100], "output_dir": str(CLIPS_ROOT)})
@@ -1464,6 +1516,20 @@ class Handler(BaseHTTPRequestHandler):
                 self.send_json(200, {"ok": True, "path": str(CLIPS_ROOT)})
             except Exception as exc:
                 self.send_json(500, {"error": f"Could not open the clips folder: {exc}"})
+            return
+        if path == "/api/open-music-folder":
+            try:
+                music_root = ROOT / "music"
+                music_root.mkdir(parents=True, exist_ok=True)
+                if os.name == "nt":
+                    os.startfile(str(music_root))
+                elif sys.platform == "darwin":
+                    subprocess.Popen(["open", str(music_root)])
+                else:
+                    subprocess.Popen(["xdg-open", str(music_root)])
+                self.send_json(200, {"ok": True, "path": str(music_root)})
+            except Exception as exc:
+                self.send_json(500, {"error": f"Could not open the music folder: {exc}"})
             return
         if path == "/api/scan":
             if SCAN_MUTEX.locked():
