@@ -55,7 +55,9 @@ jobs:
           if (Test-Path soe_youtube_uploader.py) { Copy-Item soe_youtube_uploader.py dist/soe }
           if (Test-Path RUN_SOE_GTA_AUTO_CLIP.bat) { Copy-Item RUN_SOE_GTA_AUTO_CLIP.bat dist/soe }
           if (Test-Path soe_twitch_auto_ingest.py) { Copy-Item soe_twitch_auto_ingest.py dist/soe }
-          if (Test-Path soe_music_trends.py) { Copy-Item soe_music_trends.py dist/soe }\n          if (Test-Path soe_learning.py) { Copy-Item soe_learning.py dist/soe }\n          if (Test-Path SOE_CLIPPING_SKILL.md) { Copy-Item SOE_CLIPPING_SKILL.md dist/soe }
+          if (Test-Path soe_music_trends.py) { Copy-Item soe_music_trends.py dist/soe }
+          if (Test-Path soe_learning.py) { Copy-Item soe_learning.py dist/soe }
+          if (Test-Path SOE_CLIPPING_SKILL.md) { Copy-Item SOE_CLIPPING_SKILL.md dist/soe }
       - name: Create archive and SHA256
         shell: pwsh
         run: |
