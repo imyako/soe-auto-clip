@@ -40,6 +40,8 @@ def load_profile(path: Path = PROFILE_FILE) -> dict[str, Any]:
             data["tags"] = {}
         if not isinstance(data.get("experiments"), list):
             data["experiments"] = []
+        if not isinstance(data.get("feedback_by_clip"), dict):
+            data["feedback_by_clip"] = {}
         return data
     except (OSError, json.JSONDecodeError, TypeError):
         return _empty_profile()
@@ -53,16 +55,39 @@ def save_profile(profile: dict[str, Any], path: Path = PROFILE_FILE) -> None:
     temp.replace(path)
 
 
+def _safe_count(value: Any) -> int:
+    try:
+        return max(0, int(value))
+    except (TypeError, ValueError, OverflowError):
+        return 0
+
+
+def _clean_tags(tags: list[str]) -> list[str]:
+    if not isinstance(tags, list):
+        return []
+    cleaned = []
+    for raw_tag in tags:
+        if not str(raw_tag).strip():
+            continue
+        tag = re.sub(r"[^a-z0-9_-]", "", str(raw_tag).lower())[:48]
+        if tag and tag not in cleaned:
+            cleaned.append(tag)
+        if len(cleaned) >= 12:
+            break
+    return cleaned
+
+
 def score_adjustment(tags: list[str], profile: dict[str, Any]) -> tuple[float, list[str]]:
     """Return a small smoothed preference adjustment; sparse feedback has little effect."""
     total_adjustment = 0.0
     evidence: list[str] = []
     stats = profile.get("tags", {})
-    for raw_tag in tags:
-        tag = re.sub(r"[^a-z0-9_-]", "", str(raw_tag).lower())[:48]
+    for tag in _clean_tags(tags):
         stat = stats.get(tag, {}) if isinstance(stats, dict) else {}
-        positive = max(0, int(stat.get("positive", 0)))
-        negative = max(0, int(stat.get("negative", 0)))
+        if not isinstance(stat, dict):
+            continue
+        positive = _safe_count(stat.get("positive", 0))
+        negative = _safe_count(stat.get("negative", 0))
         n = positive + negative
         if n < 2:
             continue
@@ -73,25 +98,63 @@ def score_adjustment(tags: list[str], profile: dict[str, Any]) -> tuple[float, l
         evidence.append(tag)
     return max(-MAX_TAG_ADJUSTMENT, min(MAX_TAG_ADJUSTMENT, total_adjustment)), evidence
 
-
 def record_feedback(tags: list[str], choice: str, reason: str = "",
-                    path: Path = PROFILE_FILE) -> dict[str, Any]:
+                    path: Path = PROFILE_FILE, clip_id: str | None = None) -> dict[str, Any]:
     if choice not in {"keep", "reject"}:
         raise ValueError("Feedback choice must be keep or reject.")
-    clean_tags = list(dict.fromkeys(
-        re.sub(r"[^a-z0-9_-]", "", str(tag).lower())[:48]
-        for tag in tags if str(tag).strip()
-    ))[:12]
+    clean_tags = _clean_tags(tags)
     if not clean_tags:
         raise ValueError("No clip style tags were supplied.")
+
+    clip_key = None
+    if clip_id is not None:
+        clip_key = re.sub(r"[^A-Za-z0-9_-]", "", str(clip_id))[:64]
+        if not clip_key:
+            raise ValueError("Clip ID is invalid.")
+
     profile = load_profile(path)
+    previous = profile["feedback_by_clip"].get(clip_key) if clip_key else None
+    if isinstance(previous, dict):
+        if previous.get("choice") == choice and previous.get("tags") == clean_tags:
+            adjustment, learned = score_adjustment(clean_tags, profile)
+            return {
+                "feedback_count": profile["feedback_count"],
+                "adjustment": round(adjustment, 2),
+                "learned_tags": learned,
+                "scope": "gta",
+                "duplicate": True,
+            }
+        # A changed vote replaces the previous contribution instead of counting
+        # the same finished clip twice.
+        old_choice = previous.get("choice")
+        old_key = "positive" if old_choice == "keep" else "negative"
+        for tag in previous.get("tags", []):
+            stat = profile["tags"].get(tag, {})
+            if isinstance(stat, dict):
+                stat[old_key] = max(0, _safe_count(stat.get(old_key, 0)) - 1)
+
     for tag in clean_tags:
         stat = profile["tags"].setdefault(tag, {"positive": 0, "negative": 0})
+        if not isinstance(stat, dict):
+            stat = {"positive": 0, "negative": 0}
+            profile["tags"][tag] = stat
         key = "positive" if choice == "keep" else "negative"
-        stat[key] = max(0, int(stat.get(key, 0))) + 1
-    profile["feedback_count"] = int(profile.get("feedback_count", 0)) + 1
+        stat[key] = _safe_count(stat.get(key, 0)) + 1
+
+    if clip_key is None or previous is None:
+        profile["feedback_count"] = _safe_count(profile.get("feedback_count", 0)) + 1
+
+    if clip_key:
+        profile["feedback_by_clip"][clip_key] = {
+            "choice": choice,
+            "tags": clean_tags,
+            "reason": str(reason)[:240],
+            "updated_at": datetime.now(timezone.utc).isoformat(),
+        }
+
     profile["experiments"].append({
         "kind": "creator_feedback",
+        "clip_id": clip_key,
         "choice": choice,
         "tags": clean_tags,
         "reason": str(reason)[:240],
@@ -100,9 +163,13 @@ def record_feedback(tags: list[str], choice: str, reason: str = "",
     profile["experiments"] = profile["experiments"][-500:]
     save_profile(profile, path)
     adjustment, learned = score_adjustment(clean_tags, profile)
-    return {"feedback_count": profile["feedback_count"], "adjustment": round(adjustment, 2),
-            "learned_tags": learned, "scope": "gta"}
-
+    return {
+        "feedback_count": profile["feedback_count"],
+        "adjustment": round(adjustment, 2),
+        "learned_tags": learned,
+        "scope": "gta",
+        "duplicate": False,
+    }
 
 def record_analytics(tags: list[str], metrics: dict[str, Any],
                     path: Path = PROFILE_FILE) -> dict[str, Any]:
