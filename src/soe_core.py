@@ -165,9 +165,10 @@ def probe_media(path: str | Path) -> dict[str, Any]:
 
 
 def _python_audio_profile(media_path: Path) -> dict[str, Any]:
-    """NumPy fallback for PCM16 WAV profiling when the Rust core is unavailable."""
+    """Standard-library fallback for PCM16 WAV profiling."""
+    import math
+    import struct
     import wave
-    import numpy as np
 
     with wave.open(str(media_path), "rb") as wav:
         channels = wav.getnchannels()
@@ -177,18 +178,41 @@ def _python_audio_profile(media_path: Path) -> dict[str, Any]:
         raw = wav.readframes(frames)
     if sample_width != 2:
         raise ValueError("Audio profiling currently supports 16-bit PCM WAV data.")
-    samples = np.frombuffer(raw, dtype=np.int16)
-    if channels > 1:
-        samples = samples.reshape(-1, channels).mean(axis=1).astype(np.int16)
+    if channels < 1 or sample_rate < 1:
+        raise ValueError("Audio WAV has invalid channel or sample-rate metadata.")
+
     rms_values: list[float] = []
     peak_values: list[float] = []
-    for offset in range(0, len(samples), max(1, sample_rate)):
-        block = samples[offset:offset + max(1, sample_rate)].astype(np.float32)
-        if block.size == 0:
-            continue
-        rms_values.append(float(np.sqrt(np.mean(block * block))))
-        peak_values.append(float(np.max(np.abs(block))))
-    p90 = float(np.percentile(rms_values, 90)) if rms_values else 0.0
+    frames_per_window = max(1, sample_rate)
+    for frame_start in range(0, frames, frames_per_window):
+        frame_end = min(frames, frame_start + frames_per_window)
+        square_sum = 0.0
+        peak = 0
+        sample_count = 0
+        for frame_index in range(frame_start, frame_end):
+            channel_sum = 0
+            for channel in range(channels):
+                offset = (frame_index * channels + channel) * 2
+                channel_sum += struct.unpack_from("<h", raw, offset)[0]
+            # Match the previous NumPy path and Rust core: average channels,
+            # then quantize the mono sample to signed 16-bit PCM.
+            mono_sample = int(channel_sum / channels)
+            square_sum += mono_sample * mono_sample
+            peak = max(peak, abs(mono_sample))
+            sample_count += 1
+        if sample_count:
+            rms_values.append(math.sqrt(square_sum / sample_count))
+            peak_values.append(float(peak))
+
+    ordered = sorted(rms_values)
+    if ordered:
+        position = 0.9 * (len(ordered) - 1)
+        lower = math.floor(position)
+        upper = math.ceil(position)
+        fraction = position - lower
+        p90 = ordered[lower] * (1.0 - fraction) + ordered[upper] * fraction
+    else:
+        p90 = 0.0
     return {"rms": rms_values, "peak": peak_values, "p90": p90}
 
 
