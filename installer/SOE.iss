@@ -36,6 +36,7 @@ Source: "..\THIRD_PARTY_NOTICES.txt"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]
 Name: "{autoprograms}\YaKo\SOE Auto-Clip"; Filename: "{app}\{#MyAppExeName}"; WorkingDir: "{app}"
+Name: "{autoprograms}\YaKo\SOE Auto-Clip (No update check)"; Filename: "{app}\SOE.exe"; WorkingDir: "{app}"
 Name: "{autodesktop}\SOE Auto-Clip"; Filename: "{app}\{#MyAppExeName}"; WorkingDir: "{app}"; Tasks: desktopicon
 
 [Run]
