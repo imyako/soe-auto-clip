@@ -20,7 +20,7 @@ A local-first desktop workspace for discovering gaming-video moments, editing sh
 [![Rust](https://img.shields.io/badge/Rust-native%20core-000000?logo=rust&logoColor=white)](https://www.rust-lang.org/)
 [![Windows + macOS](https://img.shields.io/badge/platform-Windows%20%7C%20macOS-8b5cf6)](#downloads)
 
-[**Windows installer**](https://github.com/imyako/soe-auto-clip/releases/latest/download/SOE-Setup.exe) · [**macOS Apple Silicon**](https://github.com/imyako/soe-auto-clip/releases/latest/download/SOE-macOS-arm64.zip) · [**macOS Intel**](https://github.com/imyako/soe-auto-clip/releases/latest/download/SOE-macOS-x64.zip) · [**Documentation**](docs/)
+[**Windows installer**](https://github.com/imyako/soe-auto-clip/releases/latest/download/SOE-Setup.exe) · [**macOS Apple Silicon**](https://github.com/imyako/soe-auto-clip/releases/latest/download/SOE-macOS-arm64.zip) · [**Documentation**](docs/)
 
 </div>
 
@@ -57,9 +57,8 @@ Scheduled scouting is optional and starts disabled. You can explicitly enable a 
 | --- | --- | --- |
 | **Windows 10/11** | [SOE-Setup.exe](https://github.com/imyako/soe-auto-clip/releases/latest/download/SOE-Setup.exe) | Run the installer and open SOE from the Start Menu. Python and FFmpeg do not need to be installed separately. |
 | **macOS — Apple Silicon** | [SOE-macOS-arm64.zip](https://github.com/imyako/soe-auto-clip/releases/latest/download/SOE-macOS-arm64.zip) | Extract, move `SOE.app` to Applications, then open it. |
-| **macOS — Intel** | [SOE-macOS-x64.zip](https://github.com/imyako/soe-auto-clip/releases/latest/download/SOE-macOS-x64.zip) | Extract, move `SOE.app` to Applications, then open it. |
 
-macOS packages are currently not notarized with a Developer ID certificate. On first launch, Finder may require Control-click → **Open**. The macOS app includes SOE, FFmpeg, FFprobe, yt-dlp, Deno, and the Rust core.
+macOS support is for Apple Silicon only; Intel Macs are not supported. Packages are currently not notarized with a Developer ID certificate. On first launch, Finder may require Control-click → **Open**. The macOS app includes SOE, FFmpeg, FFprobe, yt-dlp, Deno, and the Rust core.
 
 ## First run
 
