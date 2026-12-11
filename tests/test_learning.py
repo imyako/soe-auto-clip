@@ -41,6 +41,27 @@ class LearningTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 record_feedback(["funny"], "maybe", path=Path(folder) / "learning.json")
 
+    def test_clip_feedback_is_idempotent(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "learning.json"
+            first = record_feedback(["funny"], "keep", path=path, clip_id="clip-123")
+            second = record_feedback(["funny"], "keep", path=path, clip_id="clip-123")
+            profile = load_profile(path)
+            self.assertFalse(first["duplicate"])
+            self.assertTrue(second["duplicate"])
+            self.assertEqual(profile["feedback_count"], 1)
+            self.assertEqual(profile["tags"]["funny"]["positive"], 1)
+
+    def test_clip_feedback_can_be_changed_without_double_counting(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "learning.json"
+            record_feedback(["funny"], "keep", path=path, clip_id="clip-123")
+            record_feedback(["rage"], "reject", path=path, clip_id="clip-123")
+            profile = load_profile(path)
+            self.assertEqual(profile["feedback_count"], 1)
+            self.assertEqual(profile["tags"]["funny"]["positive"], 0)
+            self.assertEqual(profile["tags"]["rage"]["negative"], 1)
+
     def test_analytics_missing_values_are_not_zero_filled(self):
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / "learning.json"
