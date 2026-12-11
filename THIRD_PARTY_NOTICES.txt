@@ -1,0 +1,19 @@
+SOE Auto-Clip bundles third-party command-line tools for Windows.
+
+yt-dlp
+- Project: https://github.com/yt-dlp/yt-dlp
+- Standalone executable is downloaded from the official yt-dlp GitHub Releases.
+- License: The Unlicense. See the upstream LICENSE file and project page.
+
+FFmpeg and FFprobe
+- Project: https://ffmpeg.org/
+- Windows build source: https://www.gyan.dev/ffmpeg/builds/
+- The installer bundles the upstream essentials build's ffmpeg.exe, ffprobe.exe, and companion DLL files without modification.
+- FFmpeg is distributed under the license terms applicable to that specific build configuration. Consult the license and build information distributed with the upstream build. FFmpeg licensing and source information: https://ffmpeg.org/legal.html and https://ffmpeg.org/download.html.
+
+Python and Python packages
+- The SOE application executable is built with PyInstaller and includes the Python runtime and required third-party Python packages.
+- Python license: https://docs.python.org/3/license.html
+- Individual package licenses remain with their respective upstream projects.
+
+SOE does not claim ownership of these third-party components. Their names and licenses remain with their respective authors and projects.
