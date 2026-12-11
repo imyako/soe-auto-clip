@@ -289,6 +289,68 @@ def score_candidates(candidates: list[dict[str, Any]]) -> list[dict[str, Any]]:
 
 
 
+def build_candidate_windows(
+    segments: Iterable[dict[str, Any]],
+    duration: float,
+    clip_seconds: int,
+    scene_times: Iterable[float],
+    audio_profile: dict[str, Any] | None = None,
+) -> list[dict[str, Any]] | None:
+    """Build and score clip windows in Rust; return None for the Python fallback."""
+    executable = _engine_executable()
+    if executable is None:
+        return None
+
+    segment_rows = [
+        {"start": float(segment.start), "end": float(segment.end), "text": str(segment.text)}
+        if hasattr(segment, "start") else {
+            "start": float(segment["start"]),
+            "end": float(segment["end"]),
+            "text": str(segment["text"]),
+        }
+        for segment in segments
+    ]
+    payload = {
+        "segments": segment_rows,
+        "duration": float(duration),
+        "clip_seconds": int(clip_seconds),
+        "scene_times": [float(value) for value in scene_times],
+        "audio_profile": audio_profile or {"rms": [], "p90": 0.0},
+    }
+    try:
+        result = subprocess.run(
+            [str(executable), "build-candidate-windows"],
+            input=json.dumps(payload, ensure_ascii=False),
+            check=True, capture_output=True, text=True,
+            encoding="utf-8", errors="replace", timeout=45,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0) if os.name == "nt" else 0,
+        )
+        rows = json.loads(result.stdout)
+        if not isinstance(rows, list):
+            return None
+        previous_id = 0
+        for row in rows:
+            if not isinstance(row, dict):
+                return None
+            row_id = row.get("id")
+            if (
+                not isinstance(row_id, int) or row_id <= previous_id
+                or not isinstance(row.get("start"), (int, float))
+                or not isinstance(row.get("end"), (int, float))
+                or not isinstance(row.get("transcript"), str)
+                or not isinstance(row.get("scene_changes"), int)
+                or not isinstance(row.get("audio_score"), (int, float))
+                or not isinstance(row.get("score"), (int, float))
+                or not 0.0 <= float(row["score"]) <= 100.0
+                or not isinstance(row.get("reason"), str)
+            ):
+                return None
+            previous_id = row_id
+        return rows
+    except (OSError, subprocess.SubprocessError, json.JSONDecodeError, TypeError, ValueError, KeyError, AttributeError):
+        return None
+
+
 def run_ffmpeg_command(
     command: Iterable[str],
     cwd: str | Path | None = None,

@@ -75,6 +75,42 @@ class NativeMediaProbeTests(unittest.TestCase):
         self.assertEqual(result, [soe_core._python_score_candidate(candidate)])
 
 
+
+    def test_build_candidate_windows_sends_segments_and_audio_profile_to_rust(self) -> None:
+        rows = [{
+            "id": 1, "start": 0.0, "end": 45.0, "transcript": "Bro wait",
+            "scene_changes": 2, "audio_score": 3.5, "score": 63.5,
+            "reason": "strong hook language",
+        }]
+        completed = SimpleNamespace(stdout=json.dumps(rows))
+        segments = [SimpleNamespace(start=0.0, end=2.0, text="Bro wait")]
+        with patch.object(soe_core, "_engine_executable", return_value=Path("/fake/soe-core")), patch.object(
+            soe_core.subprocess, "run", return_value=completed
+        ) as run:
+            result = soe_core.build_candidate_windows(
+                segments, 100.0, 45, [2.0, 10.0], {"rms": [10.0, 20.0], "p90": 18.0}
+            )
+        self.assertEqual(result, rows)
+        self.assertEqual(run.call_count, 1)
+        self.assertEqual(run.call_args.args[0][-1], "build-candidate-windows")
+        payload = json.loads(run.call_args.kwargs["input"])
+        self.assertEqual(payload["segments"], [{"start": 0.0, "end": 2.0, "text": "Bro wait"}])
+        self.assertEqual(payload["scene_times"], [2.0, 10.0])
+        self.assertEqual(payload["audio_profile"]["rms"], [10.0, 20.0])
+
+    def test_build_candidate_windows_returns_none_when_rust_is_missing(self) -> None:
+        with patch.object(soe_core, "_engine_executable", return_value=None):
+            self.assertIsNone(
+                soe_core.build_candidate_windows([], 100.0, 45, [], {"rms": [], "p90": 0.0})
+            )
+
+    def test_build_candidate_windows_uses_fallback_for_invalid_native_response(self) -> None:
+        completed = SimpleNamespace(stdout='[{"id": 1, "score": 101}]')
+        with patch.object(soe_core, "_engine_executable", return_value=Path("/fake/soe-core")), patch.object(
+            soe_core.subprocess, "run", return_value=completed
+        ):
+            self.assertIsNone(soe_core.build_candidate_windows([], 100.0, 45, []))
+
     def test_run_ffmpeg_command_uses_rust_core_first(self) -> None:
         payload = {"returncode": 0, "stdout": "", "stderr": ""}
         completed = SimpleNamespace(returncode=0, stdout=json.dumps(payload))
