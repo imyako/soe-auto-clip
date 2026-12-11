@@ -69,12 +69,12 @@ footer{max-width:1280px;margin:18px auto;padding:0 24px 34px;font-size:11px;colo
 </section>
 <section class="panel">
  <h2>4 · Music for Shorts</h2>
- <div class="muted">Default: use a real song from YouTube's official Shorts Audio Picker. SOE finds trending songs and recommends tracks for each edit, but leaves the licensed song out of the rendered file so you can add the official sound in the Shorts creation tool.</div>
+ <div class="muted">Default: SOE generates original instrumental music and can automatically upload finished edits through your authorized YouTube channel. Choose Official Shorts music only when you want the licensed music picker; that workflow requires you to add the track in YouTube.</div>
  <label for="musicMode" class="muted">Music workflow</label>
  <select id="musicMode" onchange="updateUploadModeControls()">
-  <option value="shorts_library">Official YouTube Shorts music (recommended)</option>
+  <option value="shorts_library">Official YouTube Shorts music (manual recommended option)</option>
   <option value="local">Use local licensed music files</option>
-  <option value="original">Generate an original instrumental automatically</option>
+  <option value="original" selected>Generate original music automatically (default)</option>
  </select>
  <label for="musicVolume" class="muted">Local/original music level</label>
  <input id="musicVolume" type="range" min="0" max="50" step="1" value="14" oninput="updateMusicVolumeLabel()">
@@ -192,7 +192,7 @@ function updateMusicVolumeLabel(){el("musicVolumeLabel").textContent=el("musicVo
 async function loadMusicSettings(){
  try{
   const r=await fetch("/api/music/settings",{cache:"no-store"});const d=await r.json();
-  el("musicMode").value=d.mode||"shorts_library";
+  el("musicMode").value=d.mode||"original";
   updateUploadModeControls();
   el("musicVolume").value=Math.round(Number(d.volume??0.14)*100);updateMusicVolumeLabel();
   el("musicInfo").textContent=d.mode==="shorts_library"
