@@ -196,7 +196,7 @@ def set_state(**kwargs: Any) -> None:
 
 
 GTA_VI_TITLE_RE = re.compile(
-    r"\\b(?:gta\\s*(?:6|vi)|grand theft auto\\s*(?:6|vi))\\b",
+    r"\b(?:gta\s*(?:6|vi)|grand theft auto\s*(?:6|vi))\b",
     re.IGNORECASE,
 )
 
