@@ -9,11 +9,11 @@ import soe_clip_factory as factory
 
 
 class MusicSelectionTests(unittest.TestCase):
-    def test_shorts_library_is_the_default_music_mode(self) -> None:
+    def test_original_instrumental_is_the_default_music_mode(self) -> None:
         with tempfile.TemporaryDirectory() as folder:
             prefs = Path(folder) / "preferences.json"
             with patch.object(factory, "PREFERENCES_FILE", prefs):
-                self.assertEqual(factory.configured_music_mode(), "shorts_library")
+                self.assertEqual(factory.configured_music_mode(), "original")
 
     def test_music_mode_rejects_unknown_values(self) -> None:
         with tempfile.TemporaryDirectory() as folder:
