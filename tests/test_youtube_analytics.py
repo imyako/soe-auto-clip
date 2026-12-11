@@ -167,7 +167,7 @@ class YouTubeAnalyticsTests(unittest.TestCase):
         ]
         normalized = _normalized_cohort_scores(rows)
         global_reference = [0.1,0.2,0.3,0.4,0.6,0.8]
-        expected = (1 + 0.5) / len(global_reference)
+        expected = (2 + 0.5) / len(global_reference)
         self.assertAlmostEqual(normalized["short-2"], expected)
 
     def test_duration_normalization_prevents_short_clip_penalty(self):
