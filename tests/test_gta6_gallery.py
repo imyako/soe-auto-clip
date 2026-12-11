@@ -23,6 +23,24 @@ class GTA6FocusTests(unittest.TestCase):
         self.assertFalse(backend.is_gta6_candidate_title("The most unexpected ending"))
 
 
+class ReferenceFeedCleanupTests(unittest.TestCase):
+    def test_cached_gta_v_entries_are_removed_on_startup_cleanup(self) -> None:
+        with tempfile.TemporaryDirectory() as folder:
+            reference_file = Path(folder) / "reference_videos.json"
+            reference_file.write_text(
+                json.dumps([
+                    {"id": "youtube:old-v", "platform": "YouTube", "title": "GTA 5 RP"},
+                    {"id": "youtube:new-vi", "platform": "YouTube", "title": "GTA 6 gameplay"},
+                    {"id": "twitch:old-v", "platform": "Twitch", "description": "Grand Theft Auto V clip"},
+                ]),
+                encoding="utf-8",
+            )
+            with patch.object(backend, "REFERENCE_FILE", reference_file):
+                backend.update_youtube_reference_feed([])
+            remaining = json.loads(reference_file.read_text(encoding="utf-8"))
+            self.assertEqual([item["id"] for item in remaining], ["youtube:new-vi"])
+
+
 class ClipGalleryTests(unittest.TestCase):
     def test_finds_media_file_for_in_app_preview(self) -> None:
         with tempfile.TemporaryDirectory() as folder:
