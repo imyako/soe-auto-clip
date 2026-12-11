@@ -22,10 +22,11 @@ class ScanCancellationTests(unittest.TestCase):
             process_observer=lambda child, active: observed.append((child, active))
         )
         with patch("soe_core.subprocess.Popen", return_value=process), patch(
-            "soe_core.time.monotonic", side_effect=[100.0, 100.1]
+            "soe_core.time.monotonic", return_value=100.0
         ):
-            result = None
-            process.communicate.side_effect = [__import__("subprocess").TimeoutExpired(["x"], 0.1), ("", "")]
+            process.communicate.side_effect = [
+                soe_core.subprocess.TimeoutExpired(["x"], 0.1), ("", "")
+            ]
             process.returncode = 0
             result = soe_core._run_observed_command(["fake-media-tool"], timeout=5)
         self.assertEqual(result.returncode, 0)
