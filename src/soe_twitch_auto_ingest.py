@@ -43,12 +43,11 @@ UPLOAD_QUEUE_DIR = ROOT / "upload_queue"
 YT_ARCHIVE_FILE = REVIEW_DIR / "youtube_download_archive.json"
 TWITCH_CLIP_ARCHIVE_FILE = REVIEW_DIR / "twitch_public_clip_archive.json"
 YT_DISCOVERY_QUERIES = [
-    "GTA 6 best moments gameplay highlights",
-    "GTA 6 funny unexpected moments fails",
-    "GTA 6 crazy police chases stunts escapes",
-    "GTA 6 streamer reactions funny moments",
-    "GTA 6 memorable story mission moments",
-    "GTA 6 viral gameplay clips",
+    "GTA 6 streamer reactions facecam",
+    "GTA 6 streamer reacts live funny moments",
+    "GTA 6 GTA 6 streamers rage surprise reaction",
+    "GTA 6 Twitch streamer no way oh my god reaction",
+    "GTA 6 roleplay creator facecam reactions",
 ]
 SCAN_DAYS = 7
 LOCK = threading.Lock()
@@ -274,29 +273,24 @@ def is_gta6_candidate_title(title: str) -> bool:
 
 
 def is_editorial_source_candidate(item: dict[str, Any]) -> bool:
-    """Keep GTA VI source candidates likely to contain a clip-worthy moment."""
+    """Keep only GTA VI sources explicitly oriented toward creator reactions."""
     title = str(item.get("title") or "").casefold()
     description = str(item.get("description") or "").casefold()
     text = title + " " + description
-    positive_intent = (
-        "streamer reaction", "streamer reacts", "streamer react", "reaction",
-        "reacts to", "reacted to", "facecam", "funny moment", "funny moments",
-        "rage", "screams", "screaming", "jump scare", "scared", "surprised",
-        "hilarious", "unexpected", "no way", "fail", "fails", "clutch",
-        "police chase", "car chase", "chase", "escape", "stunt", "crash",
-        "crazy moment", "best moments", "best moment", "gameplay highlights",
-        "gameplay highlight", "viral clip", "viral clips", "memorable moment",
-        "mission moment", "story payoff", "easter egg", "secret location",
-        "twitch clips", "stream highlights", "gta rp", "roleplay",
+    reaction_intent = (
+        "streamer reaction", "streamer reacts", "streamer react", "creator reaction",
+        "creator reacts", "reaction", "reacts to", "reacted to", "facecam",
+        "streamer", "streaming", "live stream", "twitch", "gta rp reaction",
+        "streamer rage", "streamer screams", "streamer surprised",
     )
     low_value_only = (
         "new update", "update explained", "official trailer", "teaser trailer",
         "release date", "review", "benchmark", "graphics comparison",
         "jason and lucia couple", "relationship explained",
     )
-    has_intent = any(term in text for term in positive_intent)
+    has_reaction_intent = any(term in text for term in reaction_intent)
     is_only_news_or_setup = any(term in title for term in low_value_only)
-    return has_intent and not is_only_news_or_setup
+    return has_reaction_intent and not is_only_news_or_setup
 
 
 # Backwards-compatible alias for callers/tests from earlier development builds.
