@@ -378,6 +378,7 @@ def score_audio_window(profile: dict[str, Any], start: float, end: float) -> flo
 def transcribe(audio_path: Path) -> tuple[list[SpeechSegment], list[dict[str, Any]], str]:
     try:
         from faster_whisper import WhisperModel
+        from faster_whisper.audio import decode_audio
     except ImportError as exc:
         raise RuntimeError(
             "faster-whisper is not installed in this environment. "
@@ -385,33 +386,56 @@ def transcribe(audio_path: Path) -> tuple[list[SpeechSegment], list[dict[str, An
         ) from exc
 
     def run_model(model) -> tuple[list[SpeechSegment], list[dict[str, Any]], str]:
-        segments_iter, info = model.transcribe(
-            str(audio_path),
-            beam_size=3,
-            word_timestamps=True,
-            vad_filter=True,
-            # Shorter VAD chunks let the scan observe Cancel during long recordings
-            # instead of waiting for a default-length speech window to finish.
-            vad_parameters={"max_speech_duration_s": 8.0},
-            condition_on_previous_text=False
-        )
+        # Decode once, then transcribe bounded windows. A single long-file
+        # generator can otherwise keep the scan busy for minutes without
+        # reaching a cancellation checkpoint.
+        check_process_cancelled()
+        sample_rate = 16000
+        audio = decode_audio(str(audio_path), sampling_rate=sample_rate)
+        chunk_samples = 15 * sample_rate
         segments: list[SpeechSegment] = []
         word_rows: list[dict[str, Any]] = []
-        # Iterating the generator performs the actual transcription.
-        for seg in segments_iter:
+        language = "unknown"
+
+        for offset in range(0, len(audio), chunk_samples):
             check_process_cancelled()
-            text = (seg.text or "").strip()
-            if text:
-                segments.append(SpeechSegment(float(seg.start), float(seg.end), text))
-            for word in (seg.words or []):
-                token = (word.word or "").strip()
-                if token:
-                    word_rows.append({
-                        "start": float(word.start),
-                        "end": float(word.end),
-                        "word": token
-                    })
-        language = getattr(info, "language", "unknown")
+            chunk = audio[offset:offset + chunk_samples]
+            if len(chunk) == 0:
+                continue
+            offset_seconds = offset / sample_rate
+            segments_iter, info = model.transcribe(
+                chunk,
+                language=None if language == "unknown" else language,
+                beam_size=3,
+                word_timestamps=True,
+                vad_filter=True,
+                condition_on_previous_text=False,
+            )
+            detected_language = getattr(info, "language", None)
+            if detected_language:
+                language = str(detected_language)
+
+            # Iterating each short window is the expensive part; check between
+            # every yielded segment and every new window so Cancel stays responsive.
+            for seg in segments_iter:
+                check_process_cancelled()
+                text = (seg.text or "").strip()
+                if text:
+                    segments.append(SpeechSegment(
+                        offset_seconds + float(seg.start),
+                        offset_seconds + float(seg.end),
+                        text,
+                    ))
+                for word in (seg.words or []):
+                    token = (word.word or "").strip()
+                    if token:
+                        word_rows.append({
+                            "start": offset_seconds + float(word.start),
+                            "end": offset_seconds + float(word.end),
+                            "word": token,
+                        })
+            check_process_cancelled()
+
         return segments, word_rows, language
 
     print(f"\nLoading Faster-Whisper '{WHISPER_MODEL}'. The first run downloads the model.")
