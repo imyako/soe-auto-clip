@@ -25,6 +25,7 @@ def _empty_profile() -> dict[str, Any]:
         "feedback_count": 0,
         "tags": {},
         "experiments": [],
+        "feedback_by_clip": {},
         "last_updated": None,
     }
 
