@@ -5,6 +5,7 @@ It starts in GTA mode and stores all feedback locally.
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import math
 import re
@@ -88,7 +89,7 @@ def _write_learning_snapshot(
     snapshot_id = (
         datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
         + "-"
-        + __import__("hashlib").sha256(digest_input.encode("utf-8")).hexdigest()[:10]
+        + hashlib.sha256(digest_input.encode("utf-8")).hexdigest()[:10]
     )
     payload = {
         "snapshot_version": SNAPSHOT_VERSION,
