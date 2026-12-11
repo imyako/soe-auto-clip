@@ -277,6 +277,15 @@ def _percentile(values: list[float], value: float) -> float:
     return (below + 0.5 * equal) / len(values)
 
 
+def _clean_style_tags(tags: list[Any]) -> list[str]:
+    result = []
+    for raw in tags:
+        tag = re.sub(r"[^a-z0-9_-]", "", str(raw).lower())[:48]
+        if tag and tag not in result:
+            result.append(tag)
+    return result[:12]
+
+
 def performance_adjustment(
     tags: list[str],
     path: Path = UPLOADS_FILE,
@@ -288,8 +297,11 @@ def performance_adjustment(
     for clip_id, item in registry["videos"].items():
         if not isinstance(item, dict):
             continue
-        snapshot = (item.get("windows") or {}).get("first_7_reporting_days") or {}
-        metrics = snapshot.get("metrics") if snapshot.get("status") == "complete" else None
+        windows = item.get("windows") if isinstance(item.get("windows"), dict) else {}
+        snapshot = windows.get("first_7_reporting_days") or {}
+        if not isinstance(snapshot, dict) or snapshot.get("status") != "complete":
+            continue
+        metrics = snapshot.get("metrics")
         if not isinstance(metrics, dict):
             continue
         engaged = metrics.get("engagedViews")
@@ -303,9 +315,13 @@ def performance_adjustment(
             continue
         if engaged < MIN_ENGAGED_VIEWS:
             continue
+        retention = max(0.0, min(100.0, retention))
+        raw_tags = item.get("style_tags")
+        if not isinstance(raw_tags, list):
+            raw_tags = []
         row = {
             "clip_id": clip_id,
-            "tags": item.get("style_tags") or [],
+            "tags": _clean_style_tags(raw_tags),
             "engaged": engaged,
             "retention": retention,
             "metrics": metrics,
@@ -322,8 +338,22 @@ def performance_adjustment(
         denominator = max(1.0, row["engaged"])
         likes = row["metrics"].get("likes")
         shares = row["metrics"].get("shares")
-        row["like_rate"] = float(likes) / denominator if likes is not None else None
-        row["share_rate"] = float(shares) / denominator if shares is not None else None
+        try:
+            like_value = float(likes) if likes is not None else None
+        except (TypeError, ValueError):
+            like_value = None
+        try:
+            share_value = float(shares) if shares is not None else None
+        except (TypeError, ValueError):
+            share_value = None
+        row["like_rate"] = (
+            like_value / denominator
+            if like_value is not None and math.isfinite(like_value) and like_value >= 0 else None
+        )
+        row["share_rate"] = (
+            share_value / denominator
+            if share_value is not None and math.isfinite(share_value) and share_value >= 0 else None
+        )
         if row["like_rate"] is not None:
             likes_rates.append(row["like_rate"])
         if row["share_rate"] is not None:
