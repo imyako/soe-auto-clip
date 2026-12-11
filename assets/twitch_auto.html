@@ -447,7 +447,7 @@ async function refreshHealth(){
   const row=(name,key)=>{const item=tools[key]||{};return (item.ready?"✓ ":"✕ ")+name+": "+(item.ready?"ready":"missing")+(item.version?" · "+item.version:"")+(item.path?" · "+item.path:"");};
   const missing=Object.keys(tools).filter(key=>!tools[key]?.ready);
   el("setupHealth").textContent=(d.packaged?"SOE packaged app":"SOE development run")+" · "+d.platform+"\n"+
-   row("YouTube discovery (yt-dlp)","yt_dlp")+"\\n"+row("JavaScript runtime (Deno)","deno")+"\\n"+row("Video encoder (FFmpeg)","ffmpeg")+"\\n"+
+   row("YouTube discovery (yt-dlp)","yt_dlp")+"\n"+row("JavaScript runtime (Deno)","deno")+"\n"+row("Video encoder (FFmpeg)","ffmpeg")+"\n"+
    row("Media validator (FFprobe)","ffprobe")+"\n"+
    "Native engine: "+(d.core?.backend||"unknown")+(d.core?.version?" v"+d.core.version:"")+"\n"+
    "SOE data: "+d.data_dir+"\n"+(missing.length?"\nMissing bundled tools: "+missing.join(", ")+". Re-download the matching Mac build.":"\nBundled tools are present. No separate dependency installer is required.")+
