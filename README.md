@@ -14,7 +14,7 @@ A cross-platform, local-first AI clipping workspace for gaming creators — focu
 [![Latest Release](https://img.shields.io/github/v/release/imyako/soe-auto-clip?display_name=tag&label=stable%20build)](https://github.com/imyako/soe-auto-clip/releases/latest)
 [![Python](https://img.shields.io/badge/Python-3.11%2B-3776AB?logo=python&logoColor=white)](https://www.python.org/)
 [![Rust](https://img.shields.io/badge/Rust-native%20core-000000?logo=rust&logoColor=white)](https://www.rust-lang.org/)
-[![Platform](https://img.shields.io/badge/platform-Windows-0078D4?logo=windows&logoColor=white)](#windows-installation)
+[![Platform](https://img.shields.io/badge/platform-Windows%20%2B%20macOS-0078D4?logo=apple&logoColor=white)](#windows-installation)
 
 [**Install SOE**](https://github.com/imyako/soe-auto-clip/releases/latest) · [**Latest Release**](https://github.com/imyako/soe-auto-clip/releases/latest) · [**Documentation**](docs/)
 
@@ -36,7 +36,7 @@ SOE is a local-first clip discovery and editing application. It scouts public GT
 | **Discovery** | Searches configured GTA creator/highlight queries and ranks public candidates by freshness and view momentum. |
 | **Moment analysis** | Combines transcript, pacing, scene changes, and audio-event evidence to identify candidate moments. |
 | **Vertical editing** | Builds short-form edits with captions and a mobile-first frame. |
-| **GTA learning** | Combines creator feedback with verified per-video YouTube Analytics after a minimum sample threshold; adjustments stay local, bounded, and explainable. |
+| **GTA 6 learning** | Combines creator feedback with verified per-video YouTube Analytics after a minimum sample threshold; adjustments stay local, bounded, and explainable. |
 | **Shorts music research** | Reads public YouTube Shorts chart data and recommends tracks by clip style. The licensed track is selected in YouTube's Shorts Audio Picker. |
 | **Publishing** | Supports user-authorized YouTube uploads through the official Data API when the selected music workflow permits it. |
 | **Native core** | Uses a bundled Rust engine for local media indexing, with a Python compatibility fallback. |
@@ -112,6 +112,12 @@ SOE also builds a native `.app` package for both Apple Silicon (arm64) and Intel
 
 The macOS app bundles its media tools and opens in its own desktop window. Working settings and credentials live under `~/Library/Application Support/YaKo/SOE`; finished exports go to `~/Movies/clips`. macOS updates are installed by downloading a newer release ZIP; Windows keeps its automatic updater.
 
+macOS packages are currently unsigned/not notarized with a Developer ID. The first launch may require Control-click → **Open** in Finder.
+
+## Rolling back a Windows release
+
+Previous GitHub releases are retained rather than deleted. Before installing an older version, open SOE → **Updates and rollback**, turn off automatic Windows updates, and save the setting. Then open [all releases](https://github.com/imyako/soe-auto-clip/releases), download the earlier `SOE-Setup.exe`, and install it. Keep automatic updates paused while using that version; turn them back on when ready to upgrade.
+
 ## Dashboard setup
 
 ### Automatic scouting
@@ -165,7 +171,7 @@ Each platform still needs a real-machine smoke test: first launch, media-tool lo
 
 ## Privacy & local data
 
-SOE stores its working preferences, learning profile, tokens, queues, and downloaded media locally. Finished edits are saved to the system media library: `Videos\\clips` on Windows and `~/Movies/clips` on macOS. Do not commit `review_data/`, `.env`, OAuth JSON, tokens, private media, music files, or generated outputs. The repository's `.gitignore` excludes the main local-data locations.
+SOE stores its working preferences, learning profile, tokens, queues, and downloaded media locally. Finished edits are saved to the system media library: `Videos\\clips` on Windows and `~/Movies/clips` on macOS. The in-app Finished edits section includes playback controls for rendered clips. Do not commit `review_data/`, `.env`, OAuth JSON, tokens, private media, music files, or generated outputs. The repository's `.gitignore` excludes the main local-data locations.
 
 ## Documentation
 
