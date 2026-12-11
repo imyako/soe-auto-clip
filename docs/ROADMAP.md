@@ -19,18 +19,19 @@
 - [ ] Persist candidate-level score breakdowns, stable output IDs, and edit recipes for every clip.
 - [ ] Fix all processing failure classes surfaced by diagnostic logs.
 - [ ] Verify rendered output duration, dimensions, audio, captions, and decode integrity.
-- [ ] Ensure every runtime module and documentation asset is included in the release package.
+- [x] Include the YouTube Analytics runtime module in the verified Windows package contents.
 - [ ] Add a repeatable smoke test for the local dashboard/API.
 
 ## P1 — Audience-informed GTA learning
 
-- [ ] Connect the user's authorized YouTube Analytics API scope.
-- [ ] Match uploaded output IDs to analytics records.
-- [ ] Import eligible analytics on repeatable 24-hour / 7-day observation windows.
-- [ ] Store metric snapshots at consistent observation windows.
-- [ ] Normalize comparisons by clip length/topic and sample size.
-- [ ] Add confidence-aware learning updates and a visible explanation log.
-- [ ] Add a safe continuous-learning cycle after each scan/review/analytics import, with bounded updates, exploration, versioning, and rollback.
+- [x] Add YouTube Analytics and read-only YouTube OAuth scopes to the local consent flow.
+- [x] Link SOE output IDs to videos uploaded by SOE, and allow users to link manually published Shorts after verifying channel ownership.
+- [x] Import per-video daily Analytics rows for the first full reporting day and first seven full reporting days after the upload date.
+- [x] Store metric snapshots at those consistent reporting windows; partial or absent fields remain missing.
+- [x] Require at least five eligible videos and 30+ engaged views per video before audience feedback influences ranking.
+- [x] Apply bounded, sample-size-shrunk tag adjustments and expose the contributing tags in candidate explanations.
+- [ ] Normalize comparisons for clip length, topic, upload timing, and other confounders.
+- [ ] Add versioned learning snapshots, rollback, controlled exploration, and a repeatable evaluation cycle.
 - [ ] Evaluate on later clips that were not used to tune earlier ranking weights.
 
 ## P2 — Better editorial intelligence
