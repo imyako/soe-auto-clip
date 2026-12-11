@@ -800,7 +800,7 @@ let visualAISetupPolling=false;
 async function startVisualAISetup(){
  const button=el("visualAISetupButton");
  if(!button||button.disabled)return;
- if(!window.confirm("Set up SOE Visual AI now? This may download several gigabytes for qwen3.5:9b. Ollama must be installed first; SOE will start it and download the model."))return;
+ if(!await confirmSOE("Set up SOE Visual AI?","This downloads several gigabytes for qwen3.5:9b. Ollama must be installed once; SOE will start its local service and download the model for you.","Start setup"))return;
  button.disabled=true;button.textContent="Starting Visual AI…";
  el("visualAISetupProgress").textContent="Starting the local setup…";
  try{
