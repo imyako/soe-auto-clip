@@ -513,17 +513,23 @@ mod tests {
 
     #[test]
     fn build_candidate_windows_uses_one_recording_wide_audio_baseline() {
+        let mut rms = vec![10.0; 70];
+        rms[5] = 80.0;
+        rms[30] = 80.0;
+        rms[60] = 80.0;
         let input = serde_json::json!({
             "duration": 70.0,
             "clip_seconds": 45,
             "segments": [],
             "scene_times": [],
-            "audio_profile": {"rms": [10.0, 20.0, 30.0, 40.0, 50.0, 60.0, 70.0], "p90": 64.0}
+            "audio_profile": {"rms": rms, "p90": 10.0}
         });
         let result = build_candidate_windows(&input).unwrap();
         assert_eq!(result.as_array().unwrap().len(), 3);
-        assert!(result[0]["audio_score"].as_f64().unwrap() > 0.0);
-        assert!(result[0]["reason"].as_str().unwrap().contains("strong audio events"));
+        for window in result.as_array().unwrap() {
+            assert!(window["audio_score"].as_f64().unwrap() > 7.0);
+            assert!(window["reason"].as_str().unwrap().contains("strong audio events"));
+        }
     }
 
 
