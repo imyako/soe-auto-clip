@@ -40,7 +40,7 @@ SOE brings source discovery, assisted editing, finished-clip review, publishing 
 
 | Workspace | What it does |
 | --- | --- |
-| **Discover** | Searches public GTA 6 video sources and ranks candidates using available freshness, momentum, and relevance evidence. Optional Twitch discovery uses the connected account's permitted access. |
+| **Discover** | Searches recent public YouTube uploads and public Twitch GTA VI category clips, ranking candidates using freshness, momentum, and relevance evidence. Twitch discovery and public clip downloads do not require a Twitch account connection. |
 | **AI-assisted editing** | Analyzes transcripts, pacing, scene changes, and audio signals to identify candidate moments and prepare vertical edits. |
 | **Captions** | Builds timed caption tracks and SRT sidecars when caption data is available. |
 | **Music & audio** | Supports generated original instrumentals, local music you are licensed to use, and a handoff to the official YouTube Shorts Audio Picker. |
