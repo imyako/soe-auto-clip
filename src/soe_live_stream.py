@@ -164,7 +164,9 @@ def _yt_dlp_command() -> list[str]:
     return [sys.executable, "-m", "yt_dlp"]
 
 
-def resolve_twitch_stream(channel_url: str) -> dict[str, Any]:
+def resolve_twitch_stream(
+    channel_url: str, *, stop_event: threading.Event | None = None
+) -> dict[str, Any]:
     """Resolve a public live Twitch channel using SOE's bundled yt-dlp runtime."""
     command = _yt_dlp_command() + [
         "--no-warnings",
@@ -182,26 +184,47 @@ def resolve_twitch_stream(channel_url: str) -> dict[str, Any]:
     if os.name == "nt":
         options["creationflags"] = getattr(subprocess, "CREATE_NO_WINDOW", 0)
     try:
-        result = subprocess.run(
+        proc = subprocess.Popen(
             command,
-            capture_output=True,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
             text=True,
             encoding="utf-8",
             errors="replace",
-            timeout=40,
-            check=False,
             **options,
         )
-    except subprocess.TimeoutExpired as exc:
-        raise LiveStreamError("Twitch stream lookup timed out. Check the channel and try again.") from exc
+        deadline = time.monotonic() + 40
+        while True:
+            if stop_event is not None and stop_event.is_set():
+                proc.terminate()
+                try:
+                    proc.communicate(timeout=2)
+                except subprocess.TimeoutExpired:
+                    proc.kill()
+                    proc.communicate(timeout=2)
+                raise InterruptedError("Live capture was stopped during stream lookup.")
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                proc.terminate()
+                try:
+                    proc.communicate(timeout=2)
+                except subprocess.TimeoutExpired:
+                    proc.kill()
+                    proc.communicate(timeout=2)
+                raise LiveStreamError("Twitch stream lookup timed out. Check the channel and try again.")
+            try:
+                stdout, stderr = proc.communicate(timeout=min(0.25, remaining))
+                break
+            except subprocess.TimeoutExpired:
+                continue
     except OSError as exc:
         raise LiveStreamError(f"SOE could not start yt-dlp: {exc}") from exc
 
-    if result.returncode:
-        detail = (result.stderr or result.stdout or "yt-dlp could not resolve this stream.").strip()
+    if proc.returncode:
+        detail = (stderr or stdout or "yt-dlp could not resolve this stream.").strip()
         raise LiveStreamError(detail[-600:])
     try:
-        info = json.loads(result.stdout)
+        info = json.loads(stdout)
     except json.JSONDecodeError as exc:
         raise LiveStreamError("Twitch returned an unexpected response while resolving the stream.") from exc
 
@@ -422,7 +445,7 @@ class LiveTwitchSession:
         try:
             while not self._stop.is_set():
                 try:
-                    info = resolve_twitch_stream(self.channel_url)
+                    info = resolve_twitch_stream(self.channel_url, stop_event=self._stop)
                 except Exception as exc:
                     failures += 1
                     self._set_state("reconnecting", f"Could not resolve the live stream ({failures}/3).", str(exc))
@@ -621,23 +644,24 @@ class LiveTwitchSession:
             self._clip_queue.put(item)
 
     def _clip_worker(self) -> None:
-        while True:
-            try:
-                item = self._clip_queue.get(timeout=0.5)
-            except queue.Empty:
-                if self._ingest_done.is_set():
+        try:
+            while True:
+                try:
+                    item = self._clip_queue.get(timeout=0.5)
+                except queue.Empty:
+                    continue
+                if item is None:
+                    self._clip_queue.task_done()
                     return
-                continue
-            if item is None:
-                self._clip_queue.task_done()
-                return
-            try:
-                self._make_clip(item)
-            except Exception as exc:
-                with self._lock:
-                    self._last_clip_error = str(exc)[:500]
-            finally:
-                self._clip_queue.task_done()
+                try:
+                    self._make_clip(item)
+                except Exception as exc:
+                    with self._lock:
+                        self._last_clip_error = str(exc)[:500]
+                finally:
+                    self._clip_queue.task_done()
+        finally:
+            shutil.rmtree(self.buffer_dir, ignore_errors=True)
 
     def _make_clip(self, window: dict[str, Any]) -> None:
         list_path: Path | None = None
