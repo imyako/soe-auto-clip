@@ -1128,9 +1128,16 @@ class Handler(BaseHTTPRequestHandler):
                         if not isinstance(record, dict):
                             continue
                         raw_path = Path(str(record.get("file") or manifest.parent.name)).expanduser()
-                        output_path = raw_path if raw_path.is_absolute() else manifest.parent / raw_path
+                        candidate_path = raw_path if raw_path.is_absolute() else manifest.parent / raw_path
+                        try:
+                            output_path = candidate_path.resolve()
+                            output_path.relative_to(clips_root.resolve())
+                        except (OSError, ValueError):
+                            continue
+                        if not output_path.is_file():
+                            continue
                         clip_id = str(record.get("clip_id") or hashlib.sha256(
-                            str(output_path.resolve()).encode("utf-8")
+                            str(output_path).encode("utf-8")
                         ).hexdigest()[:24])
                         try:
                             clip_duration = max(0.0, float(record.get("end", 0)) - float(record.get("start", 0)))
@@ -1499,8 +1506,7 @@ def main() -> None:
     threading.Thread(target=youtube_upload_worker_main, daemon=True, name="SOE-YouTube-upload").start()
     threading.Thread(target=youtube_analytics_worker_main, daemon=True, name="SOE-YouTube-analytics").start()
     try:
-        # Render the dashboard inside a native Windows WebView2 window instead
-        # of sending the user to a normal browser tab.
+        # Render the dashboard inside a native desktop window instead of a browser tab.
         import webview
         webview.create_window(
             "SOE · YaKo",
