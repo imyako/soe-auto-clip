@@ -159,6 +159,9 @@ class UpdateApiTests(unittest.TestCase):
                 self.assertEqual(self.request("/api/updates/install",payload)[0],409)
             with patch.object(backend, "LIVE_SESSION", type("Active", (), {"is_active": lambda self: True})()):
                 self.assertEqual(self.request("/api/updates/install",payload)[0],409)
+            draining = type("Draining", (), {"is_active": lambda self: False, "is_finishing_clips": lambda self: True})()
+            with patch.object(backend, "LIVE_SESSION", draining):
+                self.assertEqual(self.request("/api/updates/install",payload)[0],409)
             with patch.object(backend, "can_install_update", return_value=False):
                 self.assertEqual(self.request("/api/updates/install",payload)[0],409)
             run.assert_not_called()

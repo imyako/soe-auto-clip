@@ -2004,9 +2004,10 @@ def begin_confirmed_update(token: str) -> tuple[int, dict[str, Any]]:
 
     # Coordinate reservations with both Scan and Live Monitor start. Do not
     # hold either lock while fetching a release or starting the native wizard.
-    with SCAN_CONTROL_LOCK, LIVE_SESSION_LOCK, UPDATE_LOCK:
+    with SCAN_CONTROL_LOCK, LIVE_SESSION_LOCK, PROCESS_LOCK, UPDATE_LOCK:
         if (APP_SHUTTING_DOWN.is_set() or UPDATE_IN_PROGRESS.is_set() or SCAN_MUTEX.locked()
-                or (LIVE_SESSION is not None and LIVE_SESSION.is_active())):
+                or bool(LIVE_EDIT_PROCESSES) or (LIVE_SESSION is not None and
+                    (LIVE_SESSION.is_active() or LIVE_SESSION.is_finishing_clips()))):
             return 409, {"error": "Finish the scan, Live Monitor, or current update before installing."}
         if not can_install_update():
             return 409, {"error": "Open the release page to update this build manually."}
