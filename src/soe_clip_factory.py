@@ -1114,6 +1114,7 @@ def export_clip(video: Path, clip: Candidate, words: list[dict[str, Any]], index
             "-c:a", "aac", "-b:a", "192k",
             "-movflags", "+faststart", str(output_path)
         ]
+    encoder_used = "h264_nvenc"
     try:
         run_checked(cmd, cwd=out_dir)
     except subprocess.CalledProcessError as exc:
@@ -1129,6 +1130,7 @@ def export_clip(video: Path, clip: Candidate, words: list[dict[str, Any]], index
         fallback[fallback.index("p5")] = "veryfast"
         fallback[fallback.index("21")] = "20"
         run_checked(fallback, cwd=out_dir)
+        encoder_used = "libx264"
     # Validate the output after rendering, not just the FFmpeg exit code.
     media_details = probe_media(output_path)
     streams = media_details.get("streams", [])
@@ -1161,6 +1163,31 @@ def export_clip(video: Path, clip: Candidate, words: list[dict[str, Any]], index
         ass_path=ass_path,
         srt_path=srt_path,
     )
+    edit_recipe = {
+        "version": 1,
+        "source_segment_id": technical_qa["duplicate_check"]["source_segment_id"],
+        "source_start_seconds": round(clip.start, 3),
+        "source_end_seconds": round(clip.end, 3),
+        "canvas": {"width": 1080, "height": 1920, "aspect_ratio": "9:16"},
+        "layout": "centered_source_with_blurred_full_frame_background",
+        "captions": {
+            "burned_in_by_soe": bool(words) and not source_captions,
+            "srt_sidecar": bool(words),
+            "source_burned_in_preserved": source_captions,
+            "bottom_margin_px": 300 if words and not source_captions else None,
+            "side_margin_px": 65 if words and not source_captions else None,
+        },
+        "audio": {
+            "mode": music_mode,
+            "source": music_source,
+            "volume": music_volume,
+            "source_audio_present": source_has_audio,
+            "music_track": music_track.name if music_track else None,
+        },
+        "video_encoder": encoder_used,
+        "video_codec": "h264",
+        "audio_codec": "aac" if technical_qa["output"]["audio_stream_present"] else None,
+    }
     output_path.with_suffix(".render.json").write_text(
         json.dumps({
             "music": music_report,
@@ -1168,6 +1195,7 @@ def export_clip(video: Path, clip: Candidate, words: list[dict[str, Any]], index
             "captions_srt": str(srt_path) if words else None,
             "source_captions_detected": source_captions,
             "technical_qa": technical_qa,
+            "edit_recipe": edit_recipe,
         }, indent=2),
         encoding="utf-8"
     )
@@ -1262,6 +1290,7 @@ def process_twitch_clip(video: Path, broadcaster_name: str, clip_id: str,
         (out_dir / "selected_clips.json").write_text(
             json.dumps([{
                 "file": str(output_path),
+                "clip_id": f"soe_{source_segment_fingerprint(video, candidate)[:24]}",
                 "captions_file": str(output_path.with_name(output_path.stem.replace("SOE_clip_", "clip_") + ".srt")) if output_path.with_name(output_path.stem.replace("SOE_clip_", "clip_") + ".srt").is_file() else None,
                 "start": 0.0,
                 "end": duration,
@@ -1272,6 +1301,14 @@ def process_twitch_clip(video: Path, broadcaster_name: str, clip_id: str,
                 "score_breakdown": candidate.score_breakdown,
                 "music": (
                     json.loads(output_path.with_suffix(".render.json").read_text(encoding="utf-8")).get("music", {})
+                    if output_path.with_suffix(".render.json").is_file() else {}
+                ),
+                "technical_qa": (
+                    json.loads(output_path.with_suffix(".render.json").read_text(encoding="utf-8")).get("technical_qa", {})
+                    if output_path.with_suffix(".render.json").is_file() else {}
+                ),
+                "edit_recipe": (
+                    json.loads(output_path.with_suffix(".render.json").read_text(encoding="utf-8")).get("edit_recipe", {})
                     if output_path.with_suffix(".render.json").is_file() else {}
                 ),
                 "reason": candidate.reason,
@@ -1393,6 +1430,7 @@ def process_video(video: Path, clip_seconds: int = DEFAULT_CLIP_SECONDS,
             json.dumps([
                 {
                     "file": str(path),
+                    "clip_id": f"soe_{source_segment_fingerprint(video, clip)[:24]}",
                     "captions_file": str(path.with_name(path.stem.replace("SOE_clip_", "clip_") + ".srt")) if path.with_name(path.stem.replace("SOE_clip_", "clip_") + ".srt").is_file() else None,
                     "start": clip.start,
                     "end": clip.end,
@@ -1403,6 +1441,14 @@ def process_video(video: Path, clip_seconds: int = DEFAULT_CLIP_SECONDS,
                     "score_breakdown": clip.score_breakdown,
                     "music": (
                         json.loads(path.with_suffix(".render.json").read_text(encoding="utf-8")).get("music", {})
+                        if path.with_suffix(".render.json").is_file() else {}
+                    ),
+                    "technical_qa": (
+                        json.loads(path.with_suffix(".render.json").read_text(encoding="utf-8")).get("technical_qa", {})
+                        if path.with_suffix(".render.json").is_file() else {}
+                    ),
+                    "edit_recipe": (
+                        json.loads(path.with_suffix(".render.json").read_text(encoding="utf-8")).get("edit_recipe", {})
                         if path.with_suffix(".render.json").is_file() else {}
                     ),
                     "reason": clip.reason,
