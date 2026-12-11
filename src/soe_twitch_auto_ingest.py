@@ -47,12 +47,10 @@ YT_DOWNLOAD_ROOT = ROOT / "downloads" / "YouTube"
 UPLOAD_QUEUE_DIR = ROOT / "upload_queue"
 YT_ARCHIVE_FILE = REVIEW_DIR / "youtube_download_archive.json"
 YT_DISCOVERY_QUERIES = [
-    "GTA 6 gameplay highlights this week",
-    "GTA 6 funny moments and streamer reactions",
-    "GTA VI creator gameplay clips",
-    "GTA 6 police chases and unexpected moments",
-    "GTA 6 fails chaos and unexpected moments",
-    "GTA 6 missions discoveries and secrets gameplay",
+    "GTA 6 gameplay latest",
+    "GTA 6 funny moments reactions",
+    "GTA 6 police chase gameplay",
+    "GTA 6 roleplay clips highlights",
 ]
 SCAN_DAYS = 7
 LOCK = threading.Lock()
@@ -495,7 +493,7 @@ def search_youtube_with_diagnostics(
         "--quiet", "--no-progress",
         "--no-playlist", "--socket-timeout", "12", search_url
     ]
-    result = run_cancellable(command, timeout=45)
+    result = run_cancellable(command, timeout=35)
     raw = (result.stdout or "").strip()
     if not raw and result.returncode != 0:
         raise RuntimeError(
@@ -705,8 +703,14 @@ def discover_youtube_videos() -> list[dict[str, Any]]:
 
     ordered = sorted(
         by_id.values(),
-        key=lambda row: (row.get("trend_score") or 0, row.get("views_per_hour") or 0,
-                         row.get("query_coverage") or 0, row.get("views") or 0),
+        # Only uploads passing the 30-day gate reach this list. Lead with the
+        # newest first, then use measured trend evidence for similar dates.
+        key=lambda row: (
+            str(row.get("published_at") or ""),
+            row.get("trend_score") or 0,
+            row.get("views_per_hour") or 0,
+            row.get("query_coverage") or 0,
+        ),
         reverse=True,
     )
     creator_counts: dict[str, int] = {}
@@ -979,10 +983,11 @@ def youtube_upload_worker_main() -> None:
 
 
 
-def scan_and_process() -> None:
+def scan_and_process(*, mutex_acquired: bool = False) -> None:
     """Discover, download and edit sources with single-run and cancel protection."""
     global SCAN_RUNNING
-    if not SCAN_MUTEX.acquire(blocking=False): return
+    if not mutex_acquired and not SCAN_MUTEX.acquire(blocking=False):
+        return
     SCAN_FINISHED.clear()
     with LOCK: SCAN_RUNNING = True
     configure_process_control(cancel_checker=cancel_requested, process_observer=observe_active_process)
@@ -2063,11 +2068,28 @@ class Handler(BaseHTTPRequestHandler):
                 self.send_json(500, {"error": f"Could not open the music folder: {exc}"})
             return
         if path == "/api/scan":
-            if SCAN_MUTEX.locked():
+            if not SCAN_MUTEX.acquire(blocking=False):
                 self.send_json(409, {"ok": False, "message": "A scan is already running."})
                 return
             CANCEL_FILE.unlink(missing_ok=True)
-            threading.Thread(target=scan_and_process, daemon=True, name="SOE-scan").start()
+            SCAN_FINISHED.clear()
+            set_state(
+                status="starting",
+                message="SOE is preparing your recent GTA VI scan…",
+                found=0, downloaded=0, processed=0, cancel_requested=False,
+            )
+            try:
+                worker = threading.Thread(
+                    target=scan_and_process,
+                    kwargs={"mutex_acquired": True},
+                    daemon=True,
+                    name="SOE-scan",
+                )
+                worker.start()
+            except Exception:
+                SCAN_MUTEX.release()
+                SCAN_FINISHED.set()
+                raise
             self.send_json(202, {"ok": True, "message": "SOE scan started."})
             return
         if path == "/api/cancel":

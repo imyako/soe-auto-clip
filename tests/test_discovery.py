@@ -118,6 +118,46 @@ class DiscoveryTests(unittest.TestCase):
                 backend.discover_youtube_videos()
         self.assertEqual(search.call_count, 1)
 
+    def test_discovery_ranks_newest_recent_video_before_higher_score_older_video(self):
+        now = datetime.now(timezone.utc)
+        newer_date = now.strftime("%Y-%m-%dT%H:%M:%S+00:00")
+        older_date = (now - timedelta(days=1)).strftime("%Y-%m-%dT%H:%M:%S+00:00")
+        previous_state = dict(backend.STATE)
+        candidates = [
+            {
+                "id": "youtube:oldvideo12345", "external_id": "oldvideo12345",
+                "title": "GTA 6 best funny moment", "creator": "Creator A",
+                "published_at": older_date, "trend_score": 99, "views_per_hour": 5000,
+                "views": 100000,
+            },
+            {
+                "id": "youtube:newvideo12345", "external_id": "newvideo12345",
+                "title": "GTA 6 latest gameplay chase", "creator": "Creator B",
+                "published_at": newer_date, "trend_score": 40, "views_per_hour": 100,
+                "views": 1000,
+            },
+        ]
+        diagnostics = {
+            "entries_seen": 2, "invalid_id": 0, "duration_filtered": 0,
+            "title_filtered": 0, "stale_filtered": 0,
+            "missing_date_filtered": 0, "accepted": 2, "warning": None,
+        }
+        try:
+            backend.STATE["errors"] = []
+            with (
+                patch.object(backend, "YT_DISCOVERY_QUERIES", ["one recent query"]),
+                patch.object(backend, "search_youtube_with_diagnostics", return_value=(candidates, diagnostics)),
+                patch.object(backend, "set_state"),
+            ):
+                result = backend.discover_youtube_videos()
+            self.assertEqual(
+                [item["external_id"] for item in result],
+                ["newvideo12345", "oldvideo12345"],
+            )
+        finally:
+            backend.STATE.clear()
+            backend.STATE.update(previous_state)
+
     def test_all_empty_searches_leave_a_visible_diagnostic(self):
         prior = dict(backend.STATE)
         empty = {
