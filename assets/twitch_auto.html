@@ -294,6 +294,7 @@ footer{color:#a79db8}
  </select>
  <div class="actionrow"><button class="primary" onclick="saveUploadSettings()">Save publishing settings</button><button id="connectYoutubeQuick" onclick="connectYoutube(this)" disabled>Connect saved Google account</button></div>
  <div class="status" id="uploadInfo">Waiting for YouTube upload status…</div>
+ <div class="small" id="youtubeDestinationRoute" role="status">Checking the active YouTube publishing destination…</div>
  <div class="status youtube-connection-status" id="youtubeConnectionStatus" role="status" aria-live="polite">YouTube account: not connected</div>
 
  <div class="oauth-guide">
@@ -629,6 +630,10 @@ async function loadUploadSettings(){
  try{
   const r=await fetch("/api/youtube/settings",{cache:"no-store"});const d=await r.json();
   el("autoUpload").checked=!!d.auto_upload;el("uploadPrivacy").value=d.privacy||"private";updateUploadModeControls();
+  const route=el("youtubeDestinationRoute");
+  if(route)route.textContent=d.destination==="upload_post"
+   ?"YouTube publisher: Upload-Post. Native YouTube auto-upload is paused for these queued clips to prevent duplicate videos."
+   :"YouTube publisher: official YouTube Data API. Upload-Post can handle the other platforms you select.";
  }catch(e){el("uploadInfo").textContent="Could not load publishing settings: "+e.message}
 }
 async function saveUploadSettings(){
