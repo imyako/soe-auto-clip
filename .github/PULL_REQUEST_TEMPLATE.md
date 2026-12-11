@@ -1,19 +1,23 @@
 ## What changed?
 
-<!-- Summarize the user-visible or engineering change. -->
+<!-- Describe the user-visible change. -->
 
 ## Why?
 
-<!-- Explain the problem this solves. -->
+<!-- What issue or user need does this address? -->
 
 ## Validation
 
-- [ ] Automated tests added or updated where behavior changed.
-- [ ] `py -3 -m unittest discover -s tests -v` passes.
-- [ ] Dashboard JavaScript and Windows package checks pass when relevant.
-- [ ] Documentation and changelog updated when behavior or setup changed.
-- [ ] No credentials, tokens, private media, or generated outputs are included.
+- [ ] Python tests pass
+- [ ] Dashboard JavaScript check passes
+- [ ] Windows packaging checked (if applicable)
+- [ ] macOS packaging checked (if applicable)
+- [ ] No credentials, tokens, or generated media included
 
-## Limitations / rollout notes
+## Screenshots / clips
 
-<!-- List known gaps, migration notes, or manual steps. -->
+<!-- Add before/after evidence when the change affects the UI or rendered output. -->
+
+## Rollback / risk
+
+<!-- Note migration, data, release, or platform risks. -->

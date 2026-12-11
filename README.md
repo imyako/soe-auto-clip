@@ -35,7 +35,7 @@ SOE is a local-first clip discovery and editing application. It scouts public GT
 | **Automatic scouting** | Finds GTA 6 videos and Twitch category clips, then repeats on a saved 1–24 hour cadence while the desktop app is open. |
 | **Discovery** | Searches configured GTA creator/highlight queries and ranks public candidates by freshness and view momentum. |
 | **Moment analysis** | Combines transcript, pacing, scene changes, and audio-event evidence to identify candidate moments. |
-| **Vertical editing** | Builds short-form edits with captions and a mobile-first frame. |
+| **Vertical editing** | Builds short-form edits with captions and a mobile-first frame. OCR checks the original source first and suppresses SOE captions when burned-in subtitles are already present. |
 | **GTA 6 learning** | Combines creator feedback with verified per-video YouTube Analytics after a minimum sample threshold; adjustments stay local, bounded, and explainable. |
 | **Shorts music research** | Reads public YouTube Shorts chart data and recommends tracks by clip style. The licensed track is selected in YouTube's Shorts Audio Picker. |
 | **Publishing** | Supports user-authorized YouTube uploads through the official Data API when the selected music workflow permits it. |
@@ -85,7 +85,7 @@ Audience-performance learning matches SOE output IDs to verified YouTube videos,
 2. Run the installer. It installs SOE, FFmpeg, FFprobe, and yt-dlp and creates a Start Menu shortcut.
 3. Open **SOE Auto-Clip** from the Start Menu. The shortcut checks for a verified update before launching the app.
 
-You do not need to install Python or FFmpeg separately. SOE opens in its own Windows desktop window (it does not require a normal browser tab). Settings, credentials, downloads, and working files stay under `%LOCALAPPDATA%\\YaKo\\SOE`; finished video exports are saved to `%USERPROFILE%\\Videos\\clips` so they appear in your Windows Videos library. App updates do not overwrite either location. The first transcription may download the selected Whisper model. A local Ollama installation is optional; SOE can continue without it.
+You do not need to install Python or FFmpeg separately. SOE uses the YaKo brand mark as its Windows and macOS application icon and in the app header. It opens in its own Windows desktop window (it does not require a normal browser tab). Settings, credentials, downloads, and working files stay under `%LOCALAPPDATA%\\YaKo\\SOE`; finished video exports are saved to `%USERPROFILE%\\Videos\\clips` so they appear in your Windows Videos library. App updates do not overwrite either location. The first transcription may download the selected Whisper model. A local Ollama installation is optional; SOE can continue without it.
 
 The Windows installer bundles the native SOE Core executable and desktop WebView integration. The Python layer automatically falls back to its compatible scanner if the native engine is unavailable. FFmpeg still performs media decoding and rendering; Rust handles local file indexing and metadata scans.
 

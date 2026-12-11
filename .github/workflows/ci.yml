@@ -35,6 +35,17 @@ jobs:
         env:
           PYTHONPATH: ${{ github.workspace }}/src
         run: python -m unittest discover -s tests -v
+      - name: Build and verify YaKo application icons
+        run: |
+          mkdir -p dist
+          python -m pip install --disable-pip-version-check pillow
+          ICON_ROOT="$RUNNER_TEMP/soe-icons"
+          npm install --prefix "$ICON_ROOT" --no-save sharp
+          node scripts/render_brand_icon.cjs assets/soe-mark.svg dist/soe-mark.png "$ICON_ROOT/node_modules/sharp"
+          python scripts/build_app_icons.py --source dist/soe-mark.png --ico dist/SOE.ico --icns dist/SOE.icns
+          test -s dist/SOE.ico
+          test -s dist/SOE.icns
+
       - name: Check dashboard JavaScript
         run: |
           python - <<'PY'
