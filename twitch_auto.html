@@ -61,7 +61,7 @@ footer{max-width:1050px;margin:16px auto;padding:0 20px 30px;font-size:11px;colo
  <h2>4 · Music for Shorts</h2>
  <div class="muted">Default: use a real song from YouTube's official Shorts Audio Picker. SOE finds trending songs and recommends tracks for each edit, but leaves the licensed song out of the rendered file so you can add the official sound in the Shorts creation tool.</div>
  <label for="musicMode" class="muted">Music workflow</label>
- <select id="musicMode">
+ <select id="musicMode" onchange="updateUploadModeControls()">
   <option value="shorts_library">Official YouTube Shorts music (recommended)</option>
   <option value="local">Use local licensed music files</option>
   <option value="original">Generate an original instrumental automatically</option>
@@ -120,16 +120,26 @@ async function loadUploadSettings(){
 }
 async function saveUploadSettings(){
  try{
-  const r=await fetch("/api/youtube/settings",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({auto_upload:el("autoUpload").checked,privacy:el("uploadPrivacy").value})});
+  const shortsMode=el("musicMode").value==="shorts_library";
+  const autoUpload=!shortsMode&&el("autoUpload").checked;
+  const r=await fetch("/api/youtube/settings",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({auto_upload:autoUpload,privacy:el("uploadPrivacy").value})});
   const d=await r.json();if(!r.ok)throw new Error(d.error||"Could not save settings");
-  el("uploadInfo").textContent="Saved. Automatic uploads "+(d.auto_upload?"enabled":"paused")+". Visibility: "+d.privacy+".";
+  el("uploadInfo").textContent=shortsMode
+   ?"Saved. API uploads are held while you add an official Shorts song in YouTube."
+   :"Saved. Automatic uploads "+(d.auto_upload?"enabled":"paused")+". Visibility: "+d.privacy+".";
  }catch(e){el("uploadInfo").textContent="Could not save publishing settings: "+e.message}
+}
+function updateUploadModeControls(){
+ const shorts=el("musicMode").value==="shorts_library";
+ el("autoUpload").disabled=shorts;
+ if(shorts)el("autoUpload").checked=false;
 }
 function updateMusicVolumeLabel(){el("musicVolumeLabel").textContent=el("musicVolume").value+"%"}
 async function loadMusicSettings(){
  try{
   const r=await fetch("/api/music/settings",{cache:"no-store"});const d=await r.json();
   el("musicMode").value=d.mode||"shorts_library";
+  updateUploadModeControls();
   el("musicVolume").value=Math.round(Number(d.volume??0.14)*100);updateMusicVolumeLabel();
   el("musicInfo").textContent=d.mode==="shorts_library"
    ?"Shorts Audio Picker mode: SOE will not bake a song into the clip. "+(d.track_count||0)+" optional local track(s) found."
