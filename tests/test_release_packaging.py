@@ -80,6 +80,14 @@ class ReleasePackagingTests(unittest.TestCase):
         self.assertIn("Test YouTube discovery", setup)
         self.assertIn("Deno", setup)
 
+    def test_old_release_cleanup_tolerates_missing_tags(self) -> None:
+        workflow = (ROOT / ".github" / "workflows" / "release.yml").read_text(encoding="utf-8")
+        self.assertIn('gh release delete "$tag" --repo "$REPOSITORY" --yes', workflow)
+        self.assertIn('ref="repos/$REPOSITORY/git/ref/tags/$tag"', workflow)
+        self.assertIn('if gh api "$ref" >/dev/null 2>&1; then', workflow)
+        self.assertIn('echo "Removed release; its tag was already absent: $tag"', workflow)
+        self.assertNotIn("--cleanup-tag", workflow)
+
 
 if __name__ == "__main__":
     unittest.main()
