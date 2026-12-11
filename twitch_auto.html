@@ -51,16 +51,29 @@ footer{max-width:1050px;margin:16px auto;padding:0 20px 30px;font-size:11px;colo
  </select>
  <div class="actionrow"><button class="primary" onclick="saveUploadSettings()">Save publishing settings</button><button id="connectYoutube" onclick="connectYoutube()">Connect YouTube</button></div>
  <div class="status" id="uploadInfo">Waiting for YouTube upload status…</div>
- <div class="small">One-time setup: create a Google Cloud OAuth Desktop app, enable YouTube Data API v3, and place its downloaded JSON file beside START_SOE.bat as <b>youtube_client_secret.json</b>. Use Connect YouTube to authorize your channel before the first clip is ready. Never share that file or your review_data folder. Public mode publishes automatically; use only footage and music you have permission to upload.</div>
+ <div class="small">One-time Google setup: <a href="https://console.cloud.google.com/apis/credentials" target="_blank" rel="noopener">Open Google Cloud Credentials ↗</a>, choose or create a project, enable <b>YouTube Data API v3</b>, then create an OAuth Client ID with type <b>Desktop app</b> and download its JSON file. Choose that file here; SOE stores it locally and opens Google sign-in. You do not need to rename or manually copy it into the SOE folder. Never share the file or your review_data folder.</div>
+ <label for="googleOAuthFile" class="muted">Google OAuth Desktop JSON file</label>
+ <input id="googleOAuthFile" type="file" accept=".json,application/json">
+ <div class="actionrow"><button class="primary" id="connectYoutube" onclick="connectYoutube()">Import file &amp; connect Google</button></div>
+ <div class="small" id="oauthFileInfo">Your Google client file stays on this PC; SOE sends it only to its local app.</div>
 </section>
 <section class="panel">
- <h2>4 · Background music</h2>
- <div class="muted">SOE randomly selects a track from your local music folder and mixes it under the original game audio. The default level is intentionally subtle.</div>
- <label for="musicVolume" class="muted">Music level</label>
+ <h2>4 · Music for Shorts</h2>
+ <div class="muted">Default: use a real song from YouTube's official Shorts Audio Picker. SOE finds trending songs and recommends tracks for each edit, but leaves the licensed song out of the rendered file so you can add the official sound in the Shorts creation tool.</div>
+ <label for="musicMode" class="muted">Music workflow</label>
+ <select id="musicMode">
+  <option value="shorts_library">Official YouTube Shorts music (recommended)</option>
+  <option value="local">Use local licensed music files</option>
+  <option value="original">Generate an original instrumental automatically</option>
+ </select>
+ <label for="musicVolume" class="muted">Local/original music level</label>
  <input id="musicVolume" type="range" min="0" max="50" step="1" value="14" oninput="updateMusicVolumeLabel()">
- <div class="actionrow"><span class="badge" id="musicVolumeLabel">14%</span><button class="primary" onclick="saveMusicSettings()">Save music level</button></div>
- <div class="status" id="musicInfo">Checking the music folder…</div>
- <div class="small">Add MP3, WAV, M4A, AAC, FLAC, or OGG tracks you own or are licensed to use to the <b>music</b> folder beside START_SOE.bat. Set the level to 0% to disable music. SOE preserves this folder during updates.</div>
+ <div class="actionrow"><span class="badge" id="musicVolumeLabel">14%</span><button class="primary" onclick="saveMusicSettings()">Save music settings</button><button onclick="loadMusicTrends(true)">Refresh trending songs</button></div>
+ <div class="status" id="musicInfo">Checking music settings…</div>
+ <div class="row" style="justify-content:space-between;align-items:center;margin-top:10px"><b>Trending on Shorts · United States</b><a id="musicChartLink" href="https://chartex.com/charts/youtube-shorts/daily/united-states" target="_blank" rel="noopener">Open chart ↗</a></div>
+ <div class="cards" id="musicPicks"></div>
+ <div class="small">SOE ranks songs from the YouTube Shorts Top Songs chart, then matches candidates to the clip's style. Tap <b>Find song</b> to open the song search; add the official sound from YouTube's Shorts Audio Picker. The picker is not exposed by the upload API, so Shorts-library clips stay local until you finish them in YouTube. Song availability and permitted duration can vary by track and channel.</div>
+ <div class="small">Other modes can auto-upload through your authorized channel. For local music, use only music you own or have a license to use.</div>
 </section>
 <section class="panel wide">
  <h2>5 · Recent GTA discoveries across sources</h2>
@@ -69,7 +82,7 @@ footer{max-width:1050px;margin:16px auto;padding:0 20px 30px;font-size:11px;colo
 </section>
 <section class="panel wide">
  <h2>6 · Finished edits</h2>
- <div class="muted">SOE writes finished vertical videos to clips/. Add audio you own or are licensed to use to music/; SOE will randomly select a track and mix it under the original game audio. Downloaded YouTube sources are kept in downloads/YouTube for inspection.</div>
+ <div class="muted">SOE saves finished vertical videos to clips/. In official Shorts music mode, choose a recommended trending sound in YouTube’s Shorts Audio Picker before publishing. Downloaded YouTube sources are kept in downloads/YouTube for inspection.</div>
  <div class="status" id="outputs">Checking finished clips…</div>
 </section>
 </div>
@@ -80,13 +93,24 @@ const el=id=>document.getElementById(id);
 function esc(v){return String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]))}
 function compact(n){if(n==null)return "—";n=Number(n);return n>1e6?(n/1e6).toFixed(1)+"M":n>1000?(n/1000).toFixed(1)+"K":String(n)}
 async function connectYoutube(){
- const button=el("connectYoutube");button.disabled=true;button.textContent="Connecting…";
+ const button=el("connectYoutube");button.disabled=true;button.textContent="Importing & connecting…";
  try{
-  const r=await fetch("/api/youtube/connect",{method:"POST",headers:{"Content-Type":"application/json"},body:"{}"});
-  const d=await r.json();if(!r.ok)throw new Error(d.error||"Could not start YouTube authorization");
-  el("uploadInfo").textContent=d.message||"YouTube authorization requested. Google sign-in should open shortly.";
+  const file=el("googleOAuthFile").files?.[0];
+  let r,d;
+  if(file){
+   if(file.size>64000)throw new Error("Google OAuth JSON must be smaller than 64 KB.");
+   const clientJson=await file.text();
+   r=await fetch("/api/youtube/oauth-client",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({client_json:clientJson})});
+   d=await r.json();if(!r.ok)throw new Error(d.error||"Could not save Google OAuth file");
+   el("oauthFileInfo").textContent="Google OAuth Desktop file saved locally. Starting Google sign-in…";
+  }else{
+   r=await fetch("/api/youtube/connect",{method:"POST",headers:{"Content-Type":"application/json"},body:"{}"});
+   d=await r.json();if(!r.ok)throw new Error(d.error||"Choose the OAuth JSON file first.");
+   el("oauthFileInfo").textContent="Using the saved Google OAuth file.";
+  }
+  el("uploadInfo").textContent=d.message||"Google sign-in requested. Your browser should open shortly.";
  }catch(e){el("uploadInfo").textContent=e.message}
- finally{button.disabled=false;button.textContent="Connect YouTube"}
+ finally{button.disabled=false;button.textContent="Import file & connect Google"}
 }
 async function loadUploadSettings(){
  try{
@@ -105,18 +129,41 @@ function updateMusicVolumeLabel(){el("musicVolumeLabel").textContent=el("musicVo
 async function loadMusicSettings(){
  try{
   const r=await fetch("/api/music/settings",{cache:"no-store"});const d=await r.json();
+  el("musicMode").value=d.mode||"shorts_library";
   el("musicVolume").value=Math.round(Number(d.volume??0.14)*100);updateMusicVolumeLabel();
-  el("musicInfo").textContent=(d.track_count||0)+" audio track(s) found in music/. "+(Number(d.volume)===0?"Music mixing is disabled.":"Music mixing is enabled when a track is available.");
+  el("musicInfo").textContent=d.mode==="shorts_library"
+   ?"Shorts Audio Picker mode: SOE will not bake a song into the clip. "+(d.track_count||0)+" optional local track(s) found."
+   :(d.mode==="local"?(d.track_count||0)+" local track(s) available.":"Original instrumentals will be generated automatically.");
  }catch(e){el("musicInfo").textContent="Could not load music settings: "+e.message}
 }
 async function saveMusicSettings(){
  try{
   const value=Number(el("musicVolume").value)/100;
-  const r=await fetch("/api/music/settings",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({volume:value})});
-  const d=await r.json();if(!r.ok)throw new Error(d.error||"Could not save music level");
+  const mode=el("musicMode").value;
+  const r=await fetch("/api/music/settings",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({volume:value,mode})});
+  const d=await r.json();if(!r.ok)throw new Error(d.error||"Could not save music settings");
   await loadMusicSettings();
-  el("musicInfo").textContent="Saved music level: "+Math.round(d.volume*100)+"%. New clips will use this level.";
- }catch(e){el("musicInfo").textContent="Could not save music setting: "+e.message}
+  el("musicInfo").textContent=mode==="shorts_library"
+   ?"Saved. SOE will prepare clips for the official Shorts Audio Picker. Automatic YouTube API upload is paused in this mode."
+   :"Saved. "+(mode==="local"?"Local music":"Original instrumentals")+" will be mixed into new clips.";
+ }catch(e){el("musicInfo").textContent="Could not save music settings: "+e.message}
+}
+function renderMusicPicks(items){
+ const box=el("musicPicks");
+ if(!items||!items.length){box.innerHTML='<div class="status">No live chart songs are available right now.</div>';return}
+ box.innerHTML=items.map(song=>'<div class="clip"><h3>#'+Number(song.rank||0)+' · '+esc(song.title||"Unknown song")+'</h3><div class="meta">'+esc(song.artists||"Artist unavailable")+' · Peak #'+Number(song.peak||song.rank||0)+' · '+(Number(song.rank_change)>0?'↑'+Number(song.rank_change):Number(song.rank_change)<0?'↓'+Math.abs(Number(song.rank_change)):'no change')+'</div><div class="small">'+esc(song.match_reason||"Trending on Shorts")+'</div><div style="margin-top:8px"><a href="'+esc(song.search_url||"#")+'" target="_blank" rel="noopener">Find song ↗</a></div></div>').join("");
+}
+async function loadMusicTrends(force=false){
+ const box=el("musicPicks");box.innerHTML='<div class="status">Loading current YouTube Shorts song chart…</div>';
+ try{
+  let latest={style_tags:[],transcript:""};
+  try{const out=await(await fetch("/api/outputs",{cache:"no-store"})).json();latest=(out.clips||[])[0]||latest}catch(e){}
+  const r=await fetch("/api/music/recommendations",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({country:"US",period:"daily",refresh:force,style_tags:latest.style_tags||[],transcript:latest.transcript||""})});
+  const d=await r.json();if(!r.ok)throw new Error(d.error||"Could not load trending songs");
+  renderMusicPicks(d.recommendations||[]);
+  if(d.chart_url)el("musicChartLink").href=d.chart_url;
+  if(d.warning)el("musicInfo").textContent=d.warning;
+ }catch(e){box.innerHTML='<div class="status">'+esc(e.message)+'</div>'}
 }
 async function connect(){
  const id=el("clientId").value.trim();if(!id){alert("Enter the Twitch Client ID from your Public Twitch app.");return}
@@ -162,5 +209,5 @@ async function loadOutputs(){
   el("outputs").textContent=clips.length?clips.map(c=>`${c.name} · ${c.score??"—"}/100 · ${c.source?.platform||"local source"}`).join("\n"):"No processed outputs yet. SOE writes edited videos to the clips folder.";
  }catch(e){el("outputs").textContent="Could not read finished clips from the local backend. The edited files remain in the clips folder."}
 }
-loadUploadSettings();loadMusicSettings();refreshStatus();setInterval(refreshStatus,5000);
+loadUploadSettings();loadMusicSettings();loadMusicTrends();refreshStatus();setInterval(refreshStatus,5000);
 </script></body></html>
