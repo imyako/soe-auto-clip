@@ -36,6 +36,24 @@ jobs:
               py_compile.compile(str(path), doraise=True)
           print(f"Validated {len(files)} Python files.")
           PY
+      - name: Install and verify the SOE Python runtime
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt
+          python -m pip check
+          python - <<'PY'
+          import ctranslate2
+          import faster_whisper
+          import google_auth_oauthlib.flow
+          import googleapiclient.discovery
+          import numpy
+          import onnxruntime
+          import rapidocr_onnxruntime
+          import webview
+          import yt_dlp
+          print("SOE runtime imports passed.")
+          print(f"NumPy {numpy.__version__}; CTranslate2 {ctranslate2.__version__}; ONNX Runtime {onnxruntime.__version__}")
+          PY
       - name: Test upload queue and settings
         env:
           PYTHONPATH: ${{ github.workspace }}/src
