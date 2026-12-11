@@ -386,6 +386,167 @@ body[data-workspace-view="studio"] .hero .scan-state{font-size:9px;}
  #studioClipActions .review-hint{display:none}
 }
 </style>
+<style id="soe-dashboard-layout">
+/* The landing workspace, with the same live scan and review controls as Studio. */
+.studio-editor-player-mount{display:contents}
+.dashboard-scan-pane{display:flex;flex-direction:column}
+.dashboard-scan-button-row{margin:1px 0 8px}
+.dashboard-scan-status{padding:9px 10px;margin:0;border:1px solid #413151;border-radius:9px;background:linear-gradient(116deg,#1b1527,#15111e);min-height:68px}
+.dashboard-scan-status-heading{display:flex;justify-content:space-between;align-items:center;gap:6px;color:#efe3fb;font-size:11px;font-weight:750}
+.dashboard-phase{display:inline-flex;align-items:center;gap:5px;min-height:20px;padding:2px 6px;border:1px solid #53446b;border-radius:5px;background:#211a2e;color:#d7c7e9;font-size:9px}
+.dashboard-phase::before{content:"";width:5px;height:5px;border-radius:50%;background:#ac85df}
+.dashboard-scan-status[data-active="true"] .dashboard-phase{border-color:#7353ad;color:#efd9ff}
+.dashboard-scan-status[data-active="true"] .dashboard-phase::before{background:#c697ff;box-shadow:0 0 7px #bb7affcc}
+.dashboard-phase-meta{margin:4px 0 0;font-size:9px;color:#b1a2bf}
+.dashboard-phase-meta[hidden]{display:none}
+.dashboard-quick-tools{display:block}
+.dashboard-quick-tools h3{margin:0 0 5px;font-size:11px;font-weight:750;color:#ebe0f5}
+.dashboard-quick-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:5px}
+.dashboard-quick-grid button{display:flex;align-items:center;gap:6px;min-width:0;min-height:42px;text-align:left;line-height:1.15;white-space:normal}
+.dashboard-quick-grid button span:last-child{min-width:0;overflow-wrap:anywhere}
+.dashboard-quick-grid svg{width:14px;height:14px;flex:none;color:#d0adff}
+@media(max-width:1050px){.dashboard-quick-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+body[data-workspace-view="dashboard"]{background:#0e0c15;color:#f5f1fb}
+body[data-workspace-view="dashboard"]>header,body[data-workspace-view="dashboard"]>footer{display:none}
+body[data-workspace-view="dashboard"] .app-shell{min-height:100vh;grid-template-columns:clamp(184px,17.25vw,265px) minmax(0,1fr)}
+body[data-workspace-view="dashboard"] .side-nav{top:0;height:100vh;height:100dvh;padding:21px 14px 13px;background:#13101d;border-right-color:#30243e}
+body[data-workspace-view="dashboard"] .side-brand{padding:0 5px 22px;gap:9px}
+body[data-workspace-view="dashboard"] .side-brand-mark{background:none;border:0;box-shadow:none;width:40px;height:40px}
+body[data-workspace-view="dashboard"] .side-brand-mark img{width:100%;height:100%}
+.side-brand-mark img{display:block;width:100%;height:100%;object-fit:contain}
+body[data-workspace-view="dashboard"] .side-brand strong{font-size:19px;letter-spacing:.04em}
+body[data-workspace-view="dashboard"] .side-brand small{font-size:8px;letter-spacing:.17em}
+body[data-workspace-view="dashboard"] .nav-menu{gap:4px}
+body[data-workspace-view="dashboard"] .nav-item{min-height:39px;padding:8px 10px;font-size:12px}
+body[data-workspace-view="dashboard"] main.app-main{padding:20px 18px 10px;min-width:0;width:100%;max-width:1840px}
+.dashboard-view-header{display:none}
+body[data-workspace-view="dashboard"] .dashboard-view-header{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:0 2px 13px}
+.dashboard-view-header strong{font-size:14px;font-weight:800;letter-spacing:.02em}
+.dashboard-view-header span{color:#a89bb8;font-size:10px;letter-spacing:.09em;font-weight:750;text-transform:uppercase}
+body[data-workspace-view="dashboard"] .hero{position:relative;isolation:isolate;overflow:hidden;display:grid;grid-template-columns:minmax(175px,.68fr) minmax(0,1.32fr);gap:20px;min-height:116px;margin:0 0 12px;padding:19px 24px;border:1px solid #624393;border-radius:13px;box-shadow:0 12px 32px #08061255;background:linear-gradient(110deg,#211438 0%,#272047 47%,#492673 100%)}
+body[data-workspace-view="dashboard"] .hero::before,body[data-workspace-view="dashboard"] .hero::after{position:absolute;pointer-events:none;content:"";z-index:-1}
+body[data-workspace-view="dashboard"] .hero::before{width:310px;height:310px;border-radius:36%;border:35px solid #b47dff49;transform:rotate(-33deg);right:37%;top:-138px}
+body[data-workspace-view="dashboard"] .hero::after{width:285px;height:285px;border-radius:35%;border:1px solid #e1c4ff66;transform:rotate(-33deg);right:43%;top:-114px}
+ .dashboard-hero-brand{display:none}
+body[data-workspace-view="dashboard"] .dashboard-hero-brand{display:flex;align-items:center;gap:12px;min-width:0;position:relative;isolation:isolate}
+.dashboard-hero-brand::before{content:"";position:absolute;pointer-events:none;z-index:-1;width:min(110%,370px);height:24px;top:46%;left:-14px;transform:rotate(-14deg);background:linear-gradient(90deg,transparent,#aa66f9b0 58%,transparent);filter:blur(12px)}
+.dashboard-hero-brand img{width:clamp(48px,5.75vw,89px);height:auto;aspect-ratio:1;flex:none}
+.dashboard-hero-brand strong{display:block;font-size:clamp(30px,4.25vw,67px);font-weight:900;letter-spacing:-.07em;line-height:.86;color:#f9f0ff;text-shadow:0 2px 20px #a865e955}
+.dashboard-hero-brand small{display:block;font-size:9px;letter-spacing:.15em;color:#d9c3f7;margin-top:8px;font-weight:750}
+body[data-workspace-view="dashboard"] .hero-copy{width:auto;min-width:0}
+body[data-workspace-view="dashboard"] #defaultScanMount:empty{display:none}
+body[data-workspace-view="dashboard"] .nav-item.active{background:linear-gradient(105deg,#6d43aa,#3b255c);color:#fff;border-color:#a66de1;box-shadow:inset 2px 0 #d8adff}
+body[data-workspace-view="dashboard"] .nav-item.active .nav-icon{color:#f0d8ff}
+body[data-workspace-view="dashboard"] .hero-kicker{color:#d9bfff;font-size:9px;letter-spacing:.19em;margin:0 0 5px}
+body[data-workspace-view="dashboard"] .hero h1{font-size:clamp(23px,2.92vw,43px);line-height:1.07;letter-spacing:-.05em;margin:0}
+body[data-workspace-view="dashboard"] .hero p{font-size:12px;line-height:1.4;margin:6px 0 0;color:#e5d9f4}
+#dashboardPanel{padding:0;border:0;box-shadow:none;border-radius:0;background:none}
+.dashboard-metrics{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin-bottom:12px}
+.dashboard-metric{display:grid;grid-template-columns:35px minmax(0,1fr);align-items:center;gap:9px;min-height:67px;border:1px solid #382a47;border-radius:10px;background:#171121;padding:9px 11px}
+.dashboard-metric-icon svg{width:17px;height:17px;display:block}
+.dashboard-metric-icon{display:grid;place-items:center;width:33px;height:33px;border:1px solid #543a77;border-radius:8px;background:#291b41;color:#d7b7ff;font-size:15px}
+.dashboard-metric-label{font-size:11px;font-weight:720;color:#d3c4e0;display:block;line-height:1.2}
+.dashboard-metric-number{font-size:24px;line-height:1.2;letter-spacing:-.03em;font-variant-numeric:tabular-nums;color:#f6efff;overflow-wrap:anywhere}
+.dashboard-panels{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;align-items:stretch}
+.dashboard-pane{min-width:0;padding:13px;border:1px solid #3b2b4b;border-radius:12px;background:#14101b;box-shadow:0 10px 25px #08061055}
+.dashboard-pane-heading{display:flex;justify-content:space-between;align-items:flex-start;gap:9px;margin-bottom:9px}
+#dashboardPanel .dashboard-pane-heading h2{margin:0;color:#faf4ff;font-size:18px;font-weight:780;letter-spacing:-.018em}
+.dashboard-pane-heading p{margin:3px 0 0;color:#c6b7d6;font-size:11px;line-height:1.4}
+.dashboard-pane-heading button{padding:6px 8px;min-height:28px;font-size:11px;white-space:nowrap}
+.dashboard-scan-block{padding:0;border:0;border-radius:0;background:none}
+.dashboard-scan-block .hero-actions{align-items:stretch;gap:6px}
+.dashboard-scan-block .hero-actions .actionrow{margin:0;display:flex;flex-wrap:nowrap;gap:6px}
+.dashboard-scan-block #scan{min-height:40px;flex:1;font-size:13px;font-weight:800;background:linear-gradient(100deg,color-mix(in srgb,var(--soe-accent) 80%,#8a45ed),#6d39b8);border-color:#be8cff;color:#fcf7ff;box-shadow:0 4px 20px #8a4bd13b}
+.dashboard-scan-block #scan:not(:disabled):hover{filter:brightness(1.12)}
+.dashboard-scan-block #cancel{min-height:41px;padding-inline:12px}
+.dashboard-scan-block .scan-state{display:none}
+.dashboard-live{color:#e1d1ee;font-size:11px;line-height:1.4;margin:4px 0 0;min-height:14px;overflow-wrap:anywhere}
+.dashboard-source-row{display:flex;align-items:center;flex-wrap:wrap;gap:5px;margin:7px 0 8px}
+.dashboard-source-row span{padding:4px 6px;border:1px solid #4c385e;border-radius:5px;color:#d2c0e4;background:#1f172b;font-size:9px}
+.dashboard-source-row i{font-style:normal;display:inline-block;margin-right:4px;color:#c598ff}
+.dashboard-recent{border-top:1px solid #352742;padding-top:8px}
+.dashboard-recent-heading{display:flex;align-items:center;justify-content:space-between;color:#decfec;font-size:11px;font-weight:750}
+.dashboard-recent-heading button{font-size:9px;border:0;background:none;padding:2px 0;color:#d5adff}
+.dashboard-recent-list{list-style:none;margin:5px 0 0;padding:0;display:grid;gap:4px;min-height:0}
+.dashboard-recent-list button{width:100%;display:flex;justify-content:space-between;align-items:center;gap:5px;padding:6px 8px;background:#1e162a;border-color:#38294a;border-radius:6px;font-size:10px;text-align:left}
+.dashboard-recent-list button[aria-current="true"]{border-color:color-mix(in srgb,var(--soe-accent) 63%,#533d69);background:#2a1c3c}
+.dashboard-recent-list button span:first-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dashboard-recent-list button span:last-child{flex:none;color:#c9b4de;font-size:9px}
+.dashboard-recent-empty{margin-top:6px;color:#b4a3c4;font-size:10px;line-height:1.4}
+.dashboard-quick-tools{margin-top:auto;padding-top:8px}
+.dashboard-quick-grid{padding-top:2px}
+.dashboard-quick-tools button{padding:5px 6px;font-size:10px;color:#e9d9f5;border-color:#4c3761;background:linear-gradient(130deg,#271a38,#1b1428)}
+.dashboard-quick-tools button:not(:disabled):hover{background:#38244e;border-color:#8e66b7}
+.dashboard-clip-heading{min-width:0}
+.dashboard-clip-title{display:block;max-width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.dashboard-clip-title-source{min-height:13px;}
+#dashboardPreviewMount .studio-player-column{padding:0;display:block;border:0;border-radius:0;background:none}
+#dashboardPreviewMount .studio-player-header{display:none}
+#dashboardPreviewMount .studio-review-deck{margin:0;display:block;padding:0;overflow:clip}
+#dashboardPreviewMount .studio-viewer{width:100%;height:auto;aspect-ratio:16/9;min-height:0;max-height:none;border-color:#514069;background:radial-gradient(ellipse at 47% 43%,#211634,#0b0811 86%);border-radius:8px}
+#dashboardPreviewMount .studio-viewer::before{opacity:.36}
+#dashboardPreviewMount .studio-transport,#dashboardPreviewMount .studio-timeline{display:none}
+#dashboardPreviewMount .studio-player.is-loaded{width:100%;height:100%;object-fit:contain}
+#dashboardPreviewMount .studio-empty{max-width:min(235px,80%);gap:5px;padding:10px;color:#c6b8d6;font-size:10px}
+#dashboardPreviewMount .empty-mark{width:38px;height:38px;font-size:13px}
+#dashboardPreviewMount .studio-empty strong{font-size:13px}
+#dashboardPreviewMount .studio-swipe-grip{margin:4px 0 0;min-height:24px;padding:3px 8px}
+#dashboardPreviewMount .studio-swipe-grip .swipe-grip-bar{margin-bottom:2px}
+#dashboardPreviewMount .studio-timeline{height:auto;min-height:0;margin-top:4px;padding:4px 6px}
+#dashboardPreviewMount .studio-timeline-head{font-size:8px;letter-spacing:.05em}
+#dashboardPreviewMount .studio-timeline .studio-timeline-head span:last-child{display:none}
+#dashboardPreviewMount .studio-timeline .reaction-timeline,#dashboardPreviewMount .studio-timeline .reaction-timeline-empty{display:none}
+#dashboardPreviewMount .studio-transport{gap:6px;margin-top:4px}
+#dashboardPreviewMount .studio-transport button{min-height:22px;padding:3px 7px}
+#dashboardPreviewMount .studio-timeline input[type="range"]{height:10px;margin:1px 0 2px}
+#dashboardActionsMount .review-actions{position:static;display:grid;box-shadow:none;min-height:35px;gap:6px;margin:6px 0 0;padding:0;border:0;background:none}
+#dashboardActionsMount .review-actions button{min-height:35px;font-size:11px;padding:5px;border-radius:8px}
+#dashboardActionsMount .review-actions .reject{background:linear-gradient(120deg,#2c1824,#221522);border-color:#75445e;color:#ffd7e6}
+#dashboardActionsMount .review-actions .delete{background:#241b2d;border-color:#685278;color:#edddf3}
+#dashboardActionsMount .review-actions .keep{background:linear-gradient(110deg,#733eb0,#523078);border-color:#ad72e8;color:#fff}
+#dashboardActionsMount .review-hint{display:none}
+#dashboardActionsMount #studioReviewStatus{height:auto;min-height:0;margin:3px 0 0}
+#dashboardActionsMount #studioReviewStatus:empty{display:none}
+.dashboard-status-bar{display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;margin-top:10px;padding:7px 10px;border:1px solid #352843;border-radius:7px;background:#15101d;color:#bdabc8;font-size:9px}
+.dashboard-status-bar span::before{content:"";display:inline-block;width:5px;height:5px;border-radius:50%;margin-right:5px;background:#ac78ed;vertical-align:1px}
+.dashboard-status-bar span[data-ready="true"]::before{background:#76d7a9}
+@media(min-width:1100px) and (min-height:820px){
+ body[data-workspace-view="dashboard"] main.app-main{padding-top:31px}
+ body[data-workspace-view="dashboard"] .hero{min-height:138px;margin-bottom:20px}
+ .dashboard-metric{min-height:86px}
+ body[data-workspace-view="dashboard"] .dashboard-view-header{padding-bottom:17px}
+ .dashboard-metrics{margin-bottom:17px}
+ .dashboard-pane{min-height:443px}
+ #dashboardActionsMount .review-actions button{min-height:36px}
+ .dashboard-status-bar{margin-top:15px}
+}
+@media(max-width:950px){body[data-workspace-view="dashboard"] .app-shell{grid-template-columns:155px minmax(0,1fr)}body[data-workspace-view="dashboard"] .side-nav{position:sticky;padding-inline:8px}.dashboard-pane{padding:9px}.dashboard-metric{gap:4px;padding:7px}.dashboard-metric-icon{width:26px;height:26px}}
+@media (min-width:741px) and (max-width:900px){
+ body[data-workspace-view="dashboard"] .nav-menu{display:grid}
+ body[data-workspace-view="dashboard"] .side-brand{display:flex}
+}
+@media(max-width:740px){
+ body[data-workspace-view="dashboard"] .app-shell{grid-template-columns:minmax(0,1fr)}
+ body[data-workspace-view="dashboard"] .side-nav{position:relative;top:auto;height:auto;padding:6px 8px;border-right:0;border-bottom:1px solid #352547}
+ body[data-workspace-view="dashboard"] .side-brand,body[data-workspace-view="dashboard"] .side-status{display:none}
+ body[data-workspace-view="dashboard"] .nav-menu{display:flex;overflow-x:auto;min-width:0}
+ body[data-workspace-view="dashboard"] .nav-item{min-height:32px;font-size:10px;padding:5px 7px}
+ body[data-workspace-view="dashboard"] main.app-main{padding:10px 9px 15px}
+ body[data-workspace-view="dashboard"] .hero{min-height:106px;padding:11px 10px;grid-template-columns:minmax(0,1fr);gap:6px}
+ body[data-workspace-view="dashboard"] .dashboard-hero-brand{gap:5px}
+ .dashboard-hero-brand img{width:22px}
+ .dashboard-hero-brand strong{font-size:17px;letter-spacing:-.035em}
+ .dashboard-hero-brand small{display:none}
+ body[data-workspace-view="dashboard"] .hero-kicker{display:none}
+ body[data-workspace-view="dashboard"] .hero::before{right:-185px}body[data-workspace-view="dashboard"] .hero::after{right:-130px}
+ body[data-workspace-view="dashboard"] .dashboard-view-header{padding-bottom:8px}
+ .dashboard-metrics{grid-template-columns:repeat(2,minmax(0,1fr));gap:5px}
+ .dashboard-metric{min-height:52px}
+ .dashboard-metric-number{font-size:18px}
+ .dashboard-panels{grid-template-columns:minmax(0,1fr);gap:7px}
+ #dashboardPreviewMount .studio-viewer{width:100%;height:auto}
+}
+</style>
 </head><body>
 <header><div class="brand"><img class="logo" src="/brand.svg?v=20261211" alt="SOE Stream Optimization Engine logo"><div>SOE <span style="color:#b48aff">STREAM OPTIMIZATION ENGINE</span><div class="sub">RESEARCH · DISCOVER · EDIT · PUBLISH · LEARN</div></div></div><span id="conn" class="badge">Twitch · Public source ready</span></header>
 <div id="soeToast" class="soe-toast" role="status" aria-live="polite"></div>
@@ -397,10 +558,11 @@ body[data-workspace-view="studio"] .hero .scan-state{font-size:9px;}
 </dialog>
 <div class="app-shell">
  <aside class="side-nav" aria-label="SOE workspace navigation">
-  <div class="side-brand"><span class="side-brand-mark">S</span><div><strong>WORKSPACE</strong><small>YOUR CREATOR DESK</small></div></div>
+  <div class="side-brand"><span class="side-brand-mark"><img src="/brand.svg?v=20261212" alt=""></span><div><strong>SOE</strong><small>A YAKO PRODUCT</small></div></div>
   <div class="nav-label">WORKSPACE</div>
   <nav class="nav-menu">
-   <button type="button" class="nav-item active" data-view-button="studio"><span class="nav-icon">▣</span><span>Editor Studio</span></button>
+   <button type="button" class="nav-item active" data-view-button="dashboard"><span class="nav-icon">⌂</span><span>Dashboard</span></button>
+   <button type="button" class="nav-item" data-view-button="studio"><span class="nav-icon">▣</span><span>Editor Studio</span></button>
    <button type="button" class="nav-item" data-view-button="discover"><span class="nav-icon">⌕</span><span>Discover</span></button>
    <button type="button" class="nav-item" data-view-button="live"><span class="nav-icon">◉</span><span>Live Monitor</span></button>
    <button type="button" class="nav-item" data-view-button="audio"><span class="nav-icon">♫</span><span>Audio &amp; Music</span></button>
@@ -412,11 +574,52 @@ body[data-workspace-view="studio"] .hero .scan-state{font-size:9px;}
   <div class="side-status"><span class="side-status-dot"></span><div><strong>LOCAL WORKSPACE</strong><small>Media stays on this device</small></div></div>
  </aside>
  <main class="app-main">
+  <div class="dashboard-view-header"><strong>Dashboard</strong><span>Local creator workspace</span></div>
   <div class="hero">
+   <div class="dashboard-hero-brand" aria-hidden="true"><img src="/brand.svg?v=20261212" alt=""><div><strong>SOE</strong><small>A YAKO PRODUCT</small></div></div>
    <div class="hero-copy"><div class="hero-kicker" id="viewKicker">SOE WORKSPACE / 01</div><h1 id="viewTitle">Editor Studio</h1><p id="viewDescription">Review finished edits and inspect AI decisions. Scanning starts only when you press Scan.</p></div>
-   <div class="hero-actions"><div class="scan-state"><span class="scan-state-dot"></span><span id="studioScanState">Manual scan mode</span></div><div class="actionrow"><button class="primary" id="scan" onclick="scan()">⌕&nbsp; Scan for moments</button><button id="cancel" onclick="cancelScan()" disabled>Cancel</button></div></div>
+   <div id="defaultScanMount"><div id="soeScanControls" class="hero-actions"><div class="scan-state"><span class="scan-state-dot"></span><span id="studioScanState">Manual scan mode</span></div><div class="actionrow"><button class="primary" id="scan" onclick="scan()">⌕&nbsp; Scan for moments</button><button id="cancel" onclick="cancelScan()" disabled>Cancel</button></div></div></div>
   </div>
   <div class="grid" id="workspaceGrid">
+<section class="panel wide" id="dashboardPanel" data-view="dashboard" aria-label="Dashboard">
+ <div class="dashboard-metrics" aria-label="Scan and export counts">
+  <div class="dashboard-metric"><span class="dashboard-metric-icon" aria-hidden="true"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round"><circle cx="7" cy="7" r="4.5"/><path d="m10.4 10.4 3.5 3.5"/></svg></span><div><span class="dashboard-metric-label">Sources found</span><strong class="dashboard-metric-number" id="dashFound">—</strong></div></div>
+  <div class="dashboard-metric"><span class="dashboard-metric-icon" aria-hidden="true"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round"><path d="M8 2v8m-3.5-3.5L8 10l3.5-3.5M2.5 12.5V14h11v-1.5"/></svg></span><div><span class="dashboard-metric-label">Downloaded</span><strong class="dashboard-metric-number" id="dashDownloaded">—</strong></div></div>
+  <div class="dashboard-metric"><span class="dashboard-metric-icon" aria-hidden="true"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round"><circle cx="3.5" cy="4" r="2"/><circle cx="3.5" cy="12" r="2"/><path d="m5 5.4 8.8 7.7M5 10.6l8.8-7.7"/></svg></span><div><span class="dashboard-metric-label">Edited this scan</span><strong class="dashboard-metric-number" id="dashEdited">—</strong></div></div>
+  <div class="dashboard-metric"><span class="dashboard-metric-icon" aria-hidden="true"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="2.7" width="11" height="10.6" rx="1.5"/><path d="M5 6h6M5 9h6"/></svg></span><div><span class="dashboard-metric-label">In clip library</span><strong class="dashboard-metric-number" id="dashLibrary">—</strong></div></div>
+ </div>
+ <div class="dashboard-panels">
+  <section class="dashboard-pane dashboard-scan-pane" aria-labelledby="dashboardScanTitle">
+   <div class="dashboard-pane-heading"><div><h2 id="dashboardScanTitle">Scan Library</h2><p>Find recent creator reactions and turn them into short-form clips.</p></div></div>
+   <div class="dashboard-scan-button-row dashboard-scan-block"><div id="dashboardScanMount"></div></div>
+   <div class="dashboard-scan-status" id="dashScanStatus">
+    <div class="dashboard-scan-status-heading"><span>Scan status</span><span class="dashboard-phase" id="dashScanPhase">Checking</span></div>
+    <p class="dashboard-live" id="dashScanMessage" role="status">Checking local scan status…</p>
+    <p class="dashboard-phase-meta" id="dashScanPhaseMeta" hidden></p>
+   </div>
+   <div class="dashboard-source-row" aria-label="Scan sources"><span><i>▶</i>YouTube public search</span><span><i>◉</i>Twitch public clips</span><span id="dashScanMode">Scan mode loading</span></div>
+   <div class="dashboard-recent">
+    <div class="dashboard-recent-heading"><span>Recent exports</span><button type="button" onclick="setActiveView('studio')">View library ↗</button></div>
+    <div class="dashboard-recent-empty" id="dashLibraryNote">Checking local exports…</div>
+    <ul class="dashboard-recent-list" id="dashRecentClips"></ul>
+   </div>
+   <div class="dashboard-quick-tools">
+    <h3>Quick Actions</h3>
+    <div class="dashboard-quick-grid">
+     <button type="button" onclick="setActiveView('discover')"><svg viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.3"><circle cx="7" cy="7" r="4.5"/><path d="m10.4 10.4 3.5 3.5"/></svg><span>Scan details</span></button>
+     <button type="button" onclick="openClipsFolder()"><svg viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.3"><path d="M2 4h5l1.4 2H14v6.5H2z"/></svg><span>Open clips</span></button>
+     <button type="button" onclick="setActiveView('live')"><svg viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.3"><circle cx="8" cy="8" r="2"/><path d="M4.3 4.3a5.2 5.2 0 0 0 0 7.4m7.4-7.4a5.2 5.2 0 0 1 0 7.4"/></svg><span>Live Monitor</span></button>
+     <button type="button" onclick="setActiveView('publish')"><svg viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.3"><path d="M4 12 12 4m-5 0h5v5"/></svg><span>Publishing</span></button>
+    </div>
+   </div>
+  </section>
+  <section class="dashboard-pane" aria-labelledby="dashboardInspectorTitle">
+   <div class="dashboard-pane-heading"><div class="dashboard-clip-heading"><h2 id="dashboardInspectorTitle">Clip Inspector</h2><p class="dashboard-clip-title" id="dashSelectedClip">No export selected</p></div><button type="button" onclick="setActiveView('studio')">Open Editor Studio ↗</button></div>
+   <div id="dashboardPreviewMount"></div><div id="dashboardActionsMount"></div>
+  </section>
+ </div>
+ <div class="dashboard-status-bar"><span id="dashLocalStatus">Connecting to local workspace</span><span id="dashModelStatus">Checking Visual AI</span><span id="dashUpdateTime">Scan not yet checked</span></div>
+</section>
 <section class="panel" id="sourcesPanel" data-view="discover">
  <h2>Public clip sources</h2>
  <div class="muted">SOE searches the public Twitch Grand Theft Auto VI clip directory and YouTube. No Twitch account, sign-in, Client ID, or channel permissions are required for public clips.</div>
@@ -540,7 +743,7 @@ body[data-workspace-view="studio"] .hero .scan-state{font-size:9px;}
   <div class="library-path" id="outputFolder" title="SOE output folder">Loading output folder…</div>
   <div id="outputs" class="studio-clip-rail" aria-label="Finished clips"><div class="status">Checking finished clips…</div></div>
  </aside>
- <div class="studio-player-column">
+ <div class="studio-editor-player-mount" id="studioEditorPreviewMount"><div class="studio-player-column" id="sharedStudioPlayer">
   <div class="studio-player-header"><span>PREVIEW MONITOR</span><span class="preview-format">9:16 · SHORT-FORM</span></div>
   <div class="studio-review-deck" id="studioReviewDeck">
   <div class="studio-viewer" id="studioSwipeCard" tabindex="-1" aria-label="Selected export preview" aria-describedby="studioSwipeHelp">
@@ -565,15 +768,17 @@ body[data-workspace-view="studio"] .hero .scan-state{font-size:9px;}
    <input id="studioSeek" type="range" min="0" max="0" step="0.01" value="0" aria-label="Seek to a time in the selected clip" oninput="seekStudio(this.value)" disabled>
    <div id="studioReactionTimeline" class="reaction-timeline-empty">Reaction markers appear here when a clip is selected.</div>
   </div>
- </div>
+ </div></div>
  <aside class="studio-inspector">
   <div class="studio-inspector-review">
   <div class="inspector-topline"><span>CLIP INSPECTOR</span><span>REVIEW</span></div>
   <div id="studioClipTitle" class="inspector-title">No clip selected</div>
   <div id="studioClipMeta" class="inspector-meta">Select a clip to see its source, length, and editorial score.</div>
   <div class="inspector-scorecard"><span>EDITORIAL SCORE</span><strong id="studioScore">—</strong></div>
-  <div id="studioClipActions" class="actionrow"></div>
-  <div id="studioReviewStatus" class="studio-review-status" role="status"></div>
+  <div id="studioEditorActionsMount"><div id="sharedStudioActions">
+   <div id="studioClipActions" class="actionrow"></div>
+   <div id="studioReviewStatus" class="studio-review-status" role="status"></div>
+  </div></div>
   </div>
   <div class="studio-inspector-evidence" id="studioInspectorEvidence">
   <div class="inspector-block"><div class="inspector-label">Creator speech evidence</div><div id="studioReactionSpeech" class="inspector-value">Transcript evidence appears when a clip is selected.</div></div>
@@ -666,6 +871,7 @@ let studioReviewPending=false;
 let validatedOAuthFile=null;
 let validatedOAuthJson="";
 const VIEW_META={
+ dashboard:["CREATOR WORKSPACE","Stream Optimization Engine","Find recent reactions. Edit, review, and publish your Shorts."],
  studio:["SOE WORKSPACE / 01","Editor Studio","Review your finished edits, inspect the AI decisions, and choose what stays in your library."],
  discover:["SOE WORKSPACE / 02","Discover","Find new GTA VI moments across YouTube and connected Twitch sources. Scanning stays manual unless you enable a schedule."],
  live:["SOE WORKSPACE / 07","Live Monitor","Monitor a Twitch channel with a separate rolling buffer. Live capture does not start automatically or interrupt your scheduled scans."],
@@ -675,7 +881,12 @@ const VIEW_META={
  settings:["SOE WORKSPACE / 06","Settings","Personalize SOE, check verified updates, and manage local app preferences."]
 };
 function setActiveView(view){
- const selected=VIEW_META[view]?view:"studio";
+ const selected=VIEW_META[view]?view:"dashboard";
+ const scanMount=el(selected==="dashboard"?"dashboardScanMount":"defaultScanMount");
+ const previewMount=el(selected==="dashboard"?"dashboardPreviewMount":"studioEditorPreviewMount");
+ const actionsMount=el(selected==="dashboard"?"dashboardActionsMount":"studioEditorActionsMount");
+ const hosts=[[scanMount,el("soeScanControls")],[previewMount,el("sharedStudioPlayer")],[actionsMount,el("sharedStudioActions")]];
+ for(const [host,component] of hosts){if(host&&component&&component.parentNode!==host)host.appendChild(component);}
  document.body.dataset.workspaceView=selected;
  document.querySelectorAll("#workspaceGrid > section[data-view]").forEach(section=>{section.hidden=section.dataset.view!==selected;});
  document.querySelectorAll("[data-view-button]").forEach(button=>{
@@ -688,7 +899,7 @@ function setActiveView(view){
 }
 function initWorkspaceNavigation(){
  document.querySelectorAll("[data-view-button]").forEach(button=>button.addEventListener("click",()=>setActiveView(button.dataset.viewButton)));
- setActiveView("studio");
+ setActiveView("dashboard");
 }
 function esc(v){return String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]))}
 function compact(n){if(n==null)return "—";n=Number(n);return n>1e6?(n/1e6).toFixed(1)+"M":n>1000?(n/1000).toFixed(1)+"K":String(n)}
@@ -1078,6 +1289,9 @@ async function refreshHealth(){
   const r=await fetch("/api/health",{cache:"no-store"});const d=await r.json();if(!r.ok)throw new Error(d.error||"Setup check failed");
   const tools=d.tools||{};
   const ai=d.visual_ai||{};
+  const modelStatus=el("dashModelStatus");
+  modelStatus.textContent=ai.ready?"Visual AI ready":ai.server_ready?"Visual AI model not ready":ai.ollama_installed===false?"Ollama not installed":"Visual AI not ready";
+  modelStatus.dataset.ready=String(Boolean(ai.ready));
   const row=(name,key)=>{const item=tools[key]||{};return (item.ready?"✓ ":"✕ ")+name+": "+(item.ready?"runnable":"unavailable")+(item.version?" · "+item.version:"")+(item.error?" · "+item.error:"")+(item.path?" · "+item.path:"");};
   const missing=Object.keys(tools).filter(key=>!tools[key]?.ready);
   el("setupHealth").dataset.visualAiModel=ai.model||"qwen3.5:9b";
@@ -1103,7 +1317,10 @@ async function refreshHealth(){
    "Native engine: "+(d.core?.backend||"unknown")+(d.core?.version?" v"+d.core.version:"")+"\n"+aiLine+"\n"+
    "SOE data: "+d.data_dir+"\n"+(missing.length?"\nBundled tools that failed runtime checks: "+missing.join(", ")+". Re-download the matching build if the error indicates a missing or damaged executable.":"\nAll four bundled executables started successfully.")+
    "\n"+(d.first_run_note||"")+"\nDiagnostics: "+(d.log_file||"SOE logs");
- }catch(e){el("setupHealth").textContent="Could not run SOE setup check: "+e.message}
+ }catch(e){
+  el("setupHealth").textContent="Could not run SOE setup check: "+e.message;
+  el("dashModelStatus").textContent="Visual AI status unavailable";el("dashModelStatus").dataset.ready="false";
+ }
 }
 async function testYouTubeDiscovery(){
  const button=el("testYoutube");
@@ -1162,7 +1379,14 @@ async function refreshStatus(){
   if(!activeScan)el("scan").textContent="Scan for moments";
   await loadClips();await loadOutputs();
  }catch(e){
-  if(request>=lastScanStatusApplied)el("status").textContent="Could not connect to SOE: "+e.message;
+  if(request>=lastScanStatusApplied){
+   el("status").textContent="Could not connect to SOE: "+e.message;
+   el("dashLocalStatus").textContent="Local scan service unavailable";
+   el("dashLocalStatus").dataset.ready="false";
+   el("dashScanPhase").textContent="Unavailable";
+   el("dashScanStatus").dataset.active="false";
+   el("dashScanPhaseMeta").hidden=true;
+  }
  }
 }
 function refreshVisibleScanStatus(){
@@ -1182,7 +1406,7 @@ async function openMusicFolder(){
 }
 async function openClipsFolder(){
  try{const r=await fetch("/api/open-clips-folder",{method:"POST",headers:{"Content-Type":"application/json"},body:"{}"});const d=await r.json();if(!r.ok)throw new Error(d.error||"Could not open folder")}
- catch(e){el("outputs").textContent=e.message}
+ catch(e){showToast("Could not open clips folder: "+e.message,"error");}
 }
 function formatStudioTime(value){
  const seconds=Math.max(0,Number(value)||0);const minutes=Math.floor(seconds/60);const remainder=Math.floor(seconds%60);
@@ -1208,6 +1432,26 @@ function updateStudioScanSummary(){
  if(summary.textContent!==summaryText)summary.textContent=summaryText;
  summary.title=summaryText;
  el("studioEmptyMessage").textContent=detail;
+ function setDashboardText(id,value){
+  const node=el(id);if(node.textContent!==value)node.textContent=value;
+ }
+ if(state.status){
+  for(const [id,value] of [["dashFound",state.found],["dashDownloaded",state.downloaded],["dashEdited",state.processed]]){
+   const count=Number(value??0);setDashboardText(id,Number.isFinite(count)?String(count):"—");
+  }
+  setDashboardText("dashScanMode",mode);
+  const currentPhase={idle:"Ready",starting:"Starting",running:"Scouting",searching:"Searching",downloading:"Downloading",processing:"Editing",cancelling:"Stopping",cancelled:"Cancelled",complete:"Complete",error:"Needs attention"}[state.status]||"Checking";
+  setDashboardText("dashScanPhase",currentPhase);
+  el("dashScanStatus").dataset.active=String(active);
+  const phaseMeta=el("dashScanPhaseMeta");
+  phaseMeta.hidden=!state.updated_at;
+  if(state.updated_at)setDashboardText("dashScanPhaseMeta","Last report · "+new Date(state.updated_at).toLocaleTimeString());
+  const issue=!active&&state.status!=="idle"&&!Number(state.processed)&&Array.isArray(state.errors)?String(state.errors[0]||"").trim():"";
+  setDashboardText("dashScanMessage",issue?detail+" "+issue.slice(0,170):detail);
+  setDashboardText("dashLocalStatus",active?"Local scan active":"Local scan service online");
+  el("dashLocalStatus").dataset.ready="true";
+  setDashboardText("dashUpdateTime",state.updated_at?"Updated "+new Date(state.updated_at).toLocaleTimeString():"Awaiting first scan update");
+ }
  if(outputRecords.size===0){
   const message=el("studioLibraryEmptyMessage");
   if(message)message.textContent=detail;
@@ -1249,6 +1493,12 @@ function selectOutput(encodedClipId){
  el("studioEmptyViewer").hidden=true;
  el("studioClipTitle").textContent=clip.name||"Finished edit";
  el("studioClipTitle").title=el("studioClipTitle").textContent;
+ el("dashSelectedClip").textContent=clip.name||"Finished edit";
+ el("dashSelectedClip").title=el("dashSelectedClip").textContent;
+ el("dashRecentClips").querySelectorAll("button[data-clip-id]").forEach(button=>{
+  if(button.dataset.clipId===clipId)button.setAttribute("aria-current","true");
+  else button.removeAttribute("aria-current");
+ });
  el("studioScore").textContent=clip.score==null?"—":clip.score+" / 100";
  const sourceInfo=clip.source?.title?clip.source.title+" · ":"";
  el("studioClipMeta").textContent=sourceInfo+(clip.source?.platform||"Local source")+" · "+(clip.duration?Math.round(clip.duration)+" sec · ":"")+"Editorial score "+(clip.score??"—")+"/100"+(clip.path?"\n"+clip.path:"");
@@ -1333,10 +1583,25 @@ async function loadOutputs(force=false){
   if(!r.ok)throw new Error(d.error||"Could not read finished clips.");
   const clips=(d.clips||[]).slice(0,30);
   el("libraryCount").textContent=String(clips.length);
+  el("dashLibrary").textContent=String(Array.isArray(d.clips)?d.clips.length:0);
   const signature=clips.map(c=>[c.clip_id,c.size_bytes,c.modified_ns,c.score,c.visual_category,c.visual_reason,JSON.stringify(c.reaction_timeline||[]),JSON.stringify(c.music||{}),JSON.stringify(c.technical_qa||{})].join(":")).join("|");
   outputRecords.clear();for(const clip of clips)if(clip.clip_id)outputRecords.set(String(clip.clip_id),clip);
   if(signature===lastOutputsSignature&&!force)return;
   lastOutputsSignature=signature;
+  const recentList=el("dashRecentClips");
+  recentList.replaceChildren();
+  const libraryNote=el("dashLibraryNote");
+  libraryNote.hidden=Boolean(clips.length);libraryNote.textContent="No finished exports yet. Start a scan to find eligible moments.";
+  for(const clip of clips.slice(0,3)){
+   if(!clip.clip_id)continue;
+   const row=document.createElement("li"),button=document.createElement("button");
+   button.type="button";button.dataset.clipId=String(clip.clip_id);
+   button.addEventListener("click",()=>selectOutput(encodeURIComponent(button.dataset.clipId)));
+   const title=document.createElement("span"),time=document.createElement("span");
+   title.textContent=clip.name||"Finished clip";title.title=title.textContent;
+   time.textContent=formatStudioTime(clip.duration);
+   button.append(title,time);row.append(button);recentList.append(row);
+  }
   el("outputs").innerHTML=clips.length?clips.map(c=>{
    const id=encodeURIComponent(String(c.clip_id||""));
    const music=c.music?.embedded?(c.music.source==="generated_fallback"?"♫ Original fallback":"♫ Music embedded"):c.music?.source==="shorts_library"?"♫ Shorts picker":"♫ Music info pending";
@@ -1346,17 +1611,20 @@ async function loadOutputs(force=false){
   if(selectedOutputId&&outputRecords.has(selectedOutputId))selectOutput(encodeURIComponent(selectedOutputId));
   else if(clips.length&&clips[0].clip_id)selectOutput(encodeURIComponent(String(clips[0].clip_id)));
   else{
-   selectedOutputId=null;const player=el("studioPlayer");player.pause();player.removeAttribute("src");delete player.dataset.clipId;player.classList.remove("is-loaded");player.load();
+   selectedOutputId=null;el("dashSelectedClip").textContent="No export selected";el("dashSelectedClip").removeAttribute("title");const player=el("studioPlayer");player.pause();player.removeAttribute("src");delete player.dataset.clipId;player.classList.remove("is-loaded");player.load();
    resetStudioCard();el("studioSwipeGrip").hidden=true;setStudioMediaError("");el("studioScore").textContent="—";el("studioEmptyViewer").hidden=false;el("studioClipTitle").textContent="No clip selected";el("studioClipMeta").textContent="SOE has not exported a clip yet.";el("studioReactionTimeline").className="reaction-timeline-empty";el("studioReactionTimeline").textContent="Select a clip to inspect detected reaction moments.";el("studioReactionSpeech").textContent="Transcript evidence appears when a clip is selected.";el("studioClipVisual").textContent="";el("studioClipReason").textContent="";el("studioClipBreakdown").textContent="";el("studioClipMusic").textContent="";el("studioClipQa").textContent="";el("studioClipActions").innerHTML="";
    updateStudioTimeline();
   }
- }catch(e){lastOutputsSignature=null;el("outputs").textContent="Could not read finished clips from the local backend. Try Refresh."}
+ }catch(e){
+  lastOutputsSignature=null;el("outputs").textContent="Could not read finished clips from the local backend. Try Refresh.";
+  el("dashLibraryNote").hidden=false;el("dashLibraryNote").textContent="Could not refresh local exports.";
+ }
 }
 
 function handleClipReviewKeys(event){
  const target=event.target;
  if(event.altKey||event.ctrlKey||event.metaKey||event.shiftKey||event.repeat||!selectedOutputId
-  ||document.body.dataset.workspaceView!=="studio"||el("soeConfirmDialog").open||studioReviewPending)return;
+  ||!["studio","dashboard"].includes(document.body.dataset.workspaceView)||el("soeConfirmDialog").open||studioReviewPending)return;
  if(target?.closest?.("input,textarea,select,video,button,a,summary,[contenteditable=true]"))return;
  const clip=outputRecords.get(selectedOutputId);if(!clip)return;
  const tags=encodeURIComponent(JSON.stringify(clip.style_tags||[]));
@@ -1534,7 +1802,7 @@ async function deleteOutput(encodedClipId){
   const r=await fetch("/api/outputs/delete",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({clip_id})});
   const d=await r.json();if(!r.ok)throw new Error(d.error||"Delete failed");
   if(clip_id===selectedOutputId)await animateStudioReview("delete");
-  keepStudioKeyboardFocus(restoreFocus);selectedOutputId=null;el("studioScore").textContent="—";el("studioEmptyViewer").hidden=false;
+  keepStudioKeyboardFocus(restoreFocus);selectedOutputId=null;el("dashSelectedClip").textContent="No export selected";el("studioScore").textContent="—";el("studioEmptyViewer").hidden=false;
   el("studioClipTitle").textContent="No clip selected";el("studioClipMeta").textContent="";
   el("studioReactionTimeline").className="reaction-timeline-empty";el("studioReactionTimeline").textContent="Select a clip to inspect detected reaction moments.";
   el("studioReactionSpeech").textContent="Transcript evidence appears when a clip is selected.";
