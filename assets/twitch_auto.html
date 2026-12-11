@@ -205,6 +205,12 @@ footer{color:#9287a5}
  <div class="muted">SOE learns from your keep/reject reviews and, after enough linked uploads have mature seven-day reports, from actual YouTube audience performance. Analytics stay local. Missing metrics are never filled in as zero.</div>
  <div class="status" id="learningStatus">Loading GTA learning profile…</div>
  <div class="actionrow"><button id="syncAnalytics" onclick="syncLearningAnalytics()">Sync now (optional)</button><button onclick="loadLearning()">Refresh learning</button></div>
+ <div class="actionrow">
+  <button onclick="createLearningSnapshot()">Create backup snapshot</button>
+  <select id="learningSnapshotSelect" aria-label="Learning snapshot" style="flex:1;min-width:220px"><option value="">No saved snapshots</option></select>
+  <button onclick="restoreLearningSnapshot()">Restore selected snapshot</button>
+ </div>
+ <div class="small" id="learningSnapshotStatus">SOE automatically saves a local learning snapshot after each Keep/Reject review. Restoring a snapshot first creates a recovery point of the current profile.</div>
  <div class="small">SOE refreshes linked YouTube Analytics automatically once per day after channel permission is granted. Use Sync now only to request an early refresh. Normal uploads are linked automatically; past Shorts published manually can be linked as an optional exception after SOE verifies channel ownership. Audience-based ranking needs at least 5 eligible clips with 30+ engaged views each.</div>
 </section>
 <section class="panel wide">
@@ -786,7 +792,48 @@ async function loadLearning(){
   const scanLine="Scan learning: "+(d.scan_count||0)+" scans · "+(d.scan_candidate_count||0)+" candidate observations · "+(d.unique_candidates_observed||0)+" unique sources";
   const features=(d.scan_features||[]).slice(0,8).map(x=>x.tag+" "+x.seen+" seen").join(" · ");
   el("learningStatus").textContent="Learning scope: GTA 6 only\nMode: live scan observations + Keep/Reject preferences + mature audience analytics\nCreator reviews: "+(d.feedback_count||0)+"\n"+scanLine+"\nObserved features: "+(features||"Building the first scan profile.")+"\n"+analyticsLine+"\n"+audienceState+"\n"+(tags||"No creator feedback yet. Review finished clips to teach SOE your preferences.\n")+(d.last_updated?"\nLast learned: "+new Date(d.last_updated).toLocaleString():"")+(a.last_sync?"\nLast analytics sync: "+new Date(a.last_sync).toLocaleString():"");
+  const snapshots=Array.isArray(d.snapshots)?d.snapshots:[];
+  const select=el("learningSnapshotSelect");
+  const previous=select.value;
+  select.innerHTML="";
+  for(const snapshot of snapshots){
+   const option=document.createElement("option");
+   option.value=snapshot.snapshot_id;
+   option.textContent=new Date(snapshot.created_at).toLocaleString()+" · "+snapshot.feedback_count+" reviews · "+snapshot.label;
+   select.appendChild(option);
+  }
+  if(snapshots.length){
+   select.value=snapshots.some(snapshot=>snapshot.snapshot_id===previous)?previous:snapshots[0].snapshot_id;
+   el("learningSnapshotStatus").textContent=snapshots.length+" local snapshots saved (maximum 50). Rollback automatically backs up your current profile first.";
+  }else{
+   const option=document.createElement("option");option.value="";option.textContent="No saved snapshots yet";select.appendChild(option);
+   el("learningSnapshotStatus").textContent="No snapshots yet. SOE will save one automatically after your next Keep/Reject review.";
+  }
  }catch(e){el("learningStatus").textContent="Learning profile unavailable: "+e.message}
+}
+async function createLearningSnapshot(){
+ const status=el("learningSnapshotStatus");status.textContent="Saving a local learning snapshot…";
+ try{
+  const r=await fetch("/api/learning/snapshot",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({label:"Manual dashboard snapshot"})});
+  const d=await r.json();if(!r.ok)throw new Error(d.error||"Snapshot save failed.");
+  status.textContent="Snapshot saved locally: "+d.snapshot_id;
+  showToast("Learning snapshot saved.","success");
+  await loadLearning();
+ }catch(e){status.textContent="Could not save snapshot: "+e.message}
+}
+async function restoreLearningSnapshot(){
+ const select=el("learningSnapshotSelect");const snapshotId=select.value;
+ if(!snapshotId){el("learningSnapshotStatus").textContent="Select a saved snapshot first.";return}
+ const label=select.selectedOptions[0]?.textContent||snapshotId;
+ if(!window.confirm("Restore this learning snapshot? "+label+"\n\nSOE will first save a recovery snapshot of your current profile."))return;
+ const status=el("learningSnapshotStatus");status.textContent="Restoring the selected learning profile…";
+ try{
+  const r=await fetch("/api/learning/rollback",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({snapshot_id:snapshotId,confirm:true})});
+  const d=await r.json();if(!r.ok)throw new Error(d.error||"Rollback failed.");
+  status.textContent="Restored "+d.restored_snapshot_id+". Recovery point: "+d.recovery_snapshot_id;
+  showToast("Learning profile restored; recovery point saved.","success");
+  await loadLearning();
+ }catch(e){status.textContent="Could not restore snapshot: "+e.message}
 }
 loadAccentColor();setupOAuthDrop();refreshHealth();loadGoogleOAuthStatus();el("studioPlayer").addEventListener("timeupdate",updateStudioTimeline);el("studioPlayer").addEventListener("loadedmetadata",updateStudioTimeline);loadAutomationSettings();loadUploadSettings();loadMusicSettings();loadMusicTrends();loadUpdateSettings();loadLearning();loadSkills();loadTrendReport();loadPublishingQueue();refreshStatus();setInterval(refreshStatus,5000);
 </script></body></html>
