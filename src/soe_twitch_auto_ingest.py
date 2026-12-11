@@ -1934,6 +1934,11 @@ class Handler(BaseHTTPRequestHandler):
                             "transcript": record.get("transcript") or "",
                             "reason": record.get("reason") or "",
                             "score_breakdown": record.get("score_breakdown") or {},
+                            "visual_category": record.get("visual_category") or "unverified",
+                            "visual_confidence": record.get("visual_confidence") or 0,
+                            "visual_reason": record.get("visual_reason") or "",
+                            "facecam": record.get("facecam") or {},
+                            "reaction_timeline": record.get("reaction_timeline") or [],
                             "music": record.get("music") or render_report.get("music") or {},
                             "technical_qa": technical_qa if isinstance(technical_qa, dict) else {},
                             "edit_recipe": record.get("edit_recipe") or render_report.get("edit_recipe") or {}
