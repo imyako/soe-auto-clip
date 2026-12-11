@@ -276,7 +276,7 @@ async function refreshStatus(){
 async function loadClips(){
  try{
   const d=await(await fetch("/api/references",{cache:"no-store"})).json();
-  el("clips").innerHTML=(d.clips||[]).slice(0,24).map(c=>`<div class="clip"><h3>${esc(c.title||"GTA video")}</h3><div class="meta">${esc(c.platform||"Source")} · ${esc(c.creator||c.broadcaster_name||"Creator")} · ${compact(c.views??c.view_count)} views · ${Math.round(Number(c.duration||0))}s<br>Trend signal: ${c.trend_score??"—"}/100</div><div style="margin-top:8px"><a href="${esc(c.url)}" target="_blank">Watch source ↗</a></div></div>`).join("")||'<div class="status">No GTA discoveries yet. Start a scan.</div>';
+  el("clips").innerHTML=(d.clips||[]).slice(0,24).map(c=>`<div class="clip"><h3>${esc(c.title||"GTA 6 video")}</h3><div class="meta">${esc(c.platform||"Source")} · ${esc(c.creator||c.broadcaster_name||"Creator")} · ${compact(c.views??c.view_count)} views · ${Math.round(Number(c.duration||0))}s<br>Trend signal: ${c.trend_score??"—"}/100</div><div style="margin-top:8px"><a href="${esc(c.url)}" target="_blank">Watch source ↗</a></div></div>`).join("")||'<div class="status">No GTA discoveries yet. Start a scan.</div>';
  }catch(e){}
 }
 async function openClipsFolder(){
