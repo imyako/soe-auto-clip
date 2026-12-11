@@ -8,7 +8,7 @@
 
 **Discover the moment. Shape the story. Learn what works.**
 
-A Windows-first, local-first AI clipping workspace for gaming creators — starting with GTA.
+A cross-platform, local-first AI clipping workspace for gaming creators — focused on GTA 6.
 
 [![CI](https://github.com/imyako/soe-auto-clip/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/imyako/soe-auto-clip/actions/workflows/ci.yml)
 [![Latest Release](https://img.shields.io/github/v/release/imyako/soe-auto-clip?display_name=tag&label=stable%20build)](https://github.com/imyako/soe-auto-clip/releases/latest)
@@ -32,7 +32,7 @@ SOE is a local-first clip discovery and editing application. It scouts public GT
 
 | Area | What it does |
 | --- | --- |
-| **Automatic scouting** | Starts shortly after launch, then repeats on a saved 1–24 hour cadence while the desktop app is open. |
+| **Automatic scouting** | Finds GTA 6 videos and Twitch category clips, then repeats on a saved 1–24 hour cadence while the desktop app is open. |
 | **Discovery** | Searches configured GTA creator/highlight queries and ranks public candidates by freshness and view momentum. |
 | **Moment analysis** | Combines transcript, pacing, scene changes, and audio-event evidence to identify candidate moments. |
 | **Vertical editing** | Builds short-form edits with captions and a mobile-first frame. |
@@ -40,7 +40,7 @@ SOE is a local-first clip discovery and editing application. It scouts public GT
 | **Shorts music research** | Reads public YouTube Shorts chart data and recommends tracks by clip style. The licensed track is selected in YouTube's Shorts Audio Picker. |
 | **Publishing** | Supports user-authorized YouTube uploads through the official Data API when the selected music workflow permits it. |
 | **Native core** | Uses a bundled Rust engine for local media indexing, with a Python compatibility fallback. |
-| **Local dashboard** | Brings scouting status, outputs, music recommendations, publishing settings, and learning feedback together. |
+| **Local desktop app** | Opens in its own native window and includes an in-app video gallery for finished edits. |
 | **Safe updates** | Installs verified GitHub Releases while preserving user data and credentials. |
 
 ## ✧ How it works
@@ -100,13 +100,25 @@ py -3 src/soe_app.py
 
 The source checkout is for development. Normal Windows use is through the single installer above.
 
+
+## macOS application
+
+SOE also builds a native `.app` package for both Apple Silicon (arm64) and Intel (x64) Macs.
+
+1. Open the [latest release](https://github.com/imyako/soe-auto-clip/releases/latest).
+2. Download the ZIP that matches your Mac: `SOE-macOS-arm64.zip` for Apple Silicon or `SOE-macOS-x64.zip` for Intel.
+3. Extract it and move `SOE.app` into Applications.
+4. On first launch, macOS may require Control-clicking the app and choosing **Open** because release builds are not notarized with a Developer ID certificate.
+
+The macOS app bundles its media tools and opens in its own desktop window. Working settings and credentials live under `~/Library/Application Support/YaKo/SOE`; finished exports go to `~/Movies/clips`. macOS updates are installed by downloading a newer release ZIP; Windows keeps its automatic updater.
+
 ## Dashboard setup
 
 ### Automatic scouting
 SOE starts its first discovery and editing run shortly after launch. By default, it repeats every **6 hours** while the desktop app is open. The dashboard lets you pause/resume future scheduled runs and choose a 1, 3, 6, 12, or 24-hour cadence. Pausing automation does not interrupt an export already in progress; manual scans remain available.
 
 ### YouTube discovery
-SOE's public YouTube discovery does not require connecting a YouTube account. It does not use browser cookies or bypass private, age-gated, DRM-protected, or sign-in-only sources. Only process sources you have permission to use.
+SOE searches for GTA 6 / Grand Theft Auto VI content. Titles explicitly about GTA V alone are filtered out. Public YouTube discovery does not require connecting a YouTube account. It does not use browser cookies or bypass private, age-gated, DRM-protected, or sign-in-only sources. Only process sources you have permission to use.
 
 ### Google / YouTube publishing and learning
 YouTube requires channel-owner authorization. For automatic upload and audience learning, connect your channel once from SOE using a Google Desktop OAuth client. The Google Cloud project needs **YouTube Data API v3** and **YouTube Analytics API** enabled, with upload and read-only Analytics access authorized.
@@ -138,7 +150,7 @@ soe-auto-clip/
 └── THIRD_PARTY_NOTICES.txt
 ```
 
-The root stays focused on the product. Implementation modules live under `src/`; the dashboard and product mark are under `assets/`; documentation and tests stay in their own folders. Windows users only need the single SOE-Setup.exe from Releases.
+The root stays focused on the product. Implementation modules live under `src/`; the dashboard and product mark are under `assets/`; documentation and tests stay in their own folders. Windows users install with SOE-Setup.exe; Mac users download the ZIP for their processor.
 
 ## Development & quality checks
 
@@ -147,13 +159,13 @@ py -3 -m pip install -r requirements.txt
 py -3 -m unittest discover -s tests -v
 ```
 
-GitHub Actions tests the Rust core, checks Python compilation, runs the Python suite against the built native scanner, validates dashboard JavaScript, builds SOE.exe and SOE-Updater.exe, bundles the Rust core plus FFmpeg/FFprobe/yt-dlp, and publishes a checksum-verified SOE-Setup.exe. Successful main-branch CI runs trigger a release; older stable releases are removed so the Releases page retains one current download.
+GitHub Actions tests the Rust core, checks Python compilation, runs the Python suite against the built native scanner, validates dashboard JavaScript, and builds Windows plus macOS desktop packages. Releases include checksummed Windows and macOS assets. Previous releases are retained permanently so an earlier installer can be recovered if a newer build has a regression.
 
-The first Windows installer build still needs a real-machine smoke test: first launch, bundled FFmpeg DLL loading, model download, a permitted source download, successful rendering, OAuth sign-in, automatic upload, and the optional Shorts Audio Picker handoff.
+Each platform still needs a real-machine smoke test: first launch, media-tool loading, model download, a permitted GTA 6 source download, successful rendering and in-app playback, OAuth sign-in, automatic upload, and the optional Shorts Audio Picker handoff.
 
 ## Privacy & local data
 
-SOE stores its working preferences, learning profile, tokens, queues, downloaded media, and rendered clips locally. Do not commit `review_data/`, `.env`, OAuth JSON, tokens, private media, music files, or generated outputs. The repository's `.gitignore` excludes the main local-data locations.
+SOE stores its working preferences, learning profile, tokens, queues, and downloaded media locally. Finished edits are saved to the system media library: `Videos\\clips` on Windows and `~/Movies/clips` on macOS. Do not commit `review_data/`, `.env`, OAuth JSON, tokens, private media, music files, or generated outputs. The repository's `.gitignore` excludes the main local-data locations.
 
 ## Documentation
 
@@ -176,7 +188,7 @@ No license file has been published for this repository. GitHub visibility alone 
 
 ## Project status
 
-SOE is actively being developed. The Windows release is built as a native app and a single installer, with bundled media utilities and a verified update check. CI and package checks are automated, but they are not a substitute for validating the full editing and publishing workflow on a real Windows PC.
+SOE is actively being developed. Windows releases are packaged as a native app and installer; macOS releases are packaged as Apple Silicon and Intel app bundles. Media utilities are bundled. Windows has a verified update check; macOS currently uses manual release downloads. CI and package checks are automated, but they are not a substitute for validating the full editing and publishing workflow on a real Windows PC.
 
 ---
 
