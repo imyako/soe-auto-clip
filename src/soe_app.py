@@ -116,6 +116,13 @@ def configure_packaged_runtime() -> Path:
     return data_root
 
 
+def append_startup_exception_log(log_file: Path, traceback_text: str) -> None:
+    """Append a readable startup traceback to the user's SOE log."""
+    log_file.parent.mkdir(parents=True, exist_ok=True)
+    with log_file.open("a", encoding="utf-8") as log:
+        log.write("\n" + traceback_text.rstrip() + "\n")
+
+
 def main() -> int:
     try:
         if getattr(sys, "frozen", False):
@@ -127,8 +134,7 @@ def main() -> int:
         detail = f"SOE could not start: {type(exc).__name__}: {exc}"
         try:
             root = configure_packaged_runtime()
-            with (root / "logs" / "soe.log").open("a", encoding="utf-8") as log:
-                log.write("\\n" + traceback.format_exc() + "\\n")
+            append_startup_exception_log(root / "logs" / "soe.log", traceback.format_exc())
         except Exception:
             pass
         if os.name == "nt":
