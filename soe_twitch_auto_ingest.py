@@ -543,6 +543,24 @@ def process_youtube_item(item: dict[str, Any], video: Path) -> bool:
     return process_video(video, clip_seconds=45, clip_count=3, source_metadata=source_meta)
 
 
+def read_editor_failure(item: dict[str, Any], video: Path) -> str:
+    """Return the detailed failure written by the local clip factory, if present."""
+    creator = str(item.get("creator") or "YouTube")
+    external_id = str(item.get("external_id") or video.stem)
+    safe = lambda value: re.sub(r"[^A-Za-z0-9_-]+", "_", value).strip("_") or "source"
+    candidates = [
+        ROOT / "clips" / f"YouTube_{safe(creator)}_{safe(external_id)}" / "processing_error.txt",
+        ROOT / "clips" / video.stem / "processing_error.txt",
+    ]
+    for path in candidates:
+        try:
+            if path.is_file():
+                return path.read_text(encoding="utf-8", errors="replace")[-1800:].strip()
+        except OSError:
+            continue
+    return ""
+
+
 def load_youtube_archive() -> set[str]:
     data = load_json(YT_ARCHIVE_FILE, [])
     return {str(x) for x in data} if isinstance(data, list) else set()
@@ -686,7 +704,12 @@ def scan_and_process() -> None:
                     if queued:
                         set_state(youtube_upload_status=f"Queued {queued} YouTube edit(s) for automatic upload.")
                 else:
-                    errors.append(f"YouTube {item.get('external_id')}: editor did not create an output; source remains eligible for retry.")
+                    detail = read_editor_failure(item, video)
+                    errors.append(
+                        f"YouTube {item.get('external_id')}: "
+                        f"{detail or 'editor returned no output and did not write a diagnostic'} "
+                        "Source remains eligible for retry."
+                    )
             except InterruptedError: raise
             except Exception as exc:
                 errors.append(f"YouTube {item.get('external_id')}: {str(exc)[:350]}")
