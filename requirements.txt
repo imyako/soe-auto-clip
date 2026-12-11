@@ -4,3 +4,4 @@ google-auth-oauthlib>=1.2.0
 yt-dlp>=2024.4.9
 faster-whisper>=1.0.0
 numpy>=1.26.0
+pywebview>=5.4.0
