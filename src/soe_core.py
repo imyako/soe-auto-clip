@@ -90,6 +90,11 @@ def _run_observed_command(
             wait_for = 0.25 if remaining is None else min(0.25, remaining)
             try:
                 stdout, stderr = proc.communicate(input=pending_input, timeout=wait_for)
+                # The Cancel endpoint may terminate this child between our loop's
+                # first flag check and communicate() returning. Do not report that
+                # forced exit as an ordinary failed render.
+                if _CANCEL_CHECKER is not None and _CANCEL_CHECKER():
+                    raise InterruptedError("Scan cancelled by user.")
                 return subprocess.CompletedProcess(args, proc.returncode, stdout, stderr)
             except subprocess.TimeoutExpired:
                 pending_input = None
