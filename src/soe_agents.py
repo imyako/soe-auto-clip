@@ -101,21 +101,32 @@ def independent_review(*, primary: str, reviewer: str, candidates: list[dict],
 
 
 def role_feedback_summary(profile: dict) -> list[dict]:
-    """Creator agreement, not truth labels or measured model accuracy."""
+    """Compare reviewer verdicts with the creator's final vote, not accuracy."""
     counts = {}
     for vote in profile.get("feedback_by_clip", {}).values():
         if not isinstance(vote, dict) or vote.get("choice") not in {"keep", "reject"}:
             continue
-        for model in vote.get("review_models", []):
-            if not isinstance(model, dict):
+        creator_approved = vote["choice"] == "keep"
+        for review in vote.get("review_models", []):
+            if not isinstance(review, dict):
                 continue
-            role, name = model.get("role"), model.get("model")
-            if not isinstance(role, str) or not isinstance(name, str):
+            role, name, approved = (
+                review.get("role"), review.get("model"), review.get("approved")
+            )
+            if (
+                role not in {"primary_editor", "independent_reviewer"}
+                or not isinstance(name, str) or not isinstance(approved, bool)
+            ):
                 continue
             key = (role, name)
-            stat = counts.setdefault(key, {"role": role, "model": name, "keep": 0, "reject": 0})
-            stat[vote["choice"]] += 1
+            stat = counts.setdefault(key, {
+                "role": role, "model": name, "reviewed": 0,
+                "agree": 0, "disagree": 0,
+            })
+            stat["reviewed"] += 1
+            stat["agree" if approved == creator_approved else "disagree"] += 1
     return sorted(counts.values(), key=lambda row: (row["role"], row["model"]))
+
 
 
 def feedback_context(profile: dict, role: str, model: str) -> str:
