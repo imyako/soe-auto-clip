@@ -27,7 +27,7 @@ The updater checks the latest stable GitHub Release. If no release exists yet, i
 
 Every successful push to `main` first passes the `SOE CI` checks, then triggers a Windows build and publishes a rolling stable GitHub Release named `soe-build-<run number>`. The updater fetches the latest stable release on every `START_SOE.bat` launch, verifies `SOE-windows.zip.sha256`, backs up replaced files, and installs the new package. A failed CI run does not publish an update. Manual version tags such as `v0.1.0` remain supported.
 
-**First install:** download the `SOE-windows.zip` asset from the [latest GitHub release](https://github.com/imyako/soe-auto-clip/releases/latest) and extract it into one folder. After the first install, `START_SOE.bat` handles future app updates automatically.
+**First install (one file):** download [`INSTALL_SOE.bat`](https://raw.githubusercontent.com/imyako/soe-auto-clip/main/INSTALL_SOE.bat) and run it. It downloads the latest Windows package, verifies its SHA-256 checksum, installs to `%LOCALAPPDATA%\\Programs\\SOE`, creates a Start Menu shortcut, and launches SOE. It copies runtime files without deleting existing settings, OAuth credentials, music, downloads, edits, queues, or the Python environment. After that first install, `START_SOE.bat` checks and applies future verified releases automatically.
 
 ## User data and secrets
 
