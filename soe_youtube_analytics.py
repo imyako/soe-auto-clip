@@ -13,7 +13,7 @@ from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
-ROOT = Path(__file__).resolve().parent
+from soe_paths import ROOT
 UPLOADS_FILE = ROOT / "review_data" / "youtube_uploads.json"
 METRICS = (
     "views", "engagedViews", "likes", "comments", "shares",
