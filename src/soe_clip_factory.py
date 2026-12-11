@@ -741,37 +741,63 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
     path.write_text("".join(lines), encoding="utf-8-sig")
 
 
-def caption_evidence_from_ocr(results: list[tuple[list[Any] | None, int]], frame_height: int) -> bool:
-    """Require readable lower-frame text in multiple sampled frames to avoid mistaking HUD labels for captions."""
+def caption_evidence_from_ocr(
+    results: list[tuple[list[Any] | None, int, int]]
+) -> bool:
+    """Detect burned-in subtitles, including a single large central caption."""
     qualifying_frames = 0
-    for detections, _height in results:
-        if not detections:
+    strong_single_frame = False
+    for detections, frame_width, frame_height in results:
+        if not detections or frame_width <= 0 or frame_height <= 0:
             continue
-        lines = []
+        frame_has_caption = False
         for detection in detections:
             try:
                 box, text, confidence = detection
-                normalized = re.sub(r"\s+", " ", str(text)).strip()
-                center_y = sum(float(point[1]) for point in box) / len(box)
+                normalized = re.sub(r"[^a-z0-9]+", " ", str(text).casefold()).strip()
+                alpha_count = sum(character.isalpha() for character in normalized)
+                xs = [float(point[0]) for point in box]
+                ys = [float(point[1]) for point in box]
+                if not xs or not ys:
+                    continue
+                box_width = max(xs) - min(xs)
+                box_height = max(ys) - min(ys)
+                center_x = (max(xs) + min(xs)) / 2
+                center_y = (max(ys) + min(ys)) / 2
+                width_ratio = box_width / frame_width
+                height_ratio = box_height / frame_height
+                confidence = float(confidence)
                 if (
-                    len(normalized) >= 6
-                    and sum(character.isalpha() for character in normalized) >= 4
-                    and center_y >= frame_height * 0.42
-                    and float(confidence) >= 0.45
+                    len(normalized) < 4
+                    or alpha_count < 4
+                    or not 0.12 <= center_x / frame_width <= 0.88
+                    or not 0.35 <= center_y / frame_height <= 0.90
+                    or width_ratio < 0.09
+                    or height_ratio < 0.018
+                    or confidence < 0.55
                 ):
-                    lines.append(normalized)
+                    continue
+                frame_has_caption = True
+                if (
+                    len(normalized) >= 5
+                    and alpha_count >= 5
+                    and width_ratio >= 0.16
+                    and height_ratio >= 0.022
+                    and confidence >= 0.78
+                ):
+                    strong_single_frame = True
             except (TypeError, ValueError, IndexError, ZeroDivisionError):
                 continue
-        if lines:
+        if frame_has_caption:
             qualifying_frames += 1
-    return qualifying_frames >= 2
+    return strong_single_frame or qualifying_frames >= 2
 
 
 _OCR_ENGINE = None
 
 
 def source_has_burned_in_captions(video: Path, clip: Candidate, out_dir: Path) -> bool:
-    """OCR four frames from the original landscape source before adding SOE captions."""
+    """OCR evenly spaced frames from the selected source segment."""
     global _OCR_ENGINE
     try:
         from rapidocr_onnxruntime import RapidOCR
@@ -781,13 +807,30 @@ def source_has_burned_in_captions(video: Path, clip: Candidate, out_dir: Path) -
         print(f"Source-caption OCR unavailable; using generated captions ({str(exc)[:160]}).")
         return False
 
-    results: list[tuple[list[Any] | None, int]] = []
-    frame_height = 540
+    try:
+        probe = run_checked([
+            "ffprobe", "-v", "error", "-select_streams", "v:0",
+            "-show_entries", "stream=width,height", "-of", "json", str(video)
+        ])
+        streams = json.loads(probe.stdout).get("streams", [])
+        source_width = int(streams[0]["width"])
+        source_height = int(streams[0]["height"])
+        if source_width <= 0 or source_height <= 0:
+            raise ValueError("Invalid source video dimensions.")
+    except Exception as exc:
+        print(f"Could not determine source dimensions for caption check ({str(exc)[:140]}).")
+        return False
+
+    frame_width = 960
+    frame_height = max(2, int(round((frame_width * source_height / source_width) / 2) * 2))
     clip_length = max(0.1, clip.end - clip.start)
+    sample_count = min(24, max(6, int(clip_length / 1.5) + 1))
+    results: list[tuple[list[Any] | None, int, int]] = []
     with tempfile.TemporaryDirectory(prefix="soe-caption-check-") as temp_dir:
-        for fraction in (0.20, 0.40, 0.60, 0.80):
+        for sample_index in range(sample_count):
+            fraction = (sample_index + 0.5) / sample_count
             timestamp = clip.start + clip_length * fraction
-            frame_path = Path(temp_dir) / f"frame_{fraction:.2f}.jpg"
+            frame_path = Path(temp_dir) / f"frame_{sample_index:02d}.jpg"
             try:
                 run_checked([
                     "ffmpeg", "-y", "-ss", f"{timestamp:.3f}", "-i", str(video),
@@ -796,11 +839,10 @@ def source_has_burned_in_captions(video: Path, clip: Candidate, out_dir: Path) -
                 if not frame_path.is_file():
                     continue
                 detections, _elapsed = _OCR_ENGINE(str(frame_path))
-                results.append((detections, frame_height))
+                results.append((detections, frame_width, frame_height))
             except Exception as exc:
                 print(f"Caption sample skipped ({str(exc)[:120]}).")
-    return caption_evidence_from_ocr(results, frame_height)
-
+    return caption_evidence_from_ocr(results)
 
 def export_clip(video: Path, clip: Candidate, words: list[dict[str, Any]], index: int, out_dir: Path) -> Path:
     ass_name = f"clip_{index:02d}.ass"

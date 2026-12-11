@@ -981,6 +981,19 @@ class Handler(BaseHTTPRequestHandler):
             self.end_headers()
             self.wfile.write(body)
             return
+        if parsed.path == "/brand.svg":
+            brand_file = SOURCE_ROOT / "assets" / "soe-mark.svg"
+            if not brand_file.is_file():
+                self.send_error(404, "SOE brand mark is missing.")
+                return
+            body = brand_file.read_bytes()
+            self.send_response(200)
+            self.send_header("Content-Type", "image/svg+xml; charset=utf-8")
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Cache-Control", "public, max-age=86400")
+            self.end_headers()
+            self.wfile.write(body)
+            return
         if parsed.path.startswith("/media/"):
             clip_id = urllib.parse.unquote(parsed.path[len("/media/"):]).strip("/")
             clip = find_output_clip(clip_id)
