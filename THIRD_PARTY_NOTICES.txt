@@ -1,4 +1,4 @@
-SOE Auto-Clip bundles third-party command-line tools for Windows.
+SOE Auto-Clip bundles third-party command-line tools for Windows and macOS.
 
 yt-dlp
 - Project: https://github.com/yt-dlp/yt-dlp
@@ -17,3 +17,8 @@ Python and Python packages
 - Individual package licenses remain with their respective upstream projects.
 
 SOE does not claim ownership of these third-party components. Their names and licenses remain with their respective authors and projects.
+
+macOS FFmpeg and FFprobe
+- macOS FFmpeg binary is packaged from the ffmpeg-static npm distribution (Apple Silicon or Intel build selected on the matching GitHub Actions runner).
+- macOS FFprobe binary is packaged from @w6s/ffprobe-static.
+- These binaries are redistributions of FFmpeg builds; see their package metadata and bundled build information for the exact configuration and license. FFmpeg legal and download information: https://ffmpeg.org/legal.html and https://ffmpeg.org/download.html.
