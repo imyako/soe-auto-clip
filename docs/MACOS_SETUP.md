@@ -23,7 +23,7 @@ The Whisper speech model is downloaded automatically the first time SOE starts e
 - Open **SOE setup check** and confirm yt-dlp and Deno are present, executable, and show versions. If either is missing, close SOE and reinstall the latest ZIP that matches your Mac's processor.
 - Click **Test YouTube discovery** first. It reports raw search entries, eligible candidates, filter counts, and extractor errors without downloading anything. Include the visible diagnostic details and the log at `~/Library/Application Support/YaKo/SOE/logs/soe.log` when reporting a failure.
 - After clicking **Scan**, read the live status and discovery diagnostics. A scan with zero candidates now explains whether the search returned no entries, titles were filtered, or YouTube's extractor failed; it is not silently reported as a successful empty scan.
-- Twitch sources are searched only when a valid Twitch account is connected. YouTube public-source discovery does not require a YouTube account connection.
+- Twitch public GTA VI clips are discovered and downloaded without a Twitch account connection. YouTube public-source discovery does not require a YouTube account connection; YouTube sign-in is only used later for channel publishing or analytics.
 - Use **Refresh status** after correcting a setup issue and try a new manual scan.
 
 The full log is at:
