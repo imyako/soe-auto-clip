@@ -74,7 +74,7 @@ macOS packages are currently not notarized with a Developer ID certificate. On f
 
 <img src="assets/soe-workflow.svg" alt="Static SOE product workflow: discover, analyze, edit, then review and publish" width="100%" />
 
-The Rust core handles media indexing, stream inspection, deterministic scoring, and FFmpeg orchestration. Python remains the integration layer for Whisper, local AI, OAuth, and platform APIs.
+SOE Core 0.4.0 handles media indexing, FFprobe inspection, PCM16 WAV audio-energy profiling, candidate-window assembly, transcript/audio scoring, and FFmpeg orchestration. Rust handles deterministic media workloads; Python keeps tested fallbacks and remains the integration layer for Whisper, local AI, OAuth, and platform APIs.
 
 ## Project structure
 
