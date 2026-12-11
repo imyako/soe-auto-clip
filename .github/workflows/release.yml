@@ -115,6 +115,7 @@ jobs:
           ) $yt
           Copy-Item $yt dist/tools/yt-dlp.exe -Force
 
+          # Pin and checksum-verify the JavaScript runtime yt-dlp needs for YouTube.
           $denoVersion = "v2.9.9"
           $denoAsset = "deno-x86_64-pc-windows-msvc"
           $denoZip = Join-Path $env:TEMP "soe-deno.zip"
@@ -130,6 +131,7 @@ jobs:
           Expand-Archive -Path $denoZip -DestinationPath $denoExtract -Force
           $deno = Get-ChildItem $denoExtract -Filter "deno.exe" -Recurse | Select-Object -First 1
           if (-not $deno) { throw "Verified Deno archive did not contain deno.exe." }
+          New-Item -ItemType Directory -Force -Path dist/tools | Out-Null
           Copy-Item $deno.FullName dist/tools/deno.exe -Force
           & dist/tools/deno.exe --version
           if ($LASTEXITCODE -ne 0) { throw "Bundled Deno runtime did not start." }
@@ -216,8 +218,8 @@ jobs:
           body: |
             SOE — Stream Optimization Engine desktop builds
 
-            Windows: download SOE-Setup.exe and run it. The installer includes SOE, FFmpeg, FFprobe, and yt-dlp.
-            macOS: download the matching Apple Silicon (arm64) or Intel (x64) ZIP, extract it, and move SOE.app to Applications.
+            Windows: download SOE-Setup.exe and run it. The installer includes SOE, FFmpeg, FFprobe, yt-dlp, and Deno.
+            macOS: download the matching Apple Silicon (arm64) or Intel (x64) ZIP, extract it, and move SOE.app to Applications. The app bundles yt-dlp and Deno for public YouTube discovery.
             This page is kept to the latest complete Windows/macOS stable build. SHA-256 checksum files accompany each package.
           files: |
             dist/SOE-Setup.exe
@@ -291,6 +293,7 @@ jobs:
           cp "$FFMPEG_PATH" "$APP_MACOS/tools/ffmpeg/ffmpeg"
           cp "$FFPROBE_PATH" "$APP_MACOS/tools/ffmpeg/ffprobe"
           curl --fail --location --retry 3 "https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp_macos" --output "$APP_MACOS/tools/yt-dlp"
+          # Pin Deno for reproducible YouTube challenge solving on both macOS architectures.
           DENO_VERSION="v2.9.9"
           DENO_ARCH="aarch64"
           if [ "${{ matrix.arch }}" = "x64" ]; then DENO_ARCH="x86_64"; fi
