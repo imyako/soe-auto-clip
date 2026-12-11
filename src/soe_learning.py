@@ -5,6 +5,7 @@ It starts in GTA mode and stores all feedback locally.
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import math
 import re
@@ -16,6 +17,8 @@ from soe_paths import ROOT
 PROFILE_FILE = ROOT / "review_data" / "clipping_learning.json"
 PROFILE_VERSION = 1
 MAX_TAG_ADJUSTMENT = 8.0
+SNAPSHOT_VERSION = 1
+MAX_LEARNING_SNAPSHOTS = 50
 
 
 def _empty_profile() -> dict[str, Any]:
@@ -66,6 +69,145 @@ def save_profile(profile: dict[str, Any], path: Path = PROFILE_FILE) -> None:
     temp = path.with_suffix(path.suffix + ".tmp")
     temp.write_text(json.dumps(profile, indent=2, ensure_ascii=False), encoding="utf-8")
     temp.replace(path)
+
+
+def _snapshot_root(path: Path = PROFILE_FILE, snapshot_dir: Path | None = None) -> Path:
+    return snapshot_dir or (path.parent / "learning_snapshots")
+
+
+def _write_learning_snapshot(
+    profile: dict[str, Any],
+    *,
+    path: Path = PROFILE_FILE,
+    snapshot_dir: Path | None = None,
+    label: str = "Manual snapshot",
+) -> dict[str, Any]:
+    root = _snapshot_root(path, snapshot_dir)
+    root.mkdir(parents=True, exist_ok=True)
+    created_at = datetime.now(timezone.utc).isoformat()
+    digest_input = json.dumps(profile, sort_keys=True, ensure_ascii=False, separators=(",", ":"))
+    snapshot_id = (
+        datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
+        + "-"
+        + hashlib.sha256(digest_input.encode("utf-8")).hexdigest()[:10]
+    )
+    payload = {
+        "snapshot_version": SNAPSHOT_VERSION,
+        "snapshot_id": snapshot_id,
+        "label": str(label or "Manual snapshot")[:100],
+        "created_at": created_at,
+        "profile": profile,
+    }
+    destination = root / f"{snapshot_id}.json"
+    temp = destination.with_suffix(".json.tmp")
+    temp.write_text(json.dumps(payload, indent=2, ensure_ascii=False), encoding="utf-8")
+    temp.replace(destination)
+
+    snapshots = sorted(root.glob("*.json"), key=lambda item: item.name, reverse=True)
+    for stale in snapshots[MAX_LEARNING_SNAPSHOTS:]:
+        try:
+            stale.unlink()
+        except OSError:
+            pass
+    return {
+        "snapshot_id": snapshot_id,
+        "label": payload["label"],
+        "created_at": created_at,
+        "feedback_count": _safe_count(profile.get("feedback_count")),
+        "tag_count": len(profile.get("tags", {})) if isinstance(profile.get("tags"), dict) else 0,
+    }
+
+
+def create_learning_snapshot(
+    path: Path = PROFILE_FILE,
+    snapshot_dir: Path | None = None,
+    label: str = "Manual snapshot",
+) -> dict[str, Any]:
+    """Save a versioned local copy of the GTA creator-preference profile."""
+    return _write_learning_snapshot(
+        load_profile(path),
+        path=path,
+        snapshot_dir=snapshot_dir,
+        label=label,
+    )
+
+
+def list_learning_snapshots(
+    path: Path = PROFILE_FILE,
+    snapshot_dir: Path | None = None,
+) -> list[dict[str, Any]]:
+    """Return safe snapshot metadata only; profile contents remain local."""
+    root = _snapshot_root(path, snapshot_dir)
+    if not root.is_dir():
+        return []
+    results = []
+    for file_path in sorted(root.glob("*.json"), key=lambda item: item.name, reverse=True):
+        try:
+            payload = json.loads(file_path.read_text(encoding="utf-8"))
+            profile = payload.get("profile") if isinstance(payload, dict) else None
+            snapshot_id = str(payload.get("snapshot_id") or "") if isinstance(payload, dict) else ""
+            if (
+                payload.get("snapshot_version") != SNAPSHOT_VERSION
+                or not re.fullmatch(r"[A-Za-z0-9_-]{1,80}", snapshot_id)
+                or not isinstance(profile, dict)
+            ):
+                continue
+            results.append({
+                "snapshot_id": snapshot_id,
+                "label": str(payload.get("label") or "Snapshot")[:100],
+                "created_at": str(payload.get("created_at") or ""),
+                "feedback_count": _safe_count(profile.get("feedback_count")),
+                "tag_count": len(profile.get("tags", {})) if isinstance(profile.get("tags"), dict) else 0,
+            })
+        except (OSError, json.JSONDecodeError, TypeError, AttributeError):
+            continue
+    return results[:MAX_LEARNING_SNAPSHOTS]
+
+
+def restore_learning_snapshot(
+    snapshot_id: str,
+    path: Path = PROFILE_FILE,
+    snapshot_dir: Path | None = None,
+) -> dict[str, Any]:
+    """Restore one validated local snapshot after creating an automatic recovery point."""
+    key = str(snapshot_id or "")
+    if not re.fullmatch(r"[A-Za-z0-9_-]{1,80}", key):
+        raise ValueError("Snapshot ID is invalid.")
+    root = _snapshot_root(path, snapshot_dir)
+    source = root / f"{key}.json"
+    try:
+        payload = json.loads(source.read_text(encoding="utf-8"))
+    except FileNotFoundError as exc:
+        raise FileNotFoundError("That learning snapshot no longer exists.") from exc
+    except (OSError, json.JSONDecodeError) as exc:
+        raise ValueError("That learning snapshot could not be read.") from exc
+
+    profile = payload.get("profile") if isinstance(payload, dict) else None
+    if (
+        not isinstance(payload, dict)
+        or payload.get("snapshot_version") != SNAPSHOT_VERSION
+        or payload.get("snapshot_id") != key
+        or not isinstance(profile, dict)
+        or profile.get("version") != PROFILE_VERSION
+        or profile.get("scope") != "gta"
+        or not isinstance(profile.get("tags"), dict)
+        or not isinstance(profile.get("feedback_by_clip"), dict)
+    ):
+        raise ValueError("That snapshot is invalid or is not a compatible GTA learning profile.")
+
+    recovery = _write_learning_snapshot(
+        load_profile(path),
+        path=path,
+        snapshot_dir=root,
+        label="Automatic recovery point before rollback",
+    )
+    save_profile(dict(profile), path)
+    return {
+        "restored_snapshot_id": key,
+        "recovery_snapshot_id": recovery["snapshot_id"],
+        "feedback_count": _safe_count(profile.get("feedback_count")),
+        "tag_count": len(profile.get("tags", {})),
+    }
 
 
 def _safe_count(value: Any) -> int:
@@ -242,6 +384,12 @@ def record_feedback(tags: list[str], choice: str, reason: str = "",
             raise ValueError("Clip ID is invalid.")
 
     profile = load_profile(path)
+    if _safe_count(profile.get("feedback_count")) == 0 and not list_learning_snapshots(path=path):
+        _write_learning_snapshot(
+            profile,
+            path=path,
+            label="Initial empty learning profile",
+        )
     previous = profile["feedback_by_clip"].get(clip_key) if clip_key else None
     if isinstance(previous, dict):
         if previous.get("choice") == choice and previous.get("tags") == clean_tags:
@@ -291,6 +439,10 @@ def record_feedback(tags: list[str], choice: str, reason: str = "",
     })
     profile["experiments"] = profile["experiments"][-500:]
     save_profile(profile, path)
+    create_learning_snapshot(
+        path=path,
+        label="Automatic backup after creator review",
+    )
     adjustment, learned = score_adjustment(clean_tags, profile)
     return {
         "feedback_count": profile["feedback_count"],

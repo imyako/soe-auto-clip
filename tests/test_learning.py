@@ -4,7 +4,18 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from soe_learning import load_profile, record_feedback, score_adjustment, learning_summary, record_analytics, record_scan_observations, personalize_scan_candidates
+from soe_learning import (
+    create_learning_snapshot,
+    list_learning_snapshots,
+    load_profile,
+    record_feedback,
+    restore_learning_snapshot,
+    score_adjustment,
+    learning_summary,
+    record_analytics,
+    record_scan_observations,
+    personalize_scan_candidates,
+)
 
 
 class LearningTests(unittest.TestCase):
@@ -14,6 +25,59 @@ class LearningTests(unittest.TestCase):
             self.assertEqual(profile["scope"], "gta")
             self.assertEqual(profile["feedback_count"], 0)
             self.assertEqual(profile["scan_count"], 0)
+
+    def test_creator_feedback_creates_an_automatic_versioned_snapshot(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "learning.json"
+            record_feedback(["funny"], "keep", path=path, clip_id="clip-1")
+            snapshots = list_learning_snapshots(path=path)
+            self.assertEqual(len(snapshots), 2)
+            self.assertEqual(snapshots[0]["feedback_count"], 1)
+            self.assertEqual(snapshots[0]["label"], "Automatic backup after creator review")
+            self.assertEqual(snapshots[1]["feedback_count"], 0)
+            self.assertEqual(snapshots[1]["label"], "Initial empty learning profile")
+
+    def test_manual_snapshot_and_rollback_create_recovery_point(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "learning.json"
+            record_feedback(["funny"], "keep", path=path, clip_id="clip-1")
+            first = create_learning_snapshot(path=path, label="Known good")
+            record_feedback(["rage"], "reject", path=path, clip_id="clip-2")
+            before_restore = load_profile(path)
+            self.assertEqual(before_restore["feedback_count"], 2)
+
+            restored = restore_learning_snapshot(first["snapshot_id"], path=path)
+            after_restore = load_profile(path)
+            self.assertEqual(after_restore["feedback_count"], 1)
+            self.assertIn("funny", after_restore["tags"])
+            self.assertNotIn("rage", after_restore["tags"])
+            self.assertEqual(restored["restored_snapshot_id"], first["snapshot_id"])
+
+            snapshots = list_learning_snapshots(path=path)
+            ids = {snapshot["snapshot_id"] for snapshot in snapshots}
+            self.assertIn(restored["recovery_snapshot_id"], ids)
+            recovery = next(item for item in snapshots if item["snapshot_id"] == restored["recovery_snapshot_id"])
+            self.assertEqual(recovery["feedback_count"], 2)
+
+    def test_rollback_rejects_invalid_or_missing_snapshot_ids(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "learning.json"
+            with self.assertRaises(ValueError):
+                restore_learning_snapshot("../outside", path=path)
+            with self.assertRaises(FileNotFoundError):
+                restore_learning_snapshot("unknown-snapshot", path=path)
+
+    def test_snapshot_retention_is_bounded(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "learning.json"
+            snapshot_dir = Path(folder) / "snapshots"
+            for index in range(55):
+                create_learning_snapshot(
+                    path=path,
+                    snapshot_dir=snapshot_dir,
+                    label=f"Snapshot {index}",
+                )
+            self.assertLessEqual(len(list_learning_snapshots(path=path, snapshot_dir=snapshot_dir)), 50)
 
     def test_single_feedback_does_not_dominate(self):
         with tempfile.TemporaryDirectory() as folder:

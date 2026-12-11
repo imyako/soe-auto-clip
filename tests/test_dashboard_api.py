@@ -61,6 +61,12 @@ class DashboardApiSmokeTests(unittest.TestCase):
         )
         self.assertIn("backend", payload.get("core", {}))
 
+    def test_learning_endpoint_exposes_versioned_snapshot_metadata(self) -> None:
+        status, payload = self.get_json("/api/learning")
+        self.assertEqual(status, 200)
+        self.assertIsInstance(payload.get("snapshots"), list)
+        self.assertIn("youtube_analytics", payload)
+
     def test_status_endpoint_reports_scan_state(self) -> None:
         status, payload = self.get_json("/api/status")
         self.assertEqual(status, 200)

@@ -1321,10 +1321,11 @@ class Handler(BaseHTTPRequestHandler):
                 pass
             return
         if parsed.path == "/api/learning":
-            from soe_learning import learning_summary
+            from soe_learning import learning_summary, list_learning_snapshots
             from soe_youtube_analytics import analytics_summary
             summary = learning_summary()
             summary["youtube_analytics"] = analytics_summary()
+            summary["snapshots"] = list_learning_snapshots()
             self.send_json(200, summary)
             return
         if parsed.path == "/api/skills":
@@ -1821,6 +1822,33 @@ class Handler(BaseHTTPRequestHandler):
                 })
             except Exception as exc:
                 self.send_json(400, {"error": str(exc)[:360]})
+            return
+        if path == "/api/learning/snapshot":
+            try:
+                from soe_learning import create_learning_snapshot
+                label = str(data.get("label") or "Manual dashboard snapshot")[:100]
+                result = create_learning_snapshot(label=label)
+                self.send_json(201, {"ok": True, **result, "message": "Learning snapshot saved locally."})
+            except Exception as exc:
+                self.send_json(500, {"error": f"Could not save learning snapshot: {str(exc)[:260]}"})
+            return
+        if path == "/api/learning/rollback":
+            if data.get("confirm") is not True:
+                self.send_json(400, {"error": "Confirm the learning-profile restore before continuing."})
+                return
+            try:
+                from soe_learning import restore_learning_snapshot
+                snapshot_id = str(data.get("snapshot_id") or "")
+                result = restore_learning_snapshot(snapshot_id)
+                self.send_json(200, {
+                    "ok": True,
+                    **result,
+                    "message": "Learning profile restored. A recovery snapshot of the previous profile was saved first.",
+                })
+            except (ValueError, FileNotFoundError) as exc:
+                self.send_json(400, {"error": str(exc)[:260]})
+            except Exception as exc:
+                self.send_json(500, {"error": f"Could not restore learning snapshot: {str(exc)[:260]}"})
             return
         if path == "/api/learning/analytics/sync":
             try:
