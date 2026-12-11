@@ -12,17 +12,17 @@ button{border:1px solid #40536d;background:linear-gradient(180deg,#25364c,#1b293
 .status{padding:15px;border:1px solid #2a3a50;background:#0b131e;border-radius:12px;font-size:13px;line-height:1.55;color:#c8d5e4;white-space:pre-wrap}
 .cards{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin-top:14px}.clip{background:linear-gradient(150deg,#0e1927,#0b1420);border:1px solid #26394f;border-radius:14px;padding:14px;min-width:0;transition:border-color .2s,transform .2s}.clip:hover{border-color:#52718a;transform:translateY(-2px)}.clip h3{font-size:13px;line-height:1.3;margin:0 0 6px}.clip .meta{font-size:11px;color:var(--muted);line-height:1.5}.clip a{color:#9bbcff;text-decoration:none}
 .steps{display:grid;gap:7px;margin-top:12px}.step{font-size:12px;color:#c4d1e0;padding:9px 10px;background:#0b131e;border-radius:9px;border:1px solid #202d40}
-.wide{grid-column:1/-1}.small{font-size:11px;color:#8194ab;margin-top:10px;line-height:1.55}
+.clip-preview{display:block;width:100%;max-height:520px;aspect-ratio:9/16;object-fit:contain;background:#05080d;border:1px solid #26394c;border-radius:12px;margin:10px 0}.wide{grid-column:1/-1}.small{font-size:11px;color:#8194ab;margin-top:10px;line-height:1.55}
 footer{max-width:1280px;margin:18px auto;padding:0 24px 34px;font-size:11px;color:#8497ad;line-height:1.65}.automation-controls{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin:0 0 12px}.automation-controls .actionrow{margin:0}.automation-meta{font-size:11px;color:var(--muted)}.hero{padding:25px 27px;border:1px solid #29445a;border-radius:21px;background:linear-gradient(105deg,#152b3bdf,#111c2bcb 62%,#102b29b8);box-shadow:0 18px 48px #0003}.hero h1{font-size:clamp(26px,3vw,35px);letter-spacing:-.03em}.hero p{max-width:700px;line-height:1.6}.status{border-color:#2b3f56;background:linear-gradient(145deg,#0c1724,#0a121d)}
 @media(max-width:760px){.grid{grid-template-columns:1fr}.wide{grid-column:auto}.hero{align-items:flex-start;flex-direction:column;padding:21px}.hero .actionrow{width:100%}header{padding:0 14px}main{margin:20px auto;padding:0 13px}.panel{padding:17px}.cards{grid-template-columns:1fr}footer{padding:0 14px 28px}}
 </style></head><body>
 <header><div class="brand"><div class="logo">S</div><div>SOE <span style="color:#7ae3c7">MULTI-SOURCE AUTO-CLIPPER · v0.8</span><div class="sub">DISCOVER · DOWNLOAD · ANALYZE · EDIT LOCALLY</div></div></div><span id="conn" class="badge">Not connected</span></header>
 <main>
-<div class="hero"><div><h1>GTA Clip Factory</h1><p>SOE automatically finds GTA videos on YouTube, downloads selected results, analyzes moments, and edits vertical shorts. Twitch is optional.</p></div><div class="actionrow"><button class="primary" id="scan" onclick="scan()">↻ Scan and edit now</button><button id="cancel" onclick="cancelScan()" disabled>Cancel scan</button></div></div>
+<div class="hero"><div><h1>GTA 6 Clip Factory</h1><p>SOE focuses on Grand Theft Auto VI: it discovers GTA 6 gameplay and creator moments, analyzes the strongest sections, and produces vertical edits. GTA V-only results are filtered out.</p></div><div class="actionrow"><button class="primary" id="scan" onclick="scan()">↻ Scan and edit now</button><button id="cancel" onclick="cancelScan()" disabled>Cancel scan</button></div></div>
 <div class="grid">
 <section class="panel">
  <h2>1 · Sources and optional Twitch link</h2>
- <div class="muted">YouTube discovery and downloading run automatically without linking an account. Twitch can be connected as an additional source if you want SOE to fetch clips from channels your account can manage.</div>
+ <div class="muted">GTA 6 YouTube discovery and downloading run automatically without linking an account. Twitch is optional and searches the Grand Theft Auto VI category only.</div>
  <a href="https://dev.twitch.tv/console/apps" target="_blank" style="color:#9bbcff;font-size:12px">Open Twitch Developer Console ↗</a>
  <div class="steps">
   <div class="step">App type: <b>Public</b></div>
@@ -86,17 +86,17 @@ footer{max-width:1280px;margin:18px auto;padding:0 24px 34px;font-size:11px;colo
  <div class="small">Other modes can auto-upload through your authorized channel. For local music, use only music you own or have a license to use.</div>
 </section>
 <section class="panel wide">
- <h2>5 · Recent GTA discoveries across sources</h2>
- <div class="muted">The discovery list includes YouTube and Twitch results. YouTube sources are queued for the local test editor; Twitch file retrieval remains dependent on your linked channel permissions.</div>
+ <h2>5 · Recent GTA 6 discoveries across sources</h2>
+ <div class="muted">The discovery list is limited to GTA 6 results from YouTube and Twitch. Twitch file retrieval remains dependent on your linked channel permissions.</div>
  <div class="cards" id="clips"></div>
 </section>
 <section class="panel wide">
  <h2>6 · Finished edits</h2>
- <div class="muted">Finished edits are saved to your Windows Videos library: <b id="outputFolder">%USERPROFILE%\\Videos\\clips</b>. SOE shows each exported file path below.</div><div class="actionrow"><button onclick="openClipsFolder()">Open clips folder</button></div>
+ <div class="muted">Finished edits are saved in your system media library: <b id="outputFolder">Videos\\clips</b>. SOE shows each exported file path below. Select Play to preview a rendered edit right here.</div><div class="actionrow"><button onclick="openClipsFolder()">Open clips folder</button></div>
  <div class="status" id="outputs">Checking finished clips…</div>
 </section>
 <section class="panel wide">
- <h2>7 · GTA AI learning</h2>
+ <h2>7 · GTA 6 AI learning</h2>
  <div class="muted">SOE learns from your keep/reject reviews and, after enough linked uploads have mature seven-day reports, from actual YouTube audience performance. Analytics stay local. Missing metrics are never filled in as zero.</div>
  <div class="status" id="learningStatus">Loading GTA learning profile…</div>
  <div class="actionrow"><button id="syncAnalytics" onclick="syncLearningAnalytics()">Sync now (optional)</button><button onclick="loadLearning()">Refresh learning</button></div>
@@ -286,7 +286,7 @@ async function openClipsFolder(){
 async function loadOutputs(){
  try{
   const r=await fetch("/api/outputs",{cache:"no-store"});const d=await r.json();
-  const clips=(d.clips||[]).filter(c=>["Twitch","YouTube"].includes(String(c.source?.platform||""))||/^(Twitch|YouTube)_/i.test(String(c.folder||""))||/^(Twitch|YouTube)_/i.test(String(c.id||"")));
+  const clips=(d.clips||[]);
   el("outputs").innerHTML=clips.length?clips.slice(0,30).map(c=>{
    const tags=encodeURIComponent(JSON.stringify(c.style_tags||[]));
    const clipId=encodeURIComponent(String(c.clip_id||""));
@@ -294,9 +294,10 @@ async function loadOutputs(){
    const manualShortsLink=el("musicMode").value==="shorts_library"
     ?`<div class="actionrow" style="margin-top:8px"><input id="${esc(inputId)}" type="text" placeholder="Published YouTube URL or video ID" aria-label="YouTube video URL or ID" style="flex:1;min-width:190px;margin:0"><button onclick="linkYoutubeVideo('${clipId}')">Link published Short</button></div>`
     :"";
-   return `<div class="clip" style="margin:8px 0"><b>${esc(c.name)}</b><div class="meta">${esc(c.source?.platform||"source")} · score ${esc(c.score??"—")}/100 · tags: ${esc((c.style_tags||[]).join(", ")||"none")}<br><span style="color:#91a6bb">${esc(c.path||"")}</span></div><div class="actionrow"><button onclick="clipFeedback('keep','${tags}','${clipId}')">Keep this style</button><button onclick="clipFeedback('reject','${tags}','${clipId}')">Not this style</button></div>${manualShortsLink}</div>`;
-  }).join(""):"No processed outputs yet. Finished edits will appear in your Videos\\clips folder.";
- }catch(e){el("outputs").textContent="Could not read finished clips from the local backend. The files remain in Videos\\clips."}
+   const preview=c.clip_id? '<video class="clip-preview" controls preload="metadata" playsinline src="/media/'+encodeURIComponent(c.clip_id)+'"></video>':"";
+   return `<div class="clip" style="margin:8px 0"><b>${esc(c.name)}</b>${preview}<div class="meta">${esc(c.source?.platform||"source")} · score ${esc(c.score??"—")}/100 · tags: ${esc((c.style_tags||[]).join(", ")||"none")}<br><span style="color:#91a6bb">${esc(c.path||"")}</span></div><div class="actionrow"><button onclick="clipFeedback('keep','${tags}','${clipId}')">Keep this style</button><button onclick="clipFeedback('reject','${tags}','${clipId}')">Not this style</button></div>${manualShortsLink}</div>`;
+  }).join(""):"No processed outputs yet. Your GTA 6 edits will appear here as soon as SOE exports them.";
+ }catch(e){el("outputs").textContent="Could not read finished clips from the local backend. Check the clips folder path above."}
 }
 async function clipFeedback(choice,encodedTags,encodedClipId){
  try{
