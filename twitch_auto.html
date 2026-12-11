@@ -100,7 +100,7 @@ footer{max-width:1280px;margin:18px auto;padding:0 24px 34px;font-size:11px;colo
  <div class="muted">SOE learns from your keep/reject reviews and, after enough linked uploads have mature seven-day reports, from actual YouTube audience performance. Analytics stay local. Missing metrics are never filled in as zero.</div>
  <div class="status" id="learningStatus">Loading GTA learning profile…</div>
  <div class="actionrow"><button id="syncAnalytics" onclick="syncLearningAnalytics()">Sync YouTube Analytics</button><button onclick="loadLearning()">Refresh learning</button></div>
- <div class="small">The first analytics sync requests read-only YouTube channel permission. SOE only matches videos it uploaded and linked to its own clip IDs. Audience-based ranking needs at least 5 eligible videos with 30+ engaged views each.</div>
+ <div class="small">The first link or analytics sync requests read-only YouTube permission. Paste a published video URL into its finished-clip card; SOE verifies that it belongs to your connected channel before linking. Audience-based ranking needs at least 5 eligible videos with 30+ engaged views each.</div>
 </section>
 </div>
 </main>
@@ -275,7 +275,8 @@ async function loadOutputs(){
   el("outputs").innerHTML=clips.length?clips.slice(0,30).map(c=>{
    const tags=encodeURIComponent(JSON.stringify(c.style_tags||[]));
    const clipId=encodeURIComponent(String(c.clip_id||""));
-   return `<div class="clip" style="margin:8px 0"><b>${esc(c.name)}</b><div class="meta">${esc(c.source?.platform||"source")} · score ${esc(c.score??"—")}/100 · tags: ${esc((c.style_tags||[]).join(", ")||"none")}</div><div class="actionrow"><button onclick="clipFeedback('keep','${tags}','${clipId}')">Keep this style</button><button onclick="clipFeedback('reject','${tags}','${clipId}')">Not this style</button></div></div>`;
+   const inputId="ytlink_"+String(c.clip_id||"").replace(/[^A-Za-z0-9_-]/g,"");
+   return `<div class="clip" style="margin:8px 0"><b>${esc(c.name)}</b><div class="meta">${esc(c.source?.platform||"source")} · score ${esc(c.score??"—")}/100 · tags: ${esc((c.style_tags||[]).join(", ")||"none")}</div><div class="actionrow"><button onclick="clipFeedback('keep','${tags}','${clipId}')">Keep this style</button><button onclick="clipFeedback('reject','${tags}','${clipId}')">Not this style</button></div><div class="actionrow" style="margin-top:8px"><input id="${esc(inputId)}" type="text" placeholder="Paste your published YouTube URL or video ID" aria-label="YouTube video URL or ID" style="flex:1;min-width:190px;margin:0"><button onclick="linkYoutubeVideo('${clipId}')">Link YouTube video</button></div></div>`;
   }).join(""):"No processed outputs yet. SOE writes edited videos to the clips folder.";
  }catch(e){el("outputs").textContent="Could not read finished clips from the local backend. The edited files remain in the clips folder."}
 }
@@ -288,6 +289,20 @@ async function clipFeedback(choice,encodedTags,encodedClipId){
   el("learningStatus").textContent=d.duplicate?"That clip's review was already counted. No duplicate learning update was added.":"Saved "+choice+" feedback for this clip. "+d.feedback_count+" total reviewed clips. Ranking adjustment for these tags: "+d.adjustment+".";
   await loadLearning();
  }catch(e){el("learningStatus").textContent="Could not save feedback: "+e.message}
+}
+async function linkYoutubeVideo(encodedClipId){
+ const clip_id=decodeURIComponent(encodedClipId||"");
+ const inputId="ytlink_"+clip_id.replace(/[^A-Za-z0-9_-]/g,"");
+ const field=el(inputId);const video_id=field?.value.trim()||"";
+ if(!video_id){el("learningStatus").textContent="Paste the YouTube URL or video ID for this SOE clip first.";return}
+ try{
+  el("learningStatus").textContent="Checking that the YouTube video belongs to your connected channel…";
+  const r=await fetch("/api/learning/link-youtube",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({clip_id,video_id})});
+  const d=await r.json();if(!r.ok)throw new Error(d.error||"Could not link YouTube video");
+  if(field)field.value="";
+  el("learningStatus").textContent=d.message||"YouTube video linked.";
+  await loadLearning();
+ }catch(e){el("learningStatus").textContent="Could not link YouTube video: "+e.message}
 }
 async function syncLearningAnalytics(){
  const button=el("syncAnalytics");
