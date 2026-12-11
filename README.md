@@ -4,6 +4,8 @@
 
 # SOE Auto-Clip
 
+<sub>**A YaKo product · Made by YaKo**</sub>
+
 **Discover the moment. Shape the story. Learn what works.**
 
 A Windows-first, local-first AI clipping workspace for gaming creators — starting with GTA.
@@ -183,6 +185,8 @@ SOE is actively being developed. CI and package checks are automated, but those 
 
 <div align="center">
 
-**SOE Auto-Clip** · Built for creators who want better moments, better edits, and a smarter workflow.
+**SOE Auto-Clip** · Made by YaKo
+
+*Better moments. Better edits. A smarter workflow.*
 
 </div>
