@@ -809,6 +809,10 @@ class Handler(BaseHTTPRequestHandler):
             self.end_headers()
             self.wfile.write(body)
             return
+        if parsed.path == "/api/learning":
+            from soe_learning import learning_summary
+            self.send_json(200, learning_summary())
+            return
         if parsed.path == "/api/youtube/settings":
             settings = load_json(REVIEW_DIR / "youtube_settings.json", {"auto_upload": True, "privacy": "private"})
             privacy = settings.get("privacy")
@@ -954,6 +958,20 @@ class Handler(BaseHTTPRequestHandler):
             self.send_json(400, {"error": str(exc)})
             return
         path = urllib.parse.urlparse(self.path).path
+        if path == "/api/learning/feedback":
+            from soe_learning import record_feedback
+            choice = str(data.get("choice", "")).lower()
+            tags = data.get("tags", [])
+            if not isinstance(tags, list):
+                self.send_json(400, {"error": "Clip tags must be a list."})
+                return
+            try:
+                result = record_feedback(tags, choice, str(data.get("reason", "")))
+            except ValueError as exc:
+                self.send_json(400, {"error": str(exc)})
+                return
+            self.send_json(200, result)
+            return
         if path == "/api/connect":
             client_id = str(data.get("client_id", "")).strip()
             if not client_id or len(client_id) > 150:
