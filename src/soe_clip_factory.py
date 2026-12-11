@@ -19,10 +19,10 @@ OLLAMA_MODEL = "qwen3.5:9b"
 WHISPER_MODEL = "small"
 DEFAULT_CLIP_SECONDS = 45
 DEFAULT_CLIP_COUNT = 3
-from soe_paths import ROOT, TOOLS_ROOT
+from soe_paths import CLIPS_ROOT, ROOT, TOOLS_ROOT
 from soe_core import scan_media_files
 
-OUTPUT_ROOT = ROOT / "clips"
+OUTPUT_ROOT = CLIPS_ROOT
 MUSIC_ROOT = ROOT / "music"
 MUSIC_EXTENSIONS = {".mp3", ".wav", ".m4a", ".aac", ".flac", ".ogg"}
 INBOX_ROOT = ROOT / "inbox"
