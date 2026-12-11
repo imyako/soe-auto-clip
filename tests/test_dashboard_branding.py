@@ -13,7 +13,7 @@ class DashboardBrandingTests(unittest.TestCase):
         html = (ASSETS / "twitch_auto.html").read_text(encoding="utf-8")
         scripts = re.findall(r"<script>(.*?)</script>", html, flags=re.S)
         self.assertTrue(scripts, "Dashboard must contain its application script.")
-        script = "\\n".join(scripts)
+        script = "\n".join(scripts)
         self.assertEqual(script.count("const discoverySummary="), 1)
         self.assertIn('id="testYoutube"', html)
         self.assertIn("async function testYouTubeDiscovery()", script)
@@ -24,12 +24,12 @@ class DashboardBrandingTests(unittest.TestCase):
     def test_scan_is_manual_and_dashboard_has_no_motion_effects(self) -> None:
         html = (ASSETS / "twitch_auto.html").read_text(encoding="utf-8")
         self.assertIn("Manual Scan is the default", html)
-        self.assertNotRegex(html, r"(?i)@keyframes|\\banimation\\s*:|<animate")
+        self.assertNotRegex(html, r"(?i)@keyframes|\banimation\s*:|<animate")
         self.assertNotRegex(html, r"(?i)<video[^>]+autoplay")
 
     def test_readme_uses_only_existing_static_brand_assets(self) -> None:
         readme = (ROOT / "README.md").read_text(encoding="utf-8")
-        referenced = re.findall(r'src="(assets/[^"]+\\.svg)"', readme)
+        referenced = re.findall(r'src="(assets/[^"]+\.svg)"', readme)
         self.assertGreaterEqual(len(referenced), 5)
         for relative in referenced:
             asset = ROOT / relative
