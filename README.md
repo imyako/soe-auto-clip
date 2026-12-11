@@ -9,15 +9,17 @@ SOE is a Windows-first gaming clip discovery, editing, and publishing applicatio
 - `twitch_auto.html`: browser dashboard.
 - `soe_youtube_uploader.py`: official YouTube Data API uploader worker.
 - `soe_updater.py`: GitHub Releases updater.
-- `START_SOE.bat`: Windows launcher that checks for updates before starting the backend.
+- `soe_setup.py`: creates the isolated `.venv` environment and installs dependencies only when requirements change.
+- `START_SOE.bat`: Windows launcher that checks for updates, prepares dependencies, and starts the backend.
 - `requirements.txt`: Python dependencies.
 
 ## First-time Windows setup
 
-1. Install Python 3.11+ and FFmpeg and ensure both are on PATH.
+1. Install Python 3.11+ and FFmpeg (including `ffprobe`) and ensure they are on PATH.
 2. Download the SOE source files from this repository into one folder.
-3. Run `py -3 -m pip install -r requirements.txt`.
-4. Run `START_SOE.bat`.
+3. Run `START_SOE.bat`. It checks for a stable update, creates `.venv`, installs or updates the Python dependencies, and starts the local dashboard. Dependency installation is skipped on later launches unless `requirements.txt` changes.
+
+The first dependency setup requires an internet connection. FFmpeg is a separate Windows program and must be installed on the system; SOE warns when `ffmpeg` or `ffprobe` is missing.
 
 The updater checks the latest stable GitHub Release. If no release exists yet, it safely starts the current local copy. Once a release is published, it verifies the SHA-256 asset, backs up replaced files, preserves local settings/media/credentials, and installs the release.
 
@@ -35,4 +37,4 @@ YouTube publishing uses the official YouTube Data API with user-authorized OAuth
 
 ## Current status
 
-The repository now has the app's core Python backend, editor, dashboard, uploader foundation, updater, Windows launcher, and CI/release workflows. The updater is a foundation: it has not yet been tested end-to-end against a published Windows release on the user's PC. A first tagged release and local installation test are still required.
+The repository now has the app's core Python backend, editor, dashboard, uploader foundation, updater, automatic Python environment setup, Windows launcher, and CI/release workflows. The updater and automatic dependency bootstrap still need a published-release test and a local Windows installation test. A first tagged release is not published yet.
