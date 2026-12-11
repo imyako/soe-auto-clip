@@ -32,6 +32,11 @@ def configure_process_control(*, cancel_checker=None, process_observer=None) -> 
     _PROCESS_CONTROL.process_observer = process_observer
 
 
+def capture_process_cancel_checker() -> Callable[[], bool]:
+    """Capture the owner-thread checker for a dedicated monitoring helper."""
+    return _PROCESS_CONTROL.cancel_checker or (lambda: False)
+
+
 def check_process_cancelled() -> None:
     """Raise at safe boundaries when the owning scan has requested cancellation."""
     if _PROCESS_CONTROL.cancel_checker is not None and _PROCESS_CONTROL.cancel_checker():

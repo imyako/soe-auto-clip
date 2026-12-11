@@ -28,7 +28,7 @@ DEFAULT_CLIP_SECONDS = 45
 DEFAULT_CLIP_COUNT = 3
 from soe_paths import CLIPS_ROOT, ROOT, TOOLS_ROOT
 from soe_core import (
-    audio_profile, build_candidate_windows, check_process_cancelled, probe_media,
+    audio_profile, build_candidate_windows, capture_process_cancel_checker, check_process_cancelled, probe_media,
     run_ffmpeg_command, scan_media_files, score_candidates,
 )
 
@@ -587,12 +587,13 @@ def scene_boundaries(video: Path) -> list[float]:
         scene_manager = SceneManager()
         scene_manager.add_detector(AdaptiveDetector())
         monitor_stop = threading.Event()
+        # Thread-local process control intentionally does not propagate to
+        # independent threads. Pass only this scan's checker to its monitor.
+        owner_cancel_requested = capture_process_cancel_checker()
 
         def stop_scene_detection_on_cancel() -> None:
             while not monitor_stop.wait(0.1):
-                try:
-                    check_process_cancelled()
-                except InterruptedError:
+                if owner_cancel_requested():
                     # PySceneDetect documents stop() as thread-safe. This stops
                     # its frame loop and decoder thread instead of waiting for
                     # the whole source video to be analyzed.
