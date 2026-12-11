@@ -80,14 +80,27 @@ def update_if_needed(install_root: Path) -> None:
         )
 
 
+def automatic_updates_enabled(data_root: Path) -> bool:
+    """Keep updates on by default, but honor a saved pause for rollback testing."""
+    settings_file = data_root / "review_data" / "update_settings.json"
+    try:
+        settings = json.loads(settings_file.read_text(encoding="utf-8"))
+        return settings.get("enabled") is not False if isinstance(settings, dict) else True
+    except (OSError, json.JSONDecodeError, AttributeError):
+        return True
+
+
 def main() -> int:
     install_root = Path(sys.executable).resolve().parent if getattr(sys, "frozen", False) else Path(__file__).resolve().parent
     app = install_root / "SOE.exe"
     data_root = Path(os.environ.get("LOCALAPPDATA", str(Path.home() / "AppData" / "Local"))) / "YaKo" / "SOE"
-    try:
-        update_if_needed(install_root)
-    except Exception as exc:
-        log(data_root, f"Update check failed; opening installed SOE instead: {exc}")
+    if automatic_updates_enabled(data_root):
+        try:
+            update_if_needed(install_root)
+        except Exception as exc:
+            log(data_root, f"Update check failed; opening installed SOE instead: {exc}")
+    else:
+        log(data_root, "Automatic updates paused by the SOE update preference.")
     if not app.is_file():
         log(data_root, "SOE.exe is missing. Reinstall with SOE-Setup.exe.")
         return 1
