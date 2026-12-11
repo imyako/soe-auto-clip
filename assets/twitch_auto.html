@@ -1248,7 +1248,7 @@ async function saveUploadPostSettings(testConnection){
   el("uploadPostApiKey").value="";
   el("uploadPostStatus").textContent=d.message+(d.account?.plan?" · Plan: "+d.account.plan:"")+(d.account?.email?" · "+d.account.email:"");
   showToast(d.message||"Upload-Post settings saved.","success");
-  await loadUploadPostSettings();await refreshUploadPostJobs();
+  await loadUploadPostSettings();await loadUploadSettings();await refreshUploadPostJobs();
  }catch(e){el("uploadPostStatus").textContent="Upload-Post setup failed: "+e.message;showToast(e.message,"error")}
 }
 async function submitUploadPostClip(encodedClipId){
