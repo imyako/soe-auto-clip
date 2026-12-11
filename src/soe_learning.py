@@ -397,8 +397,13 @@ def record_feedback(tags: list[str], choice: str, reason: str = "",
         if not isinstance(review, dict):
             continue
         role, model = review.get("role"), review.get("model")
-        if role in {"primary_editor", "independent_reviewer"} and isinstance(model, str) and model.strip():
-            entry = {"role": role, "model": model[:100]}
+        approved = review.get("approved")
+        if (
+            role in {"primary_editor", "independent_reviewer"}
+            and isinstance(model, str) and model.strip()
+            and isinstance(approved, bool)
+        ):
+            entry = {"role": role, "model": model[:100], "approved": approved}
             if entry not in review_models:
                 review_models.append(entry)
     if not review_models and isinstance(previous, dict):
