@@ -54,6 +54,11 @@ class StudioReviewControlsTests(unittest.TestCase):
           selectedOutputId="clip";
           outputRecords.set("clip",{style_tags:["reaction"]});
 
+          assert.equal(studioSwipeThreshold(400),88);
+          assert.equal(studioSwipeDirection(30,2,88),null);
+          assert.equal(studioSwipeDirection(100,98,88),null);
+          assert.equal(studioSwipeDirection(-104,4,88),"reject");
+          assert.equal(studioSwipeDirection(104,4,88),"keep");
           seekStudio(8.5);
           assert.equal(player.currentTime,8.5);
           assert.equal(el("studioSeek").max,"20");

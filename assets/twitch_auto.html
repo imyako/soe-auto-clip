@@ -262,6 +262,27 @@ body[data-workspace-view="studio"] .hero-actions{gap:5px}
 @media(max-width:900px){.app-shell{grid-template-columns:minmax(0,1fr)}.side-nav,.nav-menu{min-width:0}}
 @media(max-width:680px){.studio-workspace{grid-template-columns:minmax(0,1fr)}.studio-player-column{order:1}.studio-inspector{order:2}.studio-library-rail{order:3}.studio-viewer{height:clamp(300px,55vh,520px)}.studio-section-heading{align-items:flex-start}.hero .actionrow{justify-content:flex-start}}
 </style>
+<style id="soe-swipe-review-style">
+.studio-review-deck{position:relative;isolation:isolate;overflow:hidden;padding:1px;margin:-1px}
+#studioSwipeCard{transform:translateX(var(--studio-review-x,0px)) rotate(var(--studio-review-angle,0deg));transform-origin:50% 88%;touch-action:pan-y;user-select:none}
+.studio-swipe-grip{display:grid;grid-template-columns:1fr minmax(78px,1fr) 1fr;align-items:center;gap:6px;padding:8px;margin:8px 0 0;border:1px solid #423151;border-radius:9px;background:#16101d;color:#cdbfda;text-align:center;font-size:11px;cursor:grab;touch-action:pan-y;user-select:none}
+.studio-swipe-grip[hidden]{display:none}
+.studio-swipe-grip:active{cursor:grabbing}
+.studio-swipe-grip>span:first-child{text-align:left;color:#f3afbf}
+.studio-swipe-grip>span:last-child{text-align:right;color:#a6e7c7}
+.studio-swipe-grip .swipe-grip-bar{display:block;height:3px;width:34px;border-radius:5px;background:color-mix(in srgb,var(--soe-accent) 55%,#9381a3);margin:0 auto 3px}
+.studio-swipe-stamp{position:absolute;top:14px;z-index:3;padding:6px 10px;border:2px solid;border-radius:8px;font-size:clamp(12px,1.7vw,23px);font-weight:900;letter-spacing:.12em;text-transform:uppercase;pointer-events:none;opacity:0;transition:opacity .12s ease}
+.studio-swipe-keep{left:14px;color:#b2ffd7;background:#113127;border-color:#63cca0;transform:rotate(7deg)}
+.studio-swipe-reject{right:14px;color:#ffd3df;background:#401e2b;border-color:#e58ba6;transform:rotate(-7deg)}
+.studio-swipe-delete{left:50%;top:36%;color:#ffe8f0;background:#3b202d;border-color:#efadc3;transform:translateX(-50%)}
+.studio-review-deck[data-review-direction="keep"] .studio-swipe-keep,
+.studio-review-deck[data-review-direction="reject"] .studio-swipe-reject,
+.studio-review-deck[data-review-direction="delete"] .studio-swipe-delete{opacity:var(--studio-review-progress,.35)}
+.studio-review-deck[data-review-ready="true"] .studio-swipe-stamp{box-shadow:0 4px 24px #0009}
+.studio-swipe-still{position:absolute;z-index:2;inset:0;width:100%;height:100%;object-fit:contain;background:#130d1c;pointer-events:none}
+.studio-swipe-still[hidden]{display:none}
+@media(prefers-reduced-motion:reduce){#studioSwipeCard{transform:none!important}.studio-swipe-stamp{transform:none;transition:none}}
+</style>
 </head><body>
 <header><div class="brand"><img class="logo" src="/brand.svg?v=20261211" alt="SOE Stream Optimization Engine logo"><div>SOE <span style="color:#b48aff">STREAM OPTIMIZATION ENGINE</span><div class="sub">RESEARCH · DISCOVER · EDIT · PUBLISH · LEARN</div></div></div><span id="conn" class="badge">Twitch · Public source ready</span></header>
 <div id="soeToast" class="soe-toast" role="status" aria-live="polite"></div>
@@ -418,10 +439,19 @@ body[data-workspace-view="studio"] .hero-actions{gap:5px}
  </aside>
  <div class="studio-player-column">
   <div class="studio-player-header"><span>PREVIEW MONITOR</span><span class="preview-format">9:16 · SHORT-FORM</span></div>
-  <div class="studio-viewer">
+  <div class="studio-review-deck" id="studioReviewDeck">
+  <div class="studio-viewer" id="studioSwipeCard" aria-describedby="studioSwipeHelp">
    <video id="studioPlayer" class="studio-player" controls playsinline preload="metadata"></video>
    <div id="studioEmptyViewer" class="studio-empty"><span class="empty-mark" aria-hidden="true">▶</span><strong>No export selected</strong><span id="studioEmptyMessage">Run a scan or pick a finished clip from the library.</span></div>
+   <img id="studioSwipeStill" class="studio-swipe-still" alt="" hidden>
+   <span class="studio-swipe-stamp studio-swipe-keep" aria-hidden="true">Keep</span>
+   <span class="studio-swipe-stamp studio-swipe-reject" aria-hidden="true">Reject</span>
+   <span class="studio-swipe-stamp studio-swipe-delete" aria-hidden="true">Deleted</span>
    <div id="studioMediaError" class="studio-media-error" role="status" hidden></div>
+  </div>
+  <div id="studioSwipeGrip" class="studio-swipe-grip" hidden>
+   <span>← Reject</span><span id="studioSwipeHelp"><i class="swipe-grip-bar" aria-hidden="true"></i><span id="studioSwipeCue">Swipe to review</span></span><span>Keep →</span>
+  </div>
   </div>
   <div class="studio-transport">
    <button type="button" id="studioPlay" onclick="toggleStudioPlayback()" disabled>▶ Play</button>
@@ -521,6 +551,7 @@ function confirmSOE(title,message,acceptLabel="Confirm",danger=false){
 }
 
 const outputRecords=new Map();
+let studioGesture=null,studioGestureClickUntil=0;
 let lastOutputsSignature=null;
 let selectedOutputId=null;
 let studioScanState={};
@@ -1107,7 +1138,7 @@ function selectOutput(encodedClipId){
  const clipId=decodeURIComponent(String(encodedClipId||""));const clip=outputRecords.get(clipId);if(!clip)return;
  selectedOutputId=clipId;
  const player=el("studioPlayer");const source=clip.video_url||("/media/"+encodeURIComponent(clipId));
- if(player.dataset.clipId!==clipId){setStudioMediaError("");player.pause();player.src=source;player.dataset.clipId=clipId;player.classList.add("is-loaded");player.load();}
+ if(player.dataset.clipId!==clipId){resetStudioCard();setStudioMediaError("");player.pause();player.src=source;player.dataset.clipId=clipId;player.classList.add("is-loaded");player.load();}
  el("studioEmptyViewer").hidden=true;
  el("studioClipTitle").textContent=clip.name||"Finished edit";
  el("studioScore").textContent=clip.score==null?"—":clip.score+" / 100";
@@ -1208,7 +1239,7 @@ async function loadOutputs(force=false){
   else if(clips.length&&clips[0].clip_id)selectOutput(encodeURIComponent(String(clips[0].clip_id)));
   else{
    selectedOutputId=null;const player=el("studioPlayer");player.pause();player.removeAttribute("src");delete player.dataset.clipId;player.classList.remove("is-loaded");player.load();
-   setStudioMediaError("");el("studioScore").textContent="—";el("studioEmptyViewer").hidden=false;el("studioClipTitle").textContent="No clip selected";el("studioClipMeta").textContent="SOE has not exported a clip yet.";el("studioReactionTimeline").className="reaction-timeline-empty";el("studioReactionTimeline").textContent="Select a clip to inspect detected reaction moments.";el("studioReactionSpeech").textContent="Transcript evidence appears when a clip is selected.";el("studioClipVisual").textContent="";el("studioClipReason").textContent="";el("studioClipBreakdown").textContent="";el("studioClipMusic").textContent="";el("studioClipQa").textContent="";el("studioClipActions").innerHTML="";
+   resetStudioCard();el("studioSwipeGrip").hidden=true;setStudioMediaError("");el("studioScore").textContent="—";el("studioEmptyViewer").hidden=false;el("studioClipTitle").textContent="No clip selected";el("studioClipMeta").textContent="SOE has not exported a clip yet.";el("studioReactionTimeline").className="reaction-timeline-empty";el("studioReactionTimeline").textContent="Select a clip to inspect detected reaction moments.";el("studioReactionSpeech").textContent="Transcript evidence appears when a clip is selected.";el("studioClipVisual").textContent="";el("studioClipReason").textContent="";el("studioClipBreakdown").textContent="";el("studioClipMusic").textContent="";el("studioClipQa").textContent="";el("studioClipActions").innerHTML="";
    updateStudioTimeline();
   }
  }catch(e){lastOutputsSignature=null;el("outputs").textContent="Could not read finished clips from the local backend. Try Refresh."}
@@ -1231,6 +1262,112 @@ document.addEventListener("keydown",handleClipReviewKeys);
 function setStudioReviewPending(pending){
  studioReviewPending=pending;
  el("studioClipActions").querySelectorAll(".review-actions button").forEach(button=>{button.disabled=pending;});
+ const grip=el("studioSwipeGrip");
+ grip.hidden=!selectedOutputId;grip.setAttribute("aria-disabled",String(pending));
+}
+function studioGesturePreference(){
+ return typeof window.matchMedia==="function"&&window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+}
+function studioSwipeThreshold(width){
+ return Math.max(56,Math.min(104,Number(width)*.22||80));
+}
+function studioSwipeDirection(dx,dy,threshold){
+ if(Math.abs(dx)<threshold||Math.abs(dx)<Math.abs(dy)*1.25)return null;
+ return dx>0?"keep":"reject";
+}
+function showStudioCardMotion(dx,threshold){
+ const card=el("studioSwipeCard"),deck=el("studioReviewDeck");
+ const progress=Math.min(1,Math.abs(dx)/threshold);
+ if(!card?.style||!deck?.style)return;
+ card.style.setProperty("--studio-review-x",Math.max(-150,Math.min(150,dx))+"px");
+ card.style.setProperty("--studio-review-angle",Math.max(-10,Math.min(10,dx/15))+"deg");
+ deck.style.setProperty("--studio-review-progress",String(progress));
+ deck.dataset.reviewDirection=dx>0?"keep":dx<0?"reject":"";
+ deck.dataset.reviewReady=String(progress===1);
+ el("studioSwipeCue").textContent=progress===1?(dx>0?"Release to Keep":"Release to Reject"):"Swipe to review";
+}
+function resetStudioCard(){
+ const card=el("studioSwipeCard"),deck=el("studioReviewDeck");
+ if(!card?.style||!deck?.style)return;
+ card.style.removeProperty("--studio-review-x");card.style.removeProperty("--studio-review-angle");
+ deck.style.removeProperty("--studio-review-progress");delete deck.dataset.reviewDirection;delete deck.dataset.reviewReady;
+ el("studioSwipeCue").textContent="Swipe to review";
+}
+async function animateStudioReview(direction){
+ const card=el("studioSwipeCard"),deck=el("studioReviewDeck");
+ if(!card?.animate||studioGesturePreference()){resetStudioCard();return;}
+ const exiting=direction!=="restore";
+ const current=window.getComputedStyle(card).transform;
+ if(exiting){
+  deck.dataset.reviewDirection=direction;
+  deck.style.setProperty("--studio-review-progress","1");
+ }
+ const span=Math.min(700,Math.max(230,card.clientWidth*.82));
+ const end=direction==="keep"?"translateX("+span+"px) rotate(15deg)"
+  :direction==="reject"?"translateX(-"+span+"px) rotate(-15deg)"
+  :direction==="delete"?"translateY(28px) scale(.88)"
+  :"translateX(0) rotate(0)";
+ const animation=card.animate([{transform:current,opacity:1},{transform:end,opacity:exiting?0:1}],
+  {duration:exiting?245:195,easing:exiting?"cubic-bezier(.2,.65,.35,1)":"cubic-bezier(.12,1.4,.48,1)",fill:"forwards"});
+ try{await animation.finished;}catch(e){}finally{animation.cancel();resetStudioCard();}
+}
+function finishStudioGesture(event,cancelled=false){
+ const gesture=studioGesture;
+ if(!gesture||gesture.pointerId!==event.pointerId)return;
+ studioGesture=null;
+ if(!gesture.dragging)return;
+ studioGestureClickUntil=Date.now()+380;
+ const dx=event.clientX-gesture.x,dy=event.clientY-gesture.y;
+ const choice=!cancelled&&studioSwipeDirection(dx,dy,gesture.threshold);
+ if(!choice||studioReviewPending||selectedOutputId!==gesture.clipId){void animateStudioReview("restore");return;}
+ const clip=outputRecords.get(gesture.clipId);
+ if(!clip){void animateStudioReview("restore");return;}
+ void clipFeedback(choice,encodeURIComponent(JSON.stringify(clip.style_tags||[])),encodeURIComponent(gesture.clipId));
+}
+function initStudioSwipe(){
+ const deck=el("studioReviewDeck");
+ deck.addEventListener("pointerdown",event=>{
+  if(studioReviewPending||studioGesture||!selectedOutputId||el("soeConfirmDialog").open||
+   event.isPrimary===false||event.button!==0||event.target?.closest?.("button,input,a"))return;
+  const card=el("studioSwipeCard");
+  if(event.target===el("studioPlayer")&&event.clientY>card.getBoundingClientRect().bottom-72)return;
+  studioGesture={pointerId:event.pointerId,x:event.clientX,y:event.clientY,clipId:selectedOutputId,
+   threshold:studioSwipeThreshold(card.clientWidth),dragging:false};
+ });
+ deck.addEventListener("pointermove",event=>{
+  const gesture=studioGesture;
+  if(!gesture||gesture.pointerId!==event.pointerId)return;
+  const dx=event.clientX-gesture.x,dy=event.clientY-gesture.y;
+  if(!gesture.dragging){
+   if(Math.abs(dy)>10&&Math.abs(dy)>Math.abs(dx)){studioGesture=null;return;}
+   if(Math.abs(dx)<9||Math.abs(dx)<Math.abs(dy)*1.25)return;
+   gesture.dragging=true;
+   try{deck.setPointerCapture(event.pointerId);}catch(e){}
+  }
+  if(event.cancelable)event.preventDefault();
+  showStudioCardMotion(dx,gesture.threshold);
+ });
+ deck.addEventListener("pointerup",event=>finishStudioGesture(event));
+ deck.addEventListener("pointercancel",event=>finishStudioGesture(event,true));
+ deck.addEventListener("lostpointercapture",event=>{if(event.target===deck)finishStudioGesture(event,true);});
+ deck.addEventListener("pointerleave",event=>{if(studioGesture&&!studioGesture.dragging)finishStudioGesture(event,true);});
+ deck.addEventListener("click",event=>{
+  if(Date.now()<studioGestureClickUntil&&event.detail>0){event.preventDefault();event.stopImmediatePropagation();}
+ },true);
+}
+function captureStudioDeleteStill(){
+ const player=el("studioPlayer"),still=el("studioSwipeStill");
+ if(!player.videoWidth||!player.videoHeight||player.readyState<2)return;
+ try{
+  const canvas=document.createElement("canvas");
+  canvas.height=Math.min(640,player.videoHeight);
+  canvas.width=Math.round(canvas.height*player.videoWidth/player.videoHeight);
+  canvas.getContext("2d").drawImage(player,0,0,canvas.width,canvas.height);
+  still.src=canvas.toDataURL("image/jpeg",.8);still.hidden=false;
+ }catch(e){}
+}
+function clearStudioDeleteStill(){
+ const still=el("studioSwipeStill");still.hidden=true;still.removeAttribute("src");
 }
 function advanceReview(){
  const ids=Array.from(outputRecords.keys());
@@ -1250,13 +1387,16 @@ async function releaseStudioPreviewForDelete(){
 }
 async function deleteOutput(encodedClipId){
  const clip_id=decodeURIComponent(encodedClipId||"");
- if(studioReviewPending)return;
- if(!await confirmSOE("Delete finished export?","This removes the SOE export and its generated caption/metadata sidecars. Your original source video will remain untouched.","Delete export",true))return;
+ if(studioReviewPending||clip_id!==selectedOutputId)return;
  setStudioReviewPending(true);
  try{
+  if(!await confirmSOE("Delete finished export?","This removes the SOE export and its generated caption/metadata sidecars. Your original source video will remain untouched.","Delete export",true))return;
+  if(clip_id!==selectedOutputId)return;
+  captureStudioDeleteStill();
   await releaseStudioPreviewForDelete();
   const r=await fetch("/api/outputs/delete",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({clip_id})});
   const d=await r.json();if(!r.ok)throw new Error(d.error||"Delete failed");
+  if(clip_id===selectedOutputId)await animateStudioReview("delete");
   selectedOutputId=null;el("studioScore").textContent="—";el("studioEmptyViewer").hidden=false;
   el("studioClipTitle").textContent="No clip selected";el("studioClipMeta").textContent="";
   el("studioReactionTimeline").className="reaction-timeline-empty";el("studioReactionTimeline").textContent="Select a clip to inspect detected reaction moments.";
@@ -1268,7 +1408,7 @@ async function deleteOutput(encodedClipId){
  }catch(e){
   showToast("Could not delete the export: "+e.message,"error");
   if(outputRecords.has(clip_id))selectOutput(encodeURIComponent(clip_id));
- }finally{setStudioReviewPending(false);}
+ }finally{clearStudioDeleteStill();setStudioReviewPending(false);}
 }
 async function clipFeedback(choice,encodedTags,encodedClipId){
  if(studioReviewPending)return;
@@ -1281,12 +1421,15 @@ async function clipFeedback(choice,encodedTags,encodedClipId){
   el("learningStatus").textContent=d.duplicate?"That clip's review was already counted. No duplicate learning update was added.":"Saved "+choice+" feedback for this clip. "+d.feedback_count+" total reviewed clips. Ranking adjustment for these tags: "+d.adjustment+".";
   showToast(d.duplicate?"This review was already counted.":"Saved "+choice+" feedback; moving to the next clip.","success");
   el("studioReviewStatus").textContent=d.duplicate?"This clip’s review was already counted.":"Saved "+choice+" feedback.";
-  if(clip_id===selectedOutputId)advanceReview();
+  if(clip_id===selectedOutputId){
+   await animateStudioReview(choice);
+   if(clip_id===selectedOutputId)advanceReview();
+  }
   void loadLearning();
  }catch(e){
   const message="Could not save feedback: "+e.message;
   el("learningStatus").textContent=message;el("studioReviewStatus").textContent=message;
-  showToast(message,"error");
+  showToast(message,"error");await animateStudioReview("restore");
  }finally{setStudioReviewPending(false);}
 }
 async function linkYoutubeVideo(encodedClipId){
@@ -1561,5 +1704,5 @@ async function restoreLearningSnapshot(){
   await loadLearning();
  }catch(e){status.textContent="Could not restore snapshot: "+e.message}
 }
-initWorkspaceNavigation();loadAccentColor();setupOAuthDrop();refreshHealth();loadGoogleOAuthStatus();refreshYoutubeConnectionStatus();["timeupdate","loadedmetadata","durationchange","play","pause","ended","emptied"].forEach(event=>el("studioPlayer").addEventListener(event,updateStudioTimeline));el("studioPlayer").addEventListener("error",()=>{if(selectedOutputId){setStudioMediaError("Preview unavailable. Open the clips folder to check the exported file.");updateStudioTimeline();}});loadAutomationSettings();loadUploadSettings();loadMusicSettings();loadMusicTrends();loadUpdateSettings();loadLearning();loadSkills();loadTrendReport();loadPublishingQueue();loadUploadPostSettings();refreshUploadPostJobs();refreshStatus();setInterval(refreshStatus,5000);refreshLiveMonitor();setInterval(refreshLiveMonitor,3000);
+initWorkspaceNavigation();initStudioSwipe();loadAccentColor();setupOAuthDrop();refreshHealth();loadGoogleOAuthStatus();refreshYoutubeConnectionStatus();["timeupdate","loadedmetadata","durationchange","play","pause","ended","emptied"].forEach(event=>el("studioPlayer").addEventListener(event,updateStudioTimeline));el("studioPlayer").addEventListener("error",()=>{if(selectedOutputId){setStudioMediaError("Preview unavailable. Open the clips folder to check the exported file.");updateStudioTimeline();}});loadAutomationSettings();loadUploadSettings();loadMusicSettings();loadMusicTrends();loadUpdateSettings();loadLearning();loadSkills();loadTrendReport();loadPublishingQueue();loadUploadPostSettings();refreshUploadPostJobs();refreshStatus();setInterval(refreshStatus,5000);refreshLiveMonitor();setInterval(refreshLiveMonitor,3000);
 </script></body></html>
