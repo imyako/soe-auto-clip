@@ -82,15 +82,18 @@ class PublicTwitchClipSourceTests(unittest.TestCase):
     def test_discovery_paginates_public_recent_clips_and_filters_stale_or_non_english_items(self) -> None:
         recent = datetime.now(timezone.utc) - timedelta(days=1)
         old = datetime.now(timezone.utc) - timedelta(days=20)
+        missing_date = clip_node("missing-date-1")
+        missing_date["createdAt"] = ""
         first_page_nodes = [
             clip_node("recent-1", created_at=recent.isoformat()),
             clip_node("old-1", created_at=old.isoformat()),
             clip_node("foreign-1", language="es"),
             clip_node("short-1", duration=4.0),
             clip_node("long-1", duration=72.0),
+            missing_date,
         ] + [
             clip_node(f"filtered-{index}", language="es")
-            for index in range(15)
+            for index in range(14)
         ]
         second_page_nodes = [
             clip_node("recent-2", created_at=recent.isoformat()),
@@ -112,6 +115,17 @@ class PublicTwitchClipSourceTests(unittest.TestCase):
         self.assertTrue(all(clip["kind"] == "twitch_auto_discovered" for clip in clips))
         self.assertEqual(clips[0]["broadcaster_name"], "Public Creator")
         self.assertIn("/clip/PublicSlug-recent-1", clips[0]["url"])
+
+    def test_public_clip_archive_persists_successfully_edited_ids(self) -> None:
+        with tempfile.TemporaryDirectory() as folder:
+            archive_path = Path(folder) / "twitch_archive.json"
+            with patch.object(backend, "TWITCH_CLIP_ARCHIVE_FILE", archive_path):
+                self.assertEqual(backend.load_twitch_clip_archive(), set())
+                backend.save_twitch_clip_archive({"clip-a", "clip-b"})
+                self.assertEqual(
+                    backend.load_twitch_clip_archive(),
+                    {"clip-a", "clip-b"},
+                )
 
     def test_public_clip_download_uses_yt_dlp_clip_url_without_editor_endpoint(self) -> None:
         clip = {
