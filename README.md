@@ -1,50 +1,169 @@
+<div align="center">
+
+<img src="assets/soe-mark.svg" alt="SOE mark" width="112" />
+
 # SOE Auto-Clip
 
-SOE is a Windows-first gaming clip discovery, editing, and publishing application.
+**Discover the moment. Shape the story. Learn what works.**
 
-## Repository contents
+A Windows-first, local-first AI clipping workspace for gaming creators — starting with GTA.
 
-- `soe_twitch_auto_ingest.py`: local discovery and dashboard backend.
-- `soe_clip_factory.py`: local clip analysis and rendering.
-- `twitch_auto.html`: browser dashboard.
-- `soe_youtube_uploader.py`: official YouTube Data API uploader worker and Google OAuth file validation.
-- `soe_music_trends.py`: discovers current YouTube Shorts Top Songs and recommends real songs for each clip.
-- `soe_updater.py`: GitHub Releases updater.
-- `soe_setup.py`: creates the isolated `.venv` environment and installs dependencies only when requirements change.
-- `START_SOE.bat`: Windows launcher that checks for updates, prepares dependencies, and starts the backend.
-- `requirements.txt`: Python dependencies.
+[![CI](https://github.com/imyako/soe-auto-clip/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/imyako/soe-auto-clip/actions/workflows/ci.yml)
+[![Latest Release](https://img.shields.io/github/v/release/imyako/soe-auto-clip?display_name=tag&label=stable%20build)](https://github.com/imyako/soe-auto-clip/releases/latest)
+[![Python](https://img.shields.io/badge/Python-3.11%2B-3776AB?logo=python&logoColor=white)](https://www.python.org/)
+[![Platform](https://img.shields.io/badge/platform-Windows-0078D4?logo=windows&logoColor=white)](#windows-installation)
 
-## First-time Windows setup
+[**Install SOE**](https://raw.githubusercontent.com/imyako/soe-auto-clip/main/INSTALL_SOE.bat) · [**Latest Release**](https://github.com/imyako/soe-auto-clip/releases/latest) · [**Documentation**](docs/)
 
-1. Install Python 3.11+ and FFmpeg (including `ffprobe`) and ensure they are on PATH.
-2. Download and run the one-file [`INSTALL_SOE.bat`](https://raw.githubusercontent.com/imyako/soe-auto-clip/main/INSTALL_SOE.bat). It downloads the latest Windows package, verifies its SHA-256 checksum, installs under your user profile without administrator rights, creates a Start Menu shortcut, and starts SOE.
-3. On first launch, SOE creates its isolated `.venv` and installs the Python dependencies. This requires an internet connection; dependency installation is skipped on later launches unless `requirements.txt` changes.
+</div>
 
-FFmpeg is a separate Windows program and must be installed on the system; SOE warns when `ffmpeg` or `ffprobe` is missing.
+---
 
-The updater checks the latest stable GitHub Release. If no release exists yet, it safely starts the current local copy. Once a release is published, it verifies the SHA-256 asset, backs up replaced files, preserves local settings/media/credentials, and installs the release.
+## ✦ What is SOE?
 
-## Release process
+SOE is a local-first clip discovery and editing application. It scouts public GTA videos, analyzes candidate moments, creates vertical edits, and gives the creator tools to review the results. Its long-term direction is an adaptive clipping assistant that learns from creator feedback and the performance of the creator's own channel.
 
-Every successful push to `main` first passes the `SOE CI` checks, then triggers a Windows build and publishes a rolling stable GitHub Release named `soe-build-<run number>`. The updater fetches the latest stable release on every `START_SOE.bat` launch, verifies `SOE-windows.zip.sha256`, backs up replaced files, and installs the new package. A failed CI run does not publish an update. Manual version tags such as `v0.1.0` remain supported.
+**The goal is not to flood a channel with clips. The goal is to find the moments worth watching, edit them clearly, and improve the process with evidence.**
 
-**First install (one file):** download [`INSTALL_SOE.bat`](https://raw.githubusercontent.com/imyako/soe-auto-clip/main/INSTALL_SOE.bat) and run it. It downloads the latest Windows package, verifies its SHA-256 checksum, installs to `%LOCALAPPDATA%\\Programs\\SOE`, creates a Start Menu shortcut, and launches SOE. It copies runtime files without deleting existing settings, OAuth credentials, music, downloads, edits, queues, or the Python environment. After that first install, `START_SOE.bat` checks and applies future verified releases automatically.
+## Product areas
 
-## User data and secrets
+| Area | What it does |
+| --- | --- |
+| **Discovery** | Searches configured GTA creator/highlight queries and ranks public candidates by freshness and view momentum. |
+| **Moment analysis** | Combines transcript, pacing, scene changes, and audio-event evidence to identify candidate moments. |
+| **Vertical editing** | Builds short-form edits with captions and a mobile-first frame. |
+| **GTA learning** | Stores local keep/reject feedback and applies small, explainable preference adjustments to future rankings. |
+| **Shorts music research** | Reads public YouTube Shorts chart data and recommends tracks by clip style. The licensed track is selected in YouTube's Shorts Audio Picker. |
+| **Publishing** | Supports user-authorized YouTube uploads through the official Data API when the selected music workflow permits it. |
+| **Local dashboard** | Brings scouting status, outputs, music recommendations, publishing settings, and learning feedback together. |
+| **Safe updates** | Installs verified GitHub Releases while preserving user data and credentials. |
 
-Never commit OAuth tokens, Google client-secret JSON, Twitch session data, `.env`, private media, music files, or generated output. The updater protects local data directories and credential files from replacement.
+## ✧ How it works
 
-## YouTube and music
+```text
+Public GTA sources
+       │
+       ▼
+Discovery & source ranking
+       │
+       ▼
+Local analysis ── transcript · audio · scene changes
+       │
+       ▼
+Candidate moments ── score · timestamps · reasons
+       │
+       ▼
+Vertical editor ── crop · captions · sound · export checks
+       │
+       ▼
+Creator review ── keep / reject / revise
+       │
+       ▼
+Local GTA learning profile
+       │
+       └──────────── improves future candidate ranking
+```
 
-YouTube publishing uses the official YouTube Data API with user-authorized OAuth. In the dashboard, open Google Cloud Credentials, choose or create a project, enable YouTube Data API v3, create an OAuth Client ID with type **Desktop app**, and download the JSON file. Select that JSON file in SOE and press **Import file & connect Google**; SOE validates it, saves it locally, and opens Google sign-in. The downloaded credential file and refresh token stay on the PC. Google Cloud still requires the one-time project/client creation; SOE cannot create credentials inside your Google account for you. The default visibility is **Private**.
+Audience-performance learning is a separate milestone: SOE must connect the creator's authorized YouTube Analytics data and reliably match metrics to individual outputs before using those metrics as training evidence.
 
-**Music for Shorts:** SOE now discovers the YouTube Shorts **Top Songs** chart (daily US by default), ranks songs for each clip's mood/style, and displays the song, artist, rank, and movement with a YouTube search link. The chart measures how many Shorts use a song, not whether a song guarantees views. The default `Official YouTube Shorts music` mode keeps the exported clip free of an added soundtrack and holds API uploads, so you can choose the real licensed song in YouTube's official Shorts Audio Picker before publishing. YouTube explains that songs can have individual 30-, 60-, or 90-second limits in Shorts and availability depends on the track/channel. See [YouTube Charts and Insights](https://support.google.com/youtubemusic/answer/9014376) and [YouTube's Shorts music guidance](https://support.google.com/youtube/answer/16215842). The Shorts audio picker is not exposed through the upload API, so SOE cannot select/attach that catalog track during an automated API upload. If you switch to `Local` or `Original instrumental`, the normal authorized auto-upload pipeline can run instead.
+## Windows installation
 
+### One-file installer
 
-## NVIDIA transcription acceleration
+1. Install **Python 3.11 or newer**.
+2. Install **FFmpeg** and make sure both `ffmpeg` and `ffprobe` are available on PATH.
+3. Download and run **[INSTALL_SOE.bat](https://raw.githubusercontent.com/imyako/soe-auto-clip/main/INSTALL_SOE.bat)**.
+4. The installer downloads the latest stable Windows package, verifies its SHA-256 checksum, installs under your user profile, and creates a Start Menu shortcut.
+5. Launch SOE. The first run creates an isolated `.venv` and installs Python dependencies.
 
-SOE tries Faster-Whisper on NVIDIA CUDA first and falls back to CPU int8 if CUDA is unavailable. The current Faster-Whisper/CTranslate2 GPU path requires CUDA 12 cuBLAS and cuDNN 9 runtime libraries; these libraries are not silently installed by SOE. See the [Faster-Whisper GPU setup notes](https://github.com/SYSTRAN/faster-whisper#gpu) for Windows-specific setup. Without those libraries, transcription still runs on CPU.
+No administrator rights are normally required. An internet connection is required for the first setup and updates.
 
-## Current status
+### Run from a source checkout
 
-The repository now has the core backend, editor, dashboard, real Shorts music trend discovery, local Google OAuth import, upload worker, updater, Windows installer, and CI/release workflows. The remaining proof step is an end-to-end local Windows test, including real Google sign-in and the YouTube Shorts Audio Picker handoff.
+```powershell
+py -3 soe_setup.py
+.\START_SOE.bat
+```
+
+## Dashboard setup
+
+### YouTube discovery
+SOE's public YouTube discovery does not require connecting a YouTube account. It does not use browser cookies or bypass private, age-gated, DRM-protected, or sign-in-only sources. Only process sources you have permission to use.
+
+### Google / YouTube publishing
+1. Open [Google Cloud Credentials](https://console.cloud.google.com/apis/credentials).
+2. Select or create a project and enable **YouTube Data API v3**.
+3. Create an OAuth Client ID with application type **Desktop app**.
+4. Download the JSON file.
+5. In SOE, select the file and choose **Import file & connect Google**.
+
+SOE validates and stores the credential locally, then starts Google sign-in. Google still requires the one-time project and client creation. New uploads default to **Private**.
+
+### Shorts music
+SOE can discover charting songs and recommend matches, but the official Shorts catalog is not exposed as a track-selection feature in the YouTube upload API. In **Official YouTube Shorts music** mode, SOE leaves the song out of the rendered file and holds API uploads so the creator can add the licensed song through YouTube's Shorts Audio Picker. Track availability and permitted duration vary. Local or original music modes have different upload behavior; only use music you own or are licensed to use.
+
+## The learning system
+
+SOE starts with **GTA-only preference learning**. The local learner records creator feedback and makes bounded ranking adjustments for clip styles. It is not currently retraining the underlying language or vision model.
+
+The next learning milestone is creator-authorized YouTube Analytics integration. The intended signals include engaged views, stayed-to-watch, average view duration, average percentage viewed, likes, shares, comments, and subscribers gained — only when the platform exposes the metric for the authorized channel. Missing metrics must remain missing, not be treated as zero.
+
+See [SOE Clipping Skill](SOE_CLIPPING_SKILL.md) and [Learning Roadmap](docs/ROADMAP.md).
+
+## Project layout
+
+```text
+soe-auto-clip/
+├── .github/workflows/       # CI and Windows release automation
+├── assets/                  # Repository branding
+├── docs/                    # Architecture, development, roadmap
+├── tests/                   # Automated tests
+├── soe_twitch_auto_ingest.py
+├── soe_clip_factory.py
+├── soe_learning.py
+├── soe_music_trends.py
+├── soe_youtube_uploader.py
+├── soe_setup.py
+├── soe_updater.py
+├── twitch_auto.html
+├── requirements.txt
+├── START_SOE.bat
+├── INSTALL_SOE.bat
+└── INSTALL_SOE.ps1
+```
+
+The main runtime scripts remain at the repository root because the Windows launcher, updater, and release package currently expect those paths. Documentation, tests, assets, and automation are grouped into dedicated folders.
+
+## Development & quality checks
+
+```powershell
+py -3 -m pip install -r requirements.txt
+py -3 -m unittest discover -s tests -v
+```
+
+GitHub Actions checks Python compilation, runs the test suite, validates dashboard JavaScript, compiles Windows runtime files, parses the PowerShell installer, and builds/verifies the Windows update archive. Successful main-branch CI runs trigger a rolling stable release.
+
+Before calling a build production-ready, still perform an end-to-end test on a real Windows machine: first launch, FFmpeg detection, a permitted source download, a successful rendered clip, OAuth sign-in, and the Shorts Audio Picker handoff.
+
+## Privacy & local data
+
+SOE stores its working preferences, learning profile, tokens, queues, downloaded media, and rendered clips locally. Do not commit `review_data/`, `.env`, OAuth JSON, tokens, private media, music files, or generated outputs. The repository's `.gitignore` excludes the main local-data locations.
+
+## Documentation
+
+- [Architecture & data flow](docs/ARCHITECTURE.md)
+- [Development guide](docs/DEVELOPMENT.md)
+- [Product and engineering roadmap](docs/ROADMAP.md)
+- [GTA clipping skill](SOE_CLIPPING_SKILL.md)
+
+## Project status
+
+SOE is actively being developed. CI and package checks are automated, but those checks are not a substitute for validating the full editing and publishing workflow on the target Windows PC. Performance-based learning and reliable end-to-end editing remain active engineering milestones.
+
+---
+
+<div align="center">
+
+**SOE Auto-Clip** · Built for creators who want better moments, better edits, and a smarter workflow.
+
+</div>
