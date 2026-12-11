@@ -247,7 +247,7 @@ def twitch_public_graphql(variables: dict[str, Any]) -> dict[str, Any]:
         },
         method="POST",
     )
-    with urllib.request.urlopen(request, timeout=25) as response:
+    with urllib.request.urlopen(request, timeout=8) as response:
         payload = json.loads(response.read().decode("utf-8"))
     raise_if_cancelled()
     if not isinstance(payload, list) or not payload or not isinstance(payload[0], dict):
@@ -2375,15 +2375,15 @@ class Handler(BaseHTTPRequestHandler):
                 STATE["updated_at"] = datetime.now(timezone.utc).isoformat()
                 snapshot = dict(STATE)
             save_json(STATUS_FILE, snapshot)
-            with PROCESS_LOCK:
-                proc = ACTIVE_PROCESS
-            if proc is not None:
-                stop_process_tree(proc)
-            stopped = SCAN_FINISHED.wait(timeout=6)
-            if stopped:
-                self.send_json(200, {"ok": True, "cancelled": True, "message": "Scan cancelled. SOE is ready to scan again."})
-            else:
-                self.send_json(202, {"ok": True, "cancelled": False, "message": "SOE is finishing the current in-memory analysis step. The Scan button will re-enable as soon as it stops."})
+            # The active worker owns its subprocess and polls the cancel flag.
+            # Waiting here made the UI block for up to six seconds before it could
+            # even begin checking status. Return immediately; run_cancellable() and
+            # the SOE Core process observer terminate their own process trees.
+            self.send_json(202, {
+                "ok": True,
+                "cancel_requested": True,
+                "message": "Cancel requested. SOE is stopping the current task; completed downloads and clips are preserved.",
+            })
             return
         self.send_error(404, "Not found")
 

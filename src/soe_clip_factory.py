@@ -392,7 +392,8 @@ def transcribe(audio_path: Path) -> tuple[list[SpeechSegment], list[dict[str, An
         check_process_cancelled()
         sample_rate = 16000
         audio = decode_audio(str(audio_path), sampling_rate=sample_rate)
-        chunk_samples = 15 * sample_rate
+        check_process_cancelled()
+        chunk_samples = 5 * sample_rate
         segments: list[SpeechSegment] = []
         word_rows: list[dict[str, Any]] = []
         language = "unknown"
@@ -406,7 +407,7 @@ def transcribe(audio_path: Path) -> tuple[list[SpeechSegment], list[dict[str, An
             segments_iter, info = model.transcribe(
                 chunk,
                 language=None if language == "unknown" else language,
-                beam_size=3,
+                beam_size=1,
                 word_timestamps=True,
                 vad_filter=True,
                 condition_on_previous_text=False,
