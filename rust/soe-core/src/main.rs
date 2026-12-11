@@ -437,7 +437,7 @@ mod tests {
                 {"start": 50.0, "end": 80.0, "text": "Final moment"}
             ],
             "scene_times": [10.0, 20.0, 40.0, 55.0],
-            "audio_profile": {"rms": [10.0; 80], "p90": 10.0}
+            "audio_profile": {"rms": vec![10.0; 80], "p90": 10.0}
         });
         let rows = build_candidate_windows(&input).unwrap();
         assert_eq!(rows.as_array().unwrap().len(), 4);
@@ -448,7 +448,7 @@ mod tests {
         assert_eq!(rows[0]["audio_score"], 2.0);
         assert_eq!(rows[3]["start"], 35.0);
         assert_eq!(rows[3]["end"], 80.0);
-        assert_eq!(rows[3]["transcript"], "Opening The payoff Final moment");
+        assert_eq!(rows[3]["transcript"], "The payoff Final moment");
     }
 
     #[test]
