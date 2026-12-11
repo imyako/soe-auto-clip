@@ -412,7 +412,8 @@ def performance_adjustment(
         if duration is not None and (not math.isfinite(duration) or duration <= 0):
             duration = None
         try:
-            uploaded = datetime.fromisoformat(uploaded_at)
+            uploaded_at = str(item.get("uploaded_at") or "")
+            uploaded = datetime.fromisoformat(uploaded_at) if uploaded_at else datetime(1970, 1, 1, tzinfo=timezone.utc)
             if uploaded.tzinfo is None:
                 uploaded = uploaded.replace(tzinfo=timezone.utc)
             uploaded = uploaded.astimezone(timezone.utc)
