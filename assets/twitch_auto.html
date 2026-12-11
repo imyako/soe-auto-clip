@@ -39,10 +39,53 @@ button:hover:not(:disabled){transform:translateY(-1px);filter:brightness(1.08)}
 .queue-job .queue-title{font-weight:700;font-size:13px}.queue-job .queue-meta{font-size:11px;color:var(--muted);margin-top:4px}
 .publish-preview{white-space:pre-wrap;overflow-wrap:anywhere;font-size:12px;line-height:1.55;background:#0b1320;border:1px solid #2c3d55;border-radius:12px;padding:12px;max-height:260px;overflow:auto}
 @media(max-width:760px){.queue-job{align-items:flex-start;flex-direction:column}.soe-toast{left:16px;right:16px;top:76px}}
+</style>
+<style id="soe-static-brand-system">
+:root{--bg:#08070c;--panel:#14111c;--line:#30263d;--muted:#a79db8;--text:#f3eff9;--soe-accent:#a66bff;--soe-accent-soft:#28183b;--mint:var(--soe-accent)}
+*,*::before,*::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}
+body{background:radial-gradient(ellipse at 48% -24%,#2a1742 0,#100c17 44%,#08070c 78%);color:var(--text)}
+header{background:#09070ff2;border-bottom:1px solid #342644;box-shadow:0 8px 28px #0006}
+.brand{letter-spacing:.045em}.brand .sub{letter-spacing:.11em;color:#9e92b3}
+main{max-width:1380px;margin:28px auto}
+.hero{border:1px solid #493265;background:linear-gradient(112deg,#21152f 0%,#15101d 63%,#100d16 100%);box-shadow:0 18px 44px #0005}
+.hero h1{font-size:clamp(27px,3vw,36px);letter-spacing:-.035em}.hero p{color:#c2b7d2}
+.panel{background:linear-gradient(155deg,#17131f 0%,#100d16 100%);border:1px solid #30263d;border-radius:16px;box-shadow:0 16px 40px #0004}
+.panel h2{color:#f0e9fb;font-size:15px;letter-spacing:.01em}
+.muted,.small,.automation-meta{color:#a79db8}
+input,select,textarea{background:#0b0910!important;border:1px solid #3a2e49!important;color:#f3eff9!important}
+input[type=checkbox],input[type=range]{accent-color:var(--soe-accent)!important}
+button{background:linear-gradient(180deg,#211a2c,#17121f);border:1px solid #40334f;color:#eee7f8;border-radius:10px;font-weight:750}
+button.primary,.primary{background:linear-gradient(135deg,var(--soe-accent),#60369e)!important;border:1px solid var(--soe-accent)!important;color:#fff!important;box-shadow:0 7px 22px color-mix(in srgb,var(--soe-accent) 25%,transparent)!important}
+button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid var(--soe-accent)!important}
+.badge{border-color:#60458a;background:#211630;color:#d9c5ff}
+.status{border:1px solid #342943;background:linear-gradient(145deg,#120f19,#0c0a11);color:#d6cde1}
+.clip,.feature-card,.queue-job{background:linear-gradient(145deg,#181321,#100d16);border-color:#332740}
+.feature-card b{color:#e5d5ff}.clip a,.oauth-guide a,a{color:#c9adff}
+.steps .step,.oauth-guide .oauth-step{background:#100d16;border-color:#30263d;color:#d3c9e0}
+.oauth-step .step-number{background:#302044;color:#ddc8ff}
+.oauth-drop{border-color:#75539d;background:linear-gradient(135deg,#21152f,#0d0a13)}
+.studio-viewer{border-color:#46315f;background:#07060a}
+.studio-timeline,.studio-inspector{border-color:#3b2b50;background:linear-gradient(160deg,#171120,#0d0a13)}
+.studio-timeline input[type=range]{accent-color:var(--soe-accent)}
+.studio-inspector h3,.inspector-label{color:#c3addd}
+.studio-clip-card{background:#100d16;border-color:#332740}
+.studio-clip-card.selected{border-color:var(--soe-accent);box-shadow:0 0 0 1px color-mix(in srgb,var(--soe-accent) 35%,transparent)}
+.review-actions{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;width:100%;margin:12px 0 7px}
+.review-actions button{min-height:48px;padding:11px 8px;font-size:12px;font-weight:800}
+.review-actions .reject{border-color:#70404c;color:#ffc0c9;background:#28141b}
+.review-actions .delete{border-color:#6d4b8f;color:#e5d2ff;background:#261934}
+.review-actions .keep{border-color:var(--soe-accent);color:#fff;background:linear-gradient(135deg,#8d5ad0,#51317e)}
+.review-hint{font-size:10px;line-height:1.5;color:#a79db8;text-align:center}
+.soe-toast{transition:none!important;transform:none!important;border-color:color-mix(in srgb,var(--soe-accent) 55%,#342943);background:#130f1cf5}
+.soe-toast.visible{transform:none!important}
+.auto-schedule-badge{border-color:#64468e!important;background:#211630!important;color:#dbc7ff!important}
+footer{color:#9287a5}
+@media(max-width:760px){main{margin:18px auto}.hero{padding:20px}.studio-workspace{grid-template-columns:1fr}}
+@media(max-width:560px){.review-actions{grid-template-columns:repeat(3,minmax(0,1fr))}.review-actions button{font-size:11px;padding:10px 4px}}
 </style></head><body>
 <header><div class="brand"><img class="logo" src="/brand.svg" alt="SOE Stream Optimization Engine logo"><div>SOE <span style="color:#b48aff">STREAM OPTIMIZATION ENGINE</span><div class="sub">RESEARCH · DISCOVER · EDIT · PUBLISH · LEARN</div></div></div><span id="conn" class="badge">Not connected</span></header>
 <div id="soeToast" class="soe-toast" role="status" aria-live="polite"></div><main>
-<div class="hero"><div><h1>SOE Creator Studio</h1><p>Your local AI workspace for video research, clip discovery, editing, publishing, and audience learning. Scanning starts only when you press Scan.</p></div><div class="actionrow"><button class="primary" id="scan" onclick="scan()">↻ Scan and edit now</button><button id="cancel" onclick="cancelScan()" disabled>Cancel scan</button></div></div>
+<div class="hero"><div><h1>SOE Creator Studio</h1><p>Your local AI workspace for video research, clip discovery, editing, publishing, and audience learning. Scanning starts only when you press Scan.</p></div><div class="actionrow"><button class="primary" id="scan" onclick="scan()">Scan now</button><button id="cancel" onclick="cancelScan()" disabled>Cancel scan</button></div></div>
 <div class="grid">
 <section class="panel">
  <h2>1 · Sources and optional Twitch link</h2>
@@ -60,13 +103,13 @@ button:hover:not(:disabled){transform:translateY(-1px);filter:brightness(1.08)}
 <section class="panel">
  <h2>2 · Automatic scouting and editing status</h2>
  <div class="automation-controls">
-  <div><span class="badge" id="autoScanBadge">AUTO ON · every 6h</span><div class="automation-meta" id="autoScanNext">Scheduled scans paused. Manual Scan is ready.</div></div>
+  <div><span class="badge" id="autoScanBadge">MANUAL · ON DEMAND</span><div class="automation-meta" id="autoScanNext">Scheduled scans paused. Manual Scan is ready.</div></div>
   <div class="actionrow">
    <select id="autoScanInterval" aria-label="Automatic scan interval" style="width:auto;min-width:150px;margin:0">
     <option value="1">Every hour</option><option value="3">Every 3 hours</option><option value="6" selected>Every 6 hours</option><option value="12">Every 12 hours</option><option value="24">Every 24 hours</option>
    </select>
    <button onclick="saveAutomationSettings()">Save interval</button>
-   <button id="autoScanToggle" onclick="toggleAutoScan()">Pause automation</button>
+   <button id="autoScanToggle" onclick="toggleAutoScan()">Enable schedule</button>
   </div>
  </div>
  <div class="status" id="status">Checking SOE…</div>
@@ -180,19 +223,12 @@ button:hover:not(:disabled){transform:translateY(-1px);filter:brightness(1.08)}
  <div class="actionrow"><button onclick="loadPublishingQueue()">Refresh queue</button></div>
 </section>
 <section class="panel wide">
- <h2>11 · Updates, appearance &amp; rollback</h2>
+ <h2>11 · Updates &amp; appearance</h2>
  <div class="muted">Check for new builds, keep previous releases available for rollback, and personalize the dashboard accent color.</div>
  <div class="actionrow"><label for="accentColor" class="muted">Accent color</label><input id="accentColor" type="color" value="#a66bff" style="width:52px;min-width:52px;height:36px;padding:3px" oninput="previewAccentColor(this.value)"><button onclick="saveAccentColor()">Save accent color</button><button onclick="checkUpdates()">Check for updates</button></div>
  <div id="updateCheckResult" class="status">Update check has not run yet.</div>
 </section>
-<section class="panel wide">
- <h2>8 · Updates and rollback</h2>
- <div class="muted">Windows checks GitHub for verified updates when SOE launches. Pause automatic updates before installing an older release so SOE stays on that version while you test a rollback. macOS packages are updated manually.</div>
- <label style="display:block;margin:14px 0 8px;font-size:13px"><input id="autoUpdateEnabled" type="checkbox" checked> Automatically install verified Windows updates at launch</label>
- <div class="actionrow"><button class="primary" onclick="saveUpdateSettings()">Save update preference</button><a href="https://github.com/imyako/soe-auto-clip/releases" target="_blank" rel="noopener">View all previous releases ↗</a></div>
- <div class="status" id="updateInfo">Loading update preference…</div>
- <div class="small">Rollback: pause automatic updates here, open all releases, download the earlier SOE-Setup.exe, and install it. Launch the older build with Start Menu → SOE Auto-Clip (No update check), which opens SOE.exe directly instead of running its updater. Use the normal shortcut again when you are ready to update.</div>
-</section>
+
 </div>
 </main>
 <footer><div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:8px"><strong style="color:#dce9f5;letter-spacing:.04em">SOE <span style="color:#7ae3c7">BY YAKO</span></strong><span>Made by YaKo · <a href="https://github.com/imyako/soe-auto-clip" target="_blank" rel="noopener noreferrer" style="color:#9bbcff;text-decoration:none">GitHub ↗</a></span></div>SOE's discovery score is a relative heuristic, not a promise of viral views. It does not use login cookies or bypass private, age-gated, DRM-protected, or sign-in-only videos. Use sources you are allowed to download and process; review applicable rights before publishing.</footer>
@@ -271,16 +307,14 @@ function setupOAuthDrop(){
 
 let autoScanEnabled = false;
 function renderAutomation(data){
- autoScanEnabled = data.enabled !== false;
+ autoScanEnabled = data.enabled === true;
  const hours = Number(data.interval_hours || 6);
- el("autoScanBadge").textContent = autoScanEnabled ? "AUTO ON · every "+hours+"h" : "AUTO PAUSED";
- el("autoScanBadge").style.borderColor = autoScanEnabled ? "#3d665f" : "#75545b";
- el("autoScanBadge").style.background = autoScanEnabled ? "#102923" : "#2a171d";
- el("autoScanBadge").style.color = autoScanEnabled ? "#8ce7d0" : "#f2a8b2";
- el("autoScanToggle").textContent = autoScanEnabled ? "Pause automation" : "Resume automation";
+ el("autoScanBadge").textContent = autoScanEnabled ? "SCHEDULED · EVERY "+hours+"H" : "MANUAL · ON DEMAND";
+ el("autoScanBadge").classList.add("auto-schedule-badge");
+ el("autoScanToggle").textContent = autoScanEnabled ? "Pause schedule" : "Enable schedule";
  el("autoScanNext").textContent = data.next_scan_at
-  ? "Next automatic scan: "+new Date(data.next_scan_at).toLocaleString()
-  : (autoScanEnabled ? "First automatic scan shortly after launch." : "Scheduled scans are paused.");
+  ? "Next scheduled scan: "+new Date(data.next_scan_at).toLocaleString()
+  : (autoScanEnabled ? "Schedule enabled. The first run waits the full "+hours+"-hour interval." : "Manual Scan is ready. SOE will not scan until you click Scan.");
  if([1,3,6,12,24].includes(hours))el("autoScanInterval").value=String(hours);
 }
 async function loadAutomationSettings(){
@@ -295,7 +329,7 @@ async function saveAutomationSettings(){
   const r=await fetch("/api/automation",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({enabled:autoScanEnabled,interval_hours:Number(el("autoScanInterval").value)})});
   const d=await r.json();if(!r.ok)throw new Error(d.error||"Could not save automation settings");
   renderAutomation({...d,next_scan_at:null});
-  el("autoScanNext").textContent=d.enabled ? "Saved. The new interval applies after the current run." : "Automatic scouting paused.";
+  el("autoScanNext").textContent=d.enabled ? "Saved. The first scheduled scan waits the full selected interval." : "Saved. Manual Scan is ready; no automatic scans will run.";
  }catch(e){el("autoScanNext").textContent="Could not save: "+e.message}
 }
 async function toggleAutoScan(){
@@ -303,7 +337,7 @@ async function toggleAutoScan(){
   const r=await fetch("/api/automation",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({enabled:!autoScanEnabled,interval_hours:Number(el("autoScanInterval").value)})});
   const d=await r.json();if(!r.ok)throw new Error(d.error||"Could not change automation");
   renderAutomation({...d,next_scan_at:null});
-  el("autoScanNext").textContent=d.enabled ? "Automatic scouting resumed." : "Automatic scouting paused. Manual scans still work.";
+  el("autoScanNext").textContent=d.enabled ? "Schedule enabled. The first run waits the full selected interval." : "Schedule paused. Manual scans still work.";
  }catch(e){el("autoScanNext").textContent="Could not update automation: "+e.message}
 }
 async function loadUploadSettings(){
@@ -487,7 +521,12 @@ function selectOutput(encodedClipId){
  const manual=el("musicMode").value==="shorts_library"
   ? '<div class="actionrow" style="margin-top:9px"><input id="ytlink_'+safeId+'" type="text" placeholder="Published YouTube URL or video ID" aria-label="YouTube video URL or ID" style="flex:1;min-width:160px;margin:0"><button onclick="linkYoutubeVideo(\''+encoded+'\')">Link published Short</button></div>'
   : "";
- el("studioClipActions").innerHTML='<button onclick="clipFeedback(\'keep\',\''+tags+'\',\''+encoded+'\')">Keep this style</button><button onclick="clipFeedback(\'reject\',\''+tags+'\',\''+encoded+'\')">Reject this style</button>'+manual;
+  el("studioClipActions").innerHTML=
+   '<div class="review-actions" aria-label="Clip review controls">'+
+   '<button type="button" class="reject" onclick="clipFeedback(\\'reject\\',\\''+tags+'\\',\\''+encoded+'\\')" title="Reject and move to the next clip">✕ Reject</button>'+
+   '<button type="button" class="delete" onclick="deleteOutput(\\''+encoded+'\\')" title="Delete this SOE export only">⌫ Delete</button>'+
+   '<button type="button" class="keep" onclick="clipFeedback(\\'keep\\',\\''+tags+'\\',\\''+encoded+'\\')" title="Keep and move to the next clip">♥ Keep</button>'+
+   '</div><div class="review-hint">← Reject · Delete removes the SOE export only · Keep →</div>'+manual;
  document.querySelectorAll(".studio-clip-card").forEach(card=>card.classList.toggle("selected",card.dataset.outputId===encodeURIComponent(clipId)));
  updateStudioTimeline();
 }
