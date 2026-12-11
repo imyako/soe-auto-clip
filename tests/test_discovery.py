@@ -94,8 +94,8 @@ class DiscoveryTests(unittest.TestCase):
         today = datetime.now(timezone.utc).strftime("%Y%m%d")
         yesterday = (datetime.now(timezone.utc) - timedelta(days=1)).strftime("%Y%m%d")
         entries = [
-            {"id": "oldvideo12345", "title": "GTA 6 older chase", "duration": 40, "upload_date": yesterday, "view_count": 50000},
-            {"id": "newvideo12345", "title": "GTA 6 newest chase", "duration": 42, "upload_date": today, "view_count": 500},
+            {"id": "oldvideo123", "title": "GTA 6 older chase", "duration": 40, "upload_date": yesterday, "view_count": 50000},
+            {"id": "newvideo123", "title": "GTA 6 newest chase", "duration": 42, "upload_date": today, "view_count": 500},
         ]
         completed = subprocess.CompletedProcess(["yt-dlp"], 0, json.dumps({"entries": entries}), "")
         with (
@@ -106,7 +106,7 @@ class DiscoveryTests(unittest.TestCase):
             results = backend.search_youtube("GTA 6 chase", sort_by="date")
         self.assertEqual(
             [item["external_id"] for item in results],
-            ["newvideo12345", "oldvideo12345"],
+            ["newvideo123", "oldvideo123"],
         )
 
     def test_search_excludes_uploads_older_than_thirty_days_and_missing_dates(self):
