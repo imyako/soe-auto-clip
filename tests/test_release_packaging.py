@@ -122,20 +122,17 @@ class ReleasePackagingTests(unittest.TestCase):
         self.assertIn("Test YouTube discovery", setup)
         self.assertIn("Deno", setup)
 
-    def test_old_release_cleanup_is_idempotent_for_missing_releases_and_tags(self) -> None:
+    def test_old_release_cleanup_deletes_orphaned_release_records_and_missing_tags(self) -> None:
         workflow = (ROOT / ".github" / "workflows" / "release.yml").read_text(encoding="utf-8")
-        self.assertIn('release_endpoint="repos/$REPOSITORY/releases/tags/$tag"', workflow)
-        self.assertIn('if release_data="$(gh api "$release_endpoint" 2>&1)"; then', workflow)
-        self.assertIn("release_id=\"$(jq -r '.id // empty' <<< \"$release_data\")\"", workflow)
+        self.assertIn('release_id="$(gh api --paginate --jq ".[] | select(.tag_name == \\"$tag\\") | .id" "repos/$REPOSITORY/releases?per_page=100" | head -n 1)"', workflow)
         self.assertIn('gh api -X DELETE "repos/$REPOSITORY/releases/$release_id" >/dev/null', workflow)
-        self.assertIn("elif grep -qiE 'not found|HTTP 404' <<< \"$release_data\"; then", workflow)
-        self.assertIn('echo "Superseded release already absent: $tag"', workflow)
+        self.assertIn('echo "Removed superseded release: $tag (release ID $release_id)"', workflow)
+        self.assertIn('echo "Superseded release record already absent: $tag"', workflow)
         self.assertIn('ref="repos/$REPOSITORY/git/ref/tags/$tag"', workflow)
         self.assertIn('if gh api "$ref" >/dev/null 2>&1; then', workflow)
         self.assertIn('gh api -X DELETE "$ref" >/dev/null', workflow)
         self.assertIn('echo "Superseded tag already absent: $tag"', workflow)
-        self.assertIn('echo "$release_data" >&2', workflow)
-        self.assertIn("exit 1", workflow)
+        self.assertNotIn('gh release delete "$tag"', workflow)
         self.assertNotIn("--cleanup-tag", workflow)
 
 
