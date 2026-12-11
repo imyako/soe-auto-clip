@@ -390,6 +390,9 @@ def transcribe(audio_path: Path) -> tuple[list[SpeechSegment], list[dict[str, An
             beam_size=3,
             word_timestamps=True,
             vad_filter=True,
+            # Shorter VAD chunks let the scan observe Cancel during long recordings
+            # instead of waiting for a default-length speech window to finish.
+            vad_parameters={"max_speech_duration_s": 8.0},
             condition_on_previous_text=False
         )
         segments: list[SpeechSegment] = []
