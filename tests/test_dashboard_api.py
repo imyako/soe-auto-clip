@@ -81,7 +81,13 @@ class DashboardApiSmokeTests(unittest.TestCase):
         self.assertNotIn("STALE DASHBOARD", html)
 
     def test_health_endpoint_reports_runtime_contract(self) -> None:
-        status, payload = self.get_json("/api/health")
+        with patch.object(soe_server, "inspect_visual_ai", return_value={
+            "ready": False, "server_ready": False, "model_installed": False,
+            "model": "qwen3.5:9b", "error": "Ollama is not running.",
+            "setup_command": "ollama pull qwen3.5:9b",
+            "download_url": "https://ollama.com/download",
+        }):
+            status, payload = self.get_json("/api/health")
         self.assertEqual(status, 200)
         self.assertIn("platform", payload)
         self.assertIn("packaged", payload)
@@ -92,6 +98,88 @@ class DashboardApiSmokeTests(unittest.TestCase):
             {"yt_dlp", "deno", "ffmpeg", "ffprobe"},
         )
         self.assertIn("backend", payload.get("core", {}))
+        self.assertEqual(payload["visual_ai"]["model"], "qwen3.5:9b")
+        self.assertFalse(payload["visual_ai"]["ready"])
+
+    def test_visual_ai_inspector_reports_model_missing(self) -> None:
+        class FakeResponse:
+            def __enter__(self):
+                return self
+            def __exit__(self, *_args):
+                return None
+            def read(self):
+                return json.dumps({"models": [{"name": "llama3.2:latest"}]}).encode("utf-8")
+
+        with patch("soe_twitch_auto_ingest.urllib.request.urlopen", return_value=FakeResponse()):
+            result = soe_server.inspect_visual_ai()
+        self.assertTrue(result["server_ready"])
+        self.assertFalse(result["model_installed"])
+        self.assertFalse(result["ready"])
+        self.assertEqual(result["setup_command"], "ollama pull qwen3.5:9b")
+
+    def test_visual_ai_inspector_reports_installed_model(self) -> None:
+        class FakeResponse:
+            def __enter__(self):
+                return self
+            def __exit__(self, *_args):
+                return None
+            def read(self):
+                return json.dumps({"models": [{"name": "qwen3.5:9b"}]}).encode("utf-8")
+
+        with patch("soe_twitch_auto_ingest.urllib.request.urlopen", return_value=FakeResponse()):
+            result = soe_server.inspect_visual_ai()
+        self.assertTrue(result["ready"])
+        self.assertTrue(result["model_installed"])
+
+    def test_visual_ai_setup_startup_finds_installed_ollama(self) -> None:
+        with patch("soe_twitch_auto_ingest.shutil.which", return_value="/usr/bin/ollama"):
+            self.assertEqual(soe_server.ollama_binary_path(), "/usr/bin/ollama")
+
+    def test_visual_ai_setup_uses_ollama_pull_model_request_field(self) -> None:
+        class FakeResponse:
+            def __enter__(self):
+                return self
+            def __exit__(self, *_args):
+                return None
+            def readline(self):
+                if getattr(self, "_sent", False):
+                    return b""
+                self._sent = True
+                return b'{"status":"success"}\\n'
+
+        with patch.object(soe_server, "ollama_api_tags", return_value={"models": []}), patch.object(
+            soe_server.urllib.request, "urlopen", return_value=FakeResponse()
+        ) as open_url, patch.object(soe_server, "inspect_visual_ai", return_value={"ready": True}):
+            soe_server.run_visual_ai_setup()
+        request = open_url.call_args.args[0]
+        payload = json.loads(request.data.decode("utf-8"))
+        self.assertEqual(payload["model"], "qwen3.5:9b")
+        self.assertTrue(payload["stream"])
+        self.assertNotIn("name", payload)
+        self.assertEqual(soe_server.visual_ai_setup_snapshot()["status"], "ready")
+
+    def test_visual_ai_setup_api_returns_current_state_without_duplicate_worker(self) -> None:
+        previous = soe_server.visual_ai_setup_snapshot()
+        try:
+            soe_server.set_visual_ai_setup_state(
+                status="downloading", progress=32, message="Downloading layer…"
+            )
+            request = Request(
+                self.base_url + "/api/visual-ai/setup",
+                data=b"{}",
+                headers={"Content-Type": "application/json"},
+                method="POST",
+            )
+            with patch.object(soe_server, "inspect_visual_ai", return_value={"ready": False}), patch.object(
+                soe_server, "queue_visual_ai_setup", return_value=False
+            ):
+                with urlopen(request, timeout=3) as response:
+                    payload = json.loads(response.read().decode("utf-8"))
+                    self.assertEqual(response.status, 202)
+            self.assertEqual(payload["setup"]["status"], "downloading")
+            self.assertEqual(payload["setup"]["progress"], 32)
+        finally:
+            soe_server.set_visual_ai_setup_state(**previous)
 
     def test_learning_endpoint_exposes_versioned_snapshot_metadata(self) -> None:
         status, payload = self.get_json("/api/learning")

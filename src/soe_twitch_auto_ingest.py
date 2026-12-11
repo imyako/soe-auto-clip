@@ -815,6 +815,229 @@ def merge_discovery_result(by_id: dict[str, dict[str, Any]], item: dict[str, Any
     by_id[video_id] = best
 
 
+DEFAULT_VISUAL_AI_MODEL = os.environ.get("SOE_OLLAMA_MODEL", "qwen3.5:9b")
+DEFAULT_OLLAMA_GENERATE_URL = os.environ.get(
+    "SOE_OLLAMA_URL", "http://localhost:11434/api/generate"
+)
+VISUAL_AI_SETUP_LOCK = threading.Lock()
+VISUAL_AI_SETUP_STATE: dict[str, Any] = {
+    "status": "idle", "progress": 0, "message": "Visual AI setup has not been started.",
+    "model": DEFAULT_VISUAL_AI_MODEL, "error": None,
+}
+
+
+def ollama_binary_path() -> str | None:
+    """Find the Ollama CLI installed by the official desktop application."""
+    found = shutil.which("ollama")
+    if found:
+        return found
+    candidates: list[Path] = []
+    if sys.platform == "darwin":
+        candidates.extend([
+            Path("/Applications/Ollama.app/Contents/Resources/ollama"),
+            Path.home() / "Applications/Ollama.app/Contents/Resources/ollama",
+        ])
+    elif os.name == "nt":
+        for root in (os.environ.get("LOCALAPPDATA"), os.environ.get("PROGRAMFILES"), os.environ.get("ProgramW6432")):
+            if root:
+                candidates.append(Path(root) / "Programs" / "Ollama" / "ollama.exe")
+                candidates.append(Path(root) / "Ollama" / "ollama.exe")
+    for candidate in candidates:
+        if candidate.is_file():
+            return str(candidate)
+    return None
+
+
+def ollama_api_base() -> str:
+    parsed = urllib.parse.urlsplit(DEFAULT_OLLAMA_GENERATE_URL)
+    return urllib.parse.urlunsplit((parsed.scheme, parsed.netloc, "", "", "")).rstrip("/")
+
+
+def ollama_api_tags(timeout: float = 2.0) -> dict[str, Any]:
+    request = urllib.request.Request(
+        ollama_api_base() + "/api/tags",
+        headers={"Accept": "application/json", "User-Agent": "SOE-Visual-AI-Setup"},
+    )
+    with urllib.request.urlopen(request, timeout=timeout) as response:
+        payload = json.loads(response.read().decode("utf-8"))
+    return payload if isinstance(payload, dict) else {}
+
+
+def inspect_visual_ai() -> dict[str, Any]:
+    """Check local Ollama and model readiness without launching or downloading anything."""
+    tags_url = DEFAULT_OLLAMA_GENERATE_URL.rsplit("/", 1)[0] + "/tags"
+    request = urllib.request.Request(
+        tags_url,
+        headers={"Accept": "application/json", "User-Agent": "SOE-Visual-AI-Setup-Check"},
+    )
+    setup_command = f"ollama pull {DEFAULT_VISUAL_AI_MODEL}"
+    download_url = "https://ollama.com/download"
+    try:
+        with urllib.request.urlopen(request, timeout=2.0) as response:
+            payload = json.loads(response.read().decode("utf-8"))
+        entries = payload.get("models", []) if isinstance(payload, dict) else []
+        names = [
+            str(item.get("name") or item.get("model") or "").strip()
+            for item in entries if isinstance(item, dict)
+        ]
+        installed = any(name.casefold() == DEFAULT_VISUAL_AI_MODEL.casefold() for name in names)
+        return {
+            "ready": installed,
+            "server_ready": True,
+            "model_installed": installed,
+            "model": DEFAULT_VISUAL_AI_MODEL,
+            "error": None if installed else f"Ollama is running, but {DEFAULT_VISUAL_AI_MODEL} is not installed.",
+            "setup_command": setup_command,
+            "download_url": download_url,
+        }
+    except (OSError, TimeoutError, urllib.error.URLError, json.JSONDecodeError, AttributeError, TypeError) as exc:
+        binary = ollama_binary_path()
+        return {
+            "ready": False,
+            "server_ready": False,
+            "ollama_installed": bool(binary),
+            "model_installed": False,
+            "model": DEFAULT_VISUAL_AI_MODEL,
+            "error": (
+                "Ollama is installed but its local service is not running."
+                if binary else "Ollama is not installed. Install the Ollama app once, then let SOE finish the model setup."
+            ),
+            "setup_command": setup_command,
+            "download_url": download_url,
+        }
+
+
+def set_visual_ai_setup_state(**updates: Any) -> None:
+    with VISUAL_AI_SETUP_LOCK:
+        VISUAL_AI_SETUP_STATE.update(updates)
+
+
+def visual_ai_setup_snapshot() -> dict[str, Any]:
+    with VISUAL_AI_SETUP_LOCK:
+        return dict(VISUAL_AI_SETUP_STATE)
+
+
+def run_visual_ai_setup() -> None:
+    """Start the user's local Ollama service if needed, then pull and verify SOE's vision model."""
+    try:
+        set_visual_ai_setup_state(
+            status="starting", progress=0, message="Checking the local Ollama installation…",
+            error=None, model=DEFAULT_VISUAL_AI_MODEL,
+        )
+        try:
+            tags = ollama_api_tags(timeout=2.0)
+        except (OSError, TimeoutError, urllib.error.URLError, json.JSONDecodeError):
+            tags = None
+
+        if tags is None:
+            binary = ollama_binary_path()
+            if not binary:
+                raise RuntimeError(
+                    "Install the Ollama desktop app once from https://ollama.com/download. "
+                    "After installation, click Set up Visual AI again; SOE will start Ollama and download the model."
+                )
+            set_visual_ai_setup_state(status="starting", message="Starting the local Ollama service…")
+            try:
+                subprocess.Popen(
+                    [binary, "serve"],
+                    stdin=subprocess.DEVNULL,
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                    close_fds=True,
+                    start_new_session=(os.name != "nt"),
+                    creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0) if os.name == "nt" else 0,
+                )
+            except OSError as exc:
+                raise RuntimeError(f"Could not start the Ollama service: {exc}") from exc
+            for _ in range(60):
+                time.sleep(1)
+                try:
+                    tags = ollama_api_tags(timeout=2.0)
+                    break
+                except (OSError, TimeoutError, urllib.error.URLError, json.JSONDecodeError):
+                    continue
+            if tags is None:
+                raise RuntimeError("Ollama did not start within 60 seconds. Open the Ollama app and retry.")
+
+        installed = [
+            str(item.get("name") or item.get("model") or "").strip()
+            for item in (tags.get("models") or []) if isinstance(item, dict)
+        ]
+        if any(name.casefold() == DEFAULT_VISUAL_AI_MODEL.casefold() for name in installed):
+            set_visual_ai_setup_state(
+                status="ready", progress=100,
+                message=f"{DEFAULT_VISUAL_AI_MODEL} is already installed and ready.",
+                error=None,
+            )
+            return
+
+        set_visual_ai_setup_state(
+            status="downloading", progress=0,
+            message=f"Downloading {DEFAULT_VISUAL_AI_MODEL}. Keep SOE open while the model is installed…",
+        )
+        request = urllib.request.Request(
+            ollama_api_base() + "/api/pull",
+            data=json.dumps({"model": DEFAULT_VISUAL_AI_MODEL, "stream": True}).encode("utf-8"),
+            headers={"Content-Type": "application/json", "Accept": "application/x-ndjson"},
+            method="POST",
+        )
+        with urllib.request.urlopen(request, timeout=120) as response:
+            while True:
+                line = response.readline()
+                if not line:
+                    break
+                try:
+                    event = json.loads(line.decode("utf-8", errors="replace"))
+                except json.JSONDecodeError:
+                    continue
+                if not isinstance(event, dict):
+                    continue
+                message = str(event.get("status") or "Downloading model…")
+                total = int(event.get("total") or 0)
+                completed = int(event.get("completed") or 0)
+                progress = min(99, int(completed * 100 / total)) if total > 0 else None
+                if event.get("error"):
+                    raise RuntimeError(str(event["error"])[:500])
+                if progress is not None:
+                    set_visual_ai_setup_state(
+                        status="downloading", progress=progress,
+                        message=f"{message} · {progress}% of current layer",
+                    )
+                else:
+                    set_visual_ai_setup_state(status="downloading", message=message[:220])
+        verified = inspect_visual_ai()
+        if not verified.get("ready"):
+            raise RuntimeError(verified.get("error") or "Ollama finished downloading, but the model did not pass verification.")
+        set_visual_ai_setup_state(
+            status="ready", progress=100,
+            message=f"{DEFAULT_VISUAL_AI_MODEL} is installed, verified, and ready for reaction review.",
+            error=None,
+        )
+    except Exception as exc:
+        set_visual_ai_setup_state(
+            status="error", message="Visual AI setup did not finish.",
+            error=str(exc)[:700],
+        )
+
+
+def queue_visual_ai_setup() -> bool:
+    """Queue one setup worker; never starts duplicate model downloads."""
+    with VISUAL_AI_SETUP_LOCK:
+        if VISUAL_AI_SETUP_STATE.get("status") in {"starting", "downloading"}:
+            return False
+        VISUAL_AI_SETUP_STATE.update({
+            "status": "starting", "progress": 0,
+            "message": "Preparing local visual AI…", "error": None,
+            "model": DEFAULT_VISUAL_AI_MODEL,
+        })
+    threading.Thread(
+        target=run_visual_ai_setup,
+        name="soe-visual-ai-setup",
+        daemon=True,
+    ).start()
+    return True
+
+
 def inspect_runtime_tool(name: str, candidate: Path | None) -> dict[str, Any]:
     """Check that a bundled executable exists and can actually start."""
     path = str(candidate) if candidate else None
@@ -1815,6 +2038,10 @@ class Handler(BaseHTTPRequestHandler):
             chart = get_chart(country=country, period=period, force=force)
             self.send_json(200, chart)
             return
+        if parsed.path == "/api/visual-ai/setup":
+            state = visual_ai_setup_snapshot()
+            self.send_json(200, {"setup": state, "visual_ai": inspect_visual_ai()})
+            return
         if parsed.path == "/api/health":
             tool_paths = {
                 "yt_dlp": next((TOOLS_ROOT / name for name in (
@@ -1835,10 +2062,12 @@ class Handler(BaseHTTPRequestHandler):
                 "data_dir": str(ROOT),
                 "log_file": str(ROOT / "logs" / "soe.log"),
                 "tools": tools_status,
+                "visual_ai": inspect_visual_ai(),
                 "core": engine_status(),
                 "first_run_note": (
                     "SOE is self-contained. Deno is bundled for current YouTube challenge solving. "
-                    "The Whisper speech model downloads automatically when the first clip is edited."
+                    "The Whisper speech model downloads automatically when the first clip is edited. "
+                    "Creator-reaction visual verification requires the local Ollama vision model shown above."
                 ),
             })
             return
@@ -1955,6 +2184,22 @@ class Handler(BaseHTTPRequestHandler):
             self.send_json(400, {"error": str(exc)})
             return
         path = urllib.parse.urlparse(self.path).path
+        if path == "/api/visual-ai/setup":
+            state = visual_ai_setup_snapshot()
+            if inspect_visual_ai().get("ready"):
+                set_visual_ai_setup_state(
+                    status="ready", progress=100,
+                    message=f"{DEFAULT_VISUAL_AI_MODEL} is already installed and ready.",
+                    model=DEFAULT_VISUAL_AI_MODEL, error=None,
+                )
+                self.send_json(200, {"ok": True, "setup": visual_ai_setup_snapshot()})
+                return
+            started = queue_visual_ai_setup()
+            if not started:
+                self.send_json(202, {"ok": True, "setup": visual_ai_setup_snapshot()})
+                return
+            self.send_json(202, {"ok": True, "setup": visual_ai_setup_snapshot()})
+            return
         if path == "/api/upload-post/settings":
             try:
                 from soe_upload_post import (
