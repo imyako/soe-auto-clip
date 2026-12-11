@@ -1,5 +1,14 @@
 # Changelog
 
+All notable product changes are recorded here.
+
+## Static YaKo visual refresh
+
+- Replaced animated repository branding with static graphite-and-violet assets.
+- Updated the dashboard to a consistent violet accent system and removed motion effects.
+- Made manual scanning explicit in the interface and clarified the first scheduled-run delay.
+- Consolidated update controls and clarified Reject / Delete / Keep clip review actions.
+
 Notable user-facing changes are recorded here. Dates use UTC.
 
 ## Unreleased
