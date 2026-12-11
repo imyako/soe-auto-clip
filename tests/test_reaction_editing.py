@@ -13,7 +13,7 @@ sys.path.insert(0, str(ROOT / "src"))
 from soe_clip_factory import (
     Candidate, ask_ollama_to_rank, build_candidate_visual_contact_sheet,
     build_vertical_video_filter, make_candidates, reaction_timeline_markers,
-    visual_candidate_is_acceptable,
+    process_twitch_clip, visual_candidate_is_acceptable,
 )
 from soe_facecam import is_corner_facecam_detection
 from soe_live_stream import LiveTwitchSession, SAMPLE_RATE, score_live_transcript
@@ -303,6 +303,56 @@ class ReactionEditingTests(unittest.TestCase):
         self.assertIn("crop=1080:1920", filter_graph)
         self.assertNotIn("overlay=", filter_graph)
         self.assertIn("subtitles=clip_01.ass", filter_graph)
+
+    def test_twitch_clip_is_never_exported_without_a_verified_corner_facecam(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            video = root / "twitch_clip.mp4"
+            video.write_bytes(b"test source")
+            export = __import__("unittest").mock.Mock(return_value=root / "unexpected.mp4")
+
+            def accept_visual_reaction(candidates, **_kwargs):
+                candidate = candidates[0]
+                candidate.visual_category = "creator_reaction"
+                candidate.visual_confidence = 0.95
+                candidate.visual_reason = "The creator visibly reacts in the corner camera."
+                candidate.final_score = 82.0
+
+            reaction_context = {
+                "kind": "streamer_reaction",
+                "strong_reaction": True,
+                "score": 8.0,
+                "transcript": "No way! Oh my god!",
+                "signals": ["no way", "oh my god"],
+            }
+            with (
+                patch("soe_clip_factory.OUTPUT_ROOT", root / "clips"),
+                patch("soe_clip_factory.check_process_cancelled"),
+                patch("soe_clip_factory.ffprobe_duration", return_value=25.0),
+                patch("soe_clip_factory.extract_audio"),
+                patch("soe_clip_factory.transcribe", return_value=(
+                    [SimpleNamespace(text="No way! Oh my god!")], [], "en"
+                )),
+                patch("soe_clip_factory.read_audio_energy_profile", return_value={}),
+                patch("soe_clip_factory.scene_boundaries", return_value=[]),
+                patch("soe_clip_factory.score_transcript", return_value=(70.0, "reaction")),
+                patch("soe_clip_factory.ask_ollama_to_rank", side_effect=accept_visual_reaction),
+                patch("soe_clip_factory.apply_review_preferences"),
+                patch("soe_clip_factory.export_clip", export),
+                patch("soe_facecam.detect_facecam_region", return_value=None),
+            ):
+                result = process_twitch_clip(
+                    video,
+                    "creator",
+                    "clip-123",
+                    source_title="GTA VI streamer reaction",
+                    reaction_context=reaction_context,
+                )
+
+            self.assertFalse(result)
+            export.assert_not_called()
+            error_file = next((root / "clips").glob("*/processing_error.txt"))
+            self.assertIn("no persistent corner creator facecam", error_file.read_text(encoding="utf-8"))
 
 
 if __name__ == "__main__":
