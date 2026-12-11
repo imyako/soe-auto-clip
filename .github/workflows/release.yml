@@ -61,22 +61,58 @@ jobs:
         if: ${{ env.SKIP_RELEASE != 'true' }}
         shell: pwsh
         run: |
+          function Get-RemoteFile([string[]]$Urls, [string]$Destination) {
+            $lastError = $null
+            foreach ($url in $Urls) {
+              for ($attempt = 1; $attempt -le 3; $attempt++) {
+                try {
+                  Write-Host "Downloading $url (attempt $attempt/3)"
+                  Invoke-WebRequest -UseBasicParsing -Uri $url -OutFile $Destination -TimeoutSec 300
+                  if (-not (Test-Path $Destination) -or (Get-Item $Destination).Length -lt 1000000) {
+                    throw "Downloaded file is missing or unexpectedly small."
+                  }
+                  return
+                } catch {
+                  $lastError = $_
+                  Remove-Item $Destination -Force -ErrorAction SilentlyContinue
+                  if ($attempt -lt 3) {
+                    Start-Sleep -Seconds ([Math]::Min(10 * $attempt, 30))
+                  }
+                }
+              }
+            }
+            throw "All download sources failed for $Destination. Last error: $lastError"
+          }
+
           New-Item -ItemType Directory -Force -Path dist/tools/ffmpeg | Out-Null
           $yt = Join-Path $env:TEMP "yt-dlp.exe"
-          Invoke-WebRequest -UseBasicParsing -Uri "https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp.exe" -OutFile $yt
-          Copy-Item $yt dist/tools/yt-dlp.exe
-          $ffmpegZip = Join-Path $env:TEMP "ffmpeg-essentials.zip"
+          Get-RemoteFile @(
+            "https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp.exe"
+          ) $yt
+          Copy-Item $yt dist/tools/yt-dlp.exe -Force
+
+          $ffmpegZip = Join-Path $env:TEMP "ffmpeg-windows.zip"
           $ffmpegExtract = Join-Path $env:TEMP "soe-ffmpeg"
-          Invoke-WebRequest -UseBasicParsing -Uri "https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip" -OutFile $ffmpegZip
+          Remove-Item $ffmpegExtract -Recurse -Force -ErrorAction SilentlyContinue
+          Get-RemoteFile @(
+            "https://github.com/BtbN/FFmpeg-Builds/releases/latest/download/ffmpeg-master-latest-win64-gpl-shared.zip",
+            "https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip"
+          ) $ffmpegZip
           Expand-Archive -Path $ffmpegZip -DestinationPath $ffmpegExtract -Force
+
           $ffmpeg = Get-ChildItem $ffmpegExtract -Filter ffmpeg.exe -Recurse | Select-Object -First 1
           $ffprobe = Get-ChildItem $ffmpegExtract -Filter ffprobe.exe -Recurse | Select-Object -First 1
-          if (-not $ffmpeg -or -not $ffprobe) { throw "FFmpeg package did not contain ffmpeg.exe and ffprobe.exe." }
-          Copy-Item $ffmpeg.FullName dist/tools/ffmpeg/ffmpeg.exe
-          Copy-Item $ffprobe.FullName dist/tools/ffmpeg/ffprobe.exe
-          Get-ChildItem $ffmpeg.Directory.FullName -Filter "*.dll" -File | Copy-Item -Destination dist/tools/ffmpeg
+          if (-not $ffmpeg -or -not $ffprobe) {
+            throw "FFmpeg package did not contain ffmpeg.exe and ffprobe.exe."
+          }
+          Copy-Item $ffmpeg.FullName dist/tools/ffmpeg/ffmpeg.exe -Force
+          Copy-Item $ffprobe.FullName dist/tools/ffmpeg/ffprobe.exe -Force
+          Get-ChildItem $ffmpeg.Directory.FullName -Filter "*.dll" -File | Copy-Item -Destination dist/tools/ffmpeg -Force
+
           $ffmpegRoot = $ffmpeg.Directory.Parent.FullName
-          $licenseFiles = Get-ChildItem $ffmpegRoot -Recurse -File | Where-Object { $_.Name -match "^(LICENSE|COPYING|README)" -and $_.Extension -in @(".txt", ".md", ".html") }
+          $licenseFiles = Get-ChildItem $ffmpegRoot -Recurse -File | Where-Object {
+            $_.Name -match "^(LICENSE|COPYING|README)" -and $_.Extension -in @(".txt", ".md", ".html")
+          }
           foreach ($license in $licenseFiles) {
             $destination = Join-Path dist/tools/ffmpeg ("licenses/" + $license.Name)
             New-Item -ItemType Directory -Force -Path (Split-Path $destination) | Out-Null
