@@ -115,6 +115,25 @@ jobs:
           ) $yt
           Copy-Item $yt dist/tools/yt-dlp.exe -Force
 
+          $denoVersion = "v2.9.9"
+          $denoAsset = "deno-x86_64-pc-windows-msvc"
+          $denoZip = Join-Path $env:TEMP "soe-deno.zip"
+          $denoHashFile = Join-Path $env:TEMP "soe-deno.zip.sha256sum"
+          $denoUrl = "https://github.com/denoland/deno/releases/download/$denoVersion/$denoAsset.zip"
+          Invoke-WebRequest -UseBasicParsing -Uri $denoUrl -OutFile $denoZip -TimeoutSec 300
+          Invoke-WebRequest -UseBasicParsing -Uri "$denoUrl.sha256sum" -OutFile $denoHashFile -TimeoutSec 60
+          $expectedDenoHash = (Get-Content $denoHashFile -Raw).Trim().Split()[0].ToLowerInvariant()
+          $actualDenoHash = (Get-FileHash $denoZip -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($expectedDenoHash -ne $actualDenoHash) { throw "Deno SHA-256 verification failed." }
+          $denoExtract = Join-Path $env:TEMP "soe-deno"
+          Remove-Item $denoExtract -Recurse -Force -ErrorAction SilentlyContinue
+          Expand-Archive -Path $denoZip -DestinationPath $denoExtract -Force
+          $deno = Get-ChildItem $denoExtract -Filter "deno.exe" -Recurse | Select-Object -First 1
+          if (-not $deno) { throw "Verified Deno archive did not contain deno.exe." }
+          Copy-Item $deno.FullName dist/tools/deno.exe -Force
+          & dist/tools/deno.exe --version
+          if ($LASTEXITCODE -ne 0) { throw "Bundled Deno runtime did not start." }
+
           $ffmpegZip = Join-Path $env:TEMP "ffmpeg-windows.zip"
           $ffmpegExtract = Join-Path $env:TEMP "soe-ffmpeg"
           Remove-Item $ffmpegExtract -Recurse -Force -ErrorAction SilentlyContinue
@@ -272,7 +291,25 @@ jobs:
           cp "$FFMPEG_PATH" "$APP_MACOS/tools/ffmpeg/ffmpeg"
           cp "$FFPROBE_PATH" "$APP_MACOS/tools/ffmpeg/ffprobe"
           curl --fail --location --retry 3 "https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp_macos" --output "$APP_MACOS/tools/yt-dlp"
-          chmod +x "$APP_MACOS/tools/yt-dlp" "$APP_MACOS/tools/ffmpeg/ffmpeg" "$APP_MACOS/tools/ffmpeg/ffprobe"
+          DENO_VERSION="v2.9.9"
+          DENO_ARCH="aarch64"
+          if [ "${{ matrix.arch }}" = "x64" ]; then DENO_ARCH="x86_64"; fi
+          DENO_ASSET="deno-$DENO_ARCH-apple-darwin"
+          DENO_ZIP="$RUNNER_TEMP/$DENO_ASSET.zip"
+          DENO_HASH="$DENO_ZIP.sha256sum"
+          DENO_URL="https://github.com/denoland/deno/releases/download/$DENO_VERSION/$DENO_ASSET.zip"
+          curl --fail --location --retry 3 "$DENO_URL" --output "$DENO_ZIP"
+          curl --fail --location --retry 3 "$DENO_URL.sha256sum" --output "$DENO_HASH"
+          EXPECTED_DENO_HASH="$(awk 'NR==1 {print $1}' "$DENO_HASH")"
+          ACTUAL_DENO_HASH="$(shasum -a 256 "$DENO_ZIP" | awk '{print $1}')"
+          test "$EXPECTED_DENO_HASH" = "$ACTUAL_DENO_HASH"
+          DENO_EXTRACT="$RUNNER_TEMP/soe-deno"
+          mkdir -p "$DENO_EXTRACT"
+          unzip -oq "$DENO_ZIP" -d "$DENO_EXTRACT"
+          test -x "$DENO_EXTRACT/deno"
+          cp "$DENO_EXTRACT/deno" "$APP_MACOS/tools/deno"
+          chmod +x "$APP_MACOS/tools/yt-dlp" "$APP_MACOS/tools/deno" "$APP_MACOS/tools/ffmpeg/ffmpeg" "$APP_MACOS/tools/ffmpeg/ffprobe"
+          "$APP_MACOS/tools/deno" --version
           cp assets/twitch_auto.html "$APP_MACOS/assets/twitch_auto.html"
           cp THIRD_PARTY_NOTICES.txt "dist/SOE.app/Contents/Resources/THIRD_PARTY_NOTICES.txt"
           codesign --force --deep --sign - dist/SOE.app
