@@ -192,6 +192,7 @@ footer{color:#9287a5}
    <div class="inspector-block"><div class="inspector-label">AI editorial reasoning</div><div id="studioClipReason" class="inspector-value">Waiting for a clip selection.</div></div>
    <div class="inspector-block"><div class="inspector-label">AI scorecard</div><div id="studioClipBreakdown" class="inspector-value">Dimension scores appear when available.</div></div>
    <div class="inspector-block"><div class="inspector-label">Soundtrack &amp; audio QA</div><div id="studioClipMusic" class="inspector-value">Music diagnostics appear with new exports.</div></div>
+   <div class="inspector-block"><div class="inspector-label">Technical export QA</div><div id="studioClipQa" class="inspector-value">Full export validation appears with new clips.</div></div>
    <div class="actionrow" id="studioClipActions"></div>
    <div class="inspector-block"><div class="inspector-label">Publishing research &amp; metadata</div><div id="studioPublishPackage" class="publish-preview">Generate a title, description, tags, and hashtags from this clip's actual transcript.</div></div>
   </aside>
@@ -553,6 +554,15 @@ function selectOutput(encodedClipId){
   musicText="No output audio stream was detected. This export needs review.";
  }
  el("studioClipMusic").textContent=musicText;
+ const qa=clip.technical_qa||{};
+ if(qa.output&&qa.checks){
+  const failed=Object.keys(qa.checks).filter(key=>qa.checks[key]===false);
+  const out=qa.output;
+  const duplicates=qa.duplicate_check?.duplicate_detected?" · Possible duplicate source segment":"";
+  el("studioClipQa").textContent=(qa.status||"checked").replaceAll("_"," ")+" · "+(out.width||"—")+"×"+(out.height||"—")+" · "+(out.duration_seconds??"—")+" sec · "+(failed.length?failed.length+" check(s) need review":"all "+Object.keys(qa.checks).length+" checks passed")+duplicates;
+ }else{
+  el("studioClipQa").textContent="No detailed technical QA record is available for this older export.";
+ }
  const tags=encodeURIComponent(JSON.stringify(clip.style_tags||[]));const encoded=encodeURIComponent(clipId);
  const safeId=clipId.replace(/[^A-Za-z0-9_-]/g,"");
  const manual=el("musicMode").value==="shorts_library"
@@ -573,7 +583,7 @@ async function loadOutputs(force=false){
   const r=await fetch("/api/outputs",{cache:"no-store"});const d=await r.json();
   if(d.output_dir)el("outputFolder").textContent=d.output_dir;
   const clips=(d.clips||[]).slice(0,30);
-  const signature=clips.map(c=>[c.clip_id,c.size_bytes,c.modified_ns,c.score,JSON.stringify(c.music||{})].join(":")).join("|");
+  const signature=clips.map(c=>[c.clip_id,c.size_bytes,c.modified_ns,c.score,JSON.stringify(c.music||{}),JSON.stringify(c.technical_qa||{})].join(":")).join("|");
   outputRecords.clear();for(const clip of clips)if(clip.clip_id)outputRecords.set(String(clip.clip_id),clip);
   if(signature===lastOutputsSignature&&!force)return;
   lastOutputsSignature=signature;
@@ -586,7 +596,7 @@ async function loadOutputs(force=false){
   else if(clips.length&&clips[0].clip_id)selectOutput(encodeURIComponent(String(clips[0].clip_id)));
   else{
    selectedOutputId=null;const player=el("studioPlayer");player.pause();player.removeAttribute("src");delete player.dataset.clipId;player.classList.remove("is-loaded");player.load();
-   el("studioEmptyViewer").hidden=false;el("studioClipTitle").textContent="No clip selected";el("studioClipMeta").textContent="SOE has not exported a clip yet.";el("studioClipReason").textContent="";el("studioClipBreakdown").textContent="";el("studioClipMusic").textContent="";el("studioClipActions").innerHTML="";
+   el("studioEmptyViewer").hidden=false;el("studioClipTitle").textContent="No clip selected";el("studioClipMeta").textContent="SOE has not exported a clip yet.";el("studioClipReason").textContent="";el("studioClipBreakdown").textContent="";el("studioClipMusic").textContent="";el("studioClipQa").textContent="";el("studioClipActions").innerHTML="";
    updateStudioTimeline();
   }
  }catch(e){el("outputs").textContent="Could not read finished clips from the local backend. Check the clips folder path above."}
@@ -621,7 +631,7 @@ async function deleteOutput(encodedClipId){
   const player=el("studioPlayer");player.pause();player.removeAttribute("src");player.load();player.classList.remove("is-loaded");
   selectedOutputId=null;el("studioEmptyViewer").hidden=false;
   el("studioClipTitle").textContent="No clip selected";el("studioClipMeta").textContent="";
-  el("studioClipReason").textContent="";el("studioClipBreakdown").textContent="";el("studioClipMusic").textContent="";
+  el("studioClipReason").textContent="";el("studioClipBreakdown").textContent="";el("studioClipMusic").textContent="";el("studioClipQa").textContent="";
   el("studioClipActions").innerHTML="";el("studioPublishPackage").textContent="";
   showToast(d.message||"Finished SOE export deleted.","success");
   await loadOutputs(true);await loadPublishingQueue();
