@@ -164,6 +164,62 @@ def probe_media(path: str | Path) -> dict[str, Any]:
 
 
 
+def _python_audio_profile(media_path: Path) -> dict[str, Any]:
+    """NumPy fallback for PCM16 WAV profiling when the Rust core is unavailable."""
+    import wave
+    import numpy as np
+
+    with wave.open(str(media_path), "rb") as wav:
+        channels = wav.getnchannels()
+        sample_width = wav.getsampwidth()
+        sample_rate = wav.getframerate()
+        frames = wav.getnframes()
+        raw = wav.readframes(frames)
+    if sample_width != 2:
+        raise ValueError("Audio profiling currently supports 16-bit PCM WAV data.")
+    samples = np.frombuffer(raw, dtype=np.int16)
+    if channels > 1:
+        samples = samples.reshape(-1, channels).mean(axis=1).astype(np.int16)
+    rms_values: list[float] = []
+    peak_values: list[float] = []
+    for offset in range(0, len(samples), max(1, sample_rate)):
+        block = samples[offset:offset + max(1, sample_rate)].astype(np.float32)
+        if block.size == 0:
+            continue
+        rms_values.append(float(np.sqrt(np.mean(block * block))))
+        peak_values.append(float(np.max(np.abs(block))))
+    p90 = float(np.percentile(rms_values, 90)) if rms_values else 0.0
+    return {"rms": rms_values, "peak": peak_values, "p90": p90}
+
+
+def audio_profile(path: str | Path) -> dict[str, Any]:
+    """Compute one-second WAV RMS/peak windows in Rust, with a NumPy fallback."""
+    media_path = Path(path).expanduser()
+    if not media_path.is_file():
+        raise FileNotFoundError(f"Audio file not found: {media_path}")
+    executable = _engine_executable()
+    if executable is not None:
+        try:
+            result = subprocess.run(
+                [str(executable), "audio-profile", str(media_path)],
+                check=True, capture_output=True, text=True,
+                encoding="utf-8", errors="replace", timeout=60,
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0) if os.name == "nt" else 0,
+            )
+            details = json.loads(result.stdout)
+            if (
+                isinstance(details, dict)
+                and isinstance(details.get("rms"), list)
+                and isinstance(details.get("peak"), list)
+                and len(details["rms"]) == len(details["peak"])
+                and isinstance(details.get("p90"), (int, float))
+            ):
+                return details
+        except (OSError, subprocess.SubprocessError, json.JSONDecodeError, TypeError, ValueError):
+            pass
+    return _python_audio_profile(media_path)
+
+
 _HOOK_TERMS = (
     "wait", "what", "bro", "look", "listen", "no way", "oh my god",
     "are you serious", "that's crazy", "thats crazy", "insane", "unbelievable",
