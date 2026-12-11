@@ -2027,7 +2027,16 @@ class Handler(BaseHTTPRequestHandler):
             privacy = settings.get("privacy")
             if privacy not in {"private", "unlisted", "public"}:
                 privacy = "private"
-            self.send_json(200, {"auto_upload": bool(settings.get("auto_upload", True)), "privacy": privacy})
+            try:
+                from soe_youtube_uploader import youtube_destination_owner
+                destination = youtube_destination_owner()
+            except Exception:
+                destination = "youtube_api"
+            self.send_json(200, {
+                "auto_upload": bool(settings.get("auto_upload", True)),
+                "privacy": privacy,
+                "destination": destination,
+            })
             return
         if parsed.path == "/api/music/trends":
             from soe_music_trends import get_chart
