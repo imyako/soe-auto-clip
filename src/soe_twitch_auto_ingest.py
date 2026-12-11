@@ -2407,6 +2407,8 @@ def main() -> None:
         auto_scan_enabled=automation["enabled"],
         auto_scan_interval_hours=automation["interval_hours"],
         next_auto_scan_at=None,
+        # Clear any OAuth toast left behind by an older installed build.
+        notification=None,
     )
     print("\nSOE — STREAM OPTIMIZATION ENGINE · YaKo")
     core = engine_status()
