@@ -163,34 +163,74 @@ jobs:
         uses: softprops/action-gh-release@v3
         with:
           tag_name: ${{ github.event_name == 'workflow_run' && format('soe-build-{0}', github.event.workflow_run.run_number) || (github.event_name == 'workflow_dispatch' && format('soe-manual-{0}', github.run_number)) || github.ref_name }}
-          name: SOE Auto-Clip for Windows
+          name: SOE Auto-Clip
           target_commitish: ${{ github.event.workflow_run.head_sha || github.sha }}
           make_latest: true
           generate_release_notes: false
           body: |
-            SOE Auto-Clip for Windows
+            SOE Auto-Clip desktop builds
 
-            Download SOE-Setup.exe and run it. The installer includes the SOE application, FFmpeg, FFprobe, and yt-dlp. SOE checks for updates automatically at launch.
+            Windows: download SOE-Setup.exe and run it. The installer includes SOE, FFmpeg, FFprobe, and yt-dlp.
+            macOS: download the matching Apple Silicon (arm64) or Intel (x64) ZIP, extract it, and move SOE.app to Applications.
+            Previous releases are intentionally retained for rollback.
           files: |
             dist/SOE-Setup.exe
             dist/SOE-Setup.exe.sha256
 
-      - name: Remove superseded releases and their tags
-        if: ${{ env.SKIP_RELEASE != 'true' }}
-        shell: pwsh
+  macos-package:
+    needs: package
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-15
+            arch: arm64
+          - runner: macos-15-intel
+            arch: x64
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.11"
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - name: Build native SOE Core for macOS
+        run: cargo build --release --manifest-path rust/soe-core/Cargo.toml
+
+      - name: Install SOE runtime and desktop packager
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt pyinstaller
+          npm install --prefix "$RUNNER_TEMP/soe-media-tools" --no-save ffmpeg-static@5.3.0 @w6s/ffprobe-static@3.1.1
+
+      - name: Build SOE.app
+        run: |
+          python -m PyInstaller --noconfirm --clean --onedir --windowed --name SOE --paths src --add-binary "rust/soe-core/target/release/soe-core:." --add-data "assets/twitch_auto.html:assets" --collect-all faster_whisper --collect-all ctranslate2 --collect-all tokenizers --collect-all huggingface_hub --collect-all googleapiclient --collect-all google_auth_oauthlib --collect-all google.auth --collect-all google.oauth2 --collect-all webview --hidden-import webview.platforms.cocoa --hidden-import soe_core --hidden-import soe_twitch_auto_ingest --hidden-import soe_clip_factory --hidden-import soe_learning --hidden-import soe_youtube_analytics --hidden-import soe_youtube_uploader --hidden-import soe_music_trends --hidden-import soe_automation --hidden-import soe_paths src/soe_app.py
+          test -d dist/SOE.app
+          APP_MACOS="dist/SOE.app/Contents/MacOS"
+          mkdir -p "$APP_MACOS/tools/ffmpeg" "$APP_MACOS/assets" "dist/SOE.app/Contents/Resources"
+          FFMPEG_PATH="$(node -e "process.stdout.write(require('$RUNNER_TEMP/soe-media-tools/node_modules/ffmpeg-static'))")"
+          FFPROBE_PATH="$(node -e "process.stdout.write(require('$RUNNER_TEMP/soe-media-tools/node_modules/@w6s/ffprobe-static').path)")"
+          test -x "$FFMPEG_PATH"
+          test -x "$FFPROBE_PATH"
+          cp "$FFMPEG_PATH" "$APP_MACOS/tools/ffmpeg/ffmpeg"
+          cp "$FFPROBE_PATH" "$APP_MACOS/tools/ffmpeg/ffprobe"
+          curl --fail --location --retry 3 "https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp_macos" --output "$APP_MACOS/tools/yt-dlp"
+          chmod +x "$APP_MACOS/tools/yt-dlp" "$APP_MACOS/tools/ffmpeg/ffmpeg" "$APP_MACOS/tools/ffmpeg/ffprobe"
+          cp assets/twitch_auto.html "$APP_MACOS/assets/twitch_auto.html"
+          cp THIRD_PARTY_NOTICES.txt "dist/SOE.app/Contents/Resources/THIRD_PARTY_NOTICES.txt"
+          codesign --force --deep --sign - dist/SOE.app
+          ditto -c -k --sequesterRsrc --keepParent dist/SOE.app "dist/SOE-macOS-${{ matrix.arch }}.zip"
+          shasum -a 256 "dist/SOE-macOS-${{ matrix.arch }}.zip" > "dist/SOE-macOS-${{ matrix.arch }}.zip.sha256"
+
+      - name: Add macOS app to the same release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          $current = if ("${{ github.event_name }}" -eq "workflow_run") {
-            "soe-build-${{ github.event.workflow_run.run_number }}"
-          } elseif ("${{ github.event_name }}" -eq "workflow_dispatch") {
-            "soe-manual-${{ github.run_number }}"
-          } else {
-            "${{ github.ref_name }}"
-          }
-          $tags = gh api --paginate "repos/$env:GITHUB_REPOSITORY/releases?per_page=100" --jq '.[].tag_name'
-          foreach ($tag in ($tags -split "`n" | Where-Object { $_ -match '^soe-(build|manual)-' -and $_ -ne $current })) {
-            gh release delete $tag --yes --cleanup-tag
-            if ($LASTEXITCODE -ne 0) { throw "Could not remove superseded release $tag." }
-          }
-          "Kept $current and removed superseded SOE releases." >> $env:GITHUB_STEP_SUMMARY
+          TAG_NAME="${{ github.event_name == 'workflow_run' && format('soe-build-{0}', github.event.workflow_run.run_number) || (github.event_name == 'workflow_dispatch' && format('soe-manual-{0}', github.run_number)) || github.ref_name }}"
+          gh release upload "$TAG_NAME" "dist/SOE-macOS-${{ matrix.arch }}.zip" "dist/SOE-macOS-${{ matrix.arch }}.zip.sha256" --clobber
