@@ -992,7 +992,7 @@ async function deleteOutput(encodedClipId){
   const d=await r.json();if(!r.ok)throw new Error(d.error||"Delete failed");
   selectedOutputId=null;el("studioEmptyViewer").hidden=false;
   el("studioClipTitle").textContent="No clip selected";el("studioClipMeta").textContent="";
-  el("studioClipReason").textContent="";el("studioClipBreakdown").textContent="";el("studioClipMusic").textContent="";el("studioClipQa").textContent="";
+  el("studioClipVisual").textContent="";el("studioClipReason").textContent="";el("studioClipBreakdown").textContent="";el("studioClipMusic").textContent="";el("studioClipQa").textContent="";
   el("studioClipActions").innerHTML="";el("studioPublishPackage").textContent="";
   showToast(d.message||"Finished SOE export deleted.","success");
   await loadOutputs(true);await loadPublishingQueue();
