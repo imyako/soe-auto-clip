@@ -281,7 +281,22 @@ jobs:
     permissions:
       contents: write
     steps:
+      - name: Confirm this build matches current main
+        id: gate
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT_SHA: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          set -euo pipefail
+          MAIN_SHA="$(gh api "repos/${{ github.repository }}/commits/main" --jq .sha)"
+          if [ "$MAIN_SHA" = "$EVENT_SHA" ]; then
+            echo "current=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "current=false" >> "$GITHUB_OUTPUT"
+            echo "Skipping release cleanup for stale build $EVENT_SHA; main is $MAIN_SHA."
+          fi
       - name: Remove superseded automated build releases
+        if: steps.gate.outputs.current == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
           CURRENT_TAG: ${{ format('soe-build-{0}', github.event.workflow_run.run_number) }}
