@@ -173,6 +173,45 @@ class DashboardApiSmokeTests(unittest.TestCase):
                 soe_server.STATE.clear()
                 soe_server.STATE.update(previous_state)
 
+    def test_cancel_process_registry_stops_every_registered_child(self) -> None:
+        class FakeProcess:
+            def __init__(self, pid):
+                self.pid = pid
+            def poll(self):
+                return None
+
+        first = FakeProcess(9101)
+        second = FakeProcess(9102)
+        with patch.object(soe_server, "ACTIVE_PROCESSES", {9101: first, 9102: second}), patch.object(
+            soe_server, "ACTIVE_PROCESS", None
+        ), patch.object(soe_server, "request_stop_process_tree") as stop_tree:
+            stopped = soe_server.request_stop_active_process()
+        self.assertEqual(stopped, 2)
+        self.assertEqual(
+            [call.args[0] for call in stop_tree.call_args_list],
+            [first, second],
+        )
+
+    def test_observer_removing_one_child_does_not_clear_another(self) -> None:
+        class FakeProcess:
+            def __init__(self, pid):
+                self.pid = pid
+            def poll(self):
+                return None
+
+        first = FakeProcess(9201)
+        second = FakeProcess(9202)
+        with patch.object(soe_server, "ACTIVE_PROCESSES", {}), patch.object(
+            soe_server, "ACTIVE_PROCESS", None
+        ):
+            soe_server.observe_active_process(first, True)
+            soe_server.observe_active_process(second, True)
+            soe_server.observe_active_process(first, False)
+            with patch.object(soe_server, "request_stop_process_tree") as stop_tree:
+                stopped = soe_server.request_stop_active_process()
+        self.assertEqual(stopped, 1)
+        stop_tree.assert_called_once_with(second)
+
     def test_invalid_automation_settings_are_rejected(self) -> None:
         body = json.dumps({"enabled": "yes", "interval_hours": 6}).encode("utf-8")
         request = Request(
