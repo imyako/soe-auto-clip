@@ -71,7 +71,7 @@ macOS support is for Apple Silicon only; Intel Macs are not supported. Packages 
 3. Review the dashboard and click **Scan** when you are ready.
 4. Open **SOE Editor Studio** to preview finished edits.
 5. Use **Reject**, **Delete**, or **Keep** on each clip. Delete is limited to SOE-generated exports and sidecars; original source files are left untouched.
-6. Check **SOE setup**. Creator-reaction exports require Ollama with the `qwen3.5:9b` vision model; the panel reports readiness and gives the exact one-time setup command. SOE refuses to export unverified gameplay as a creator reaction.
+6. Check **SOE setup**. Creator-reaction exports require Ollama with the `qwen3.5:9b` vision model; the panel reports readiness and offers **Set up Visual AI automatically**. After you install the Ollama desktop app once, SOE starts its local service, downloads the vision model with progress, and verifies it. SOE refuses to export unverified gameplay as a creator reaction.
 7. Connect YouTube only when you want channel publishing or analytics. New uploads default to Private; publishing remains subject to rights confirmation and final approval.
 
 ## How SOE is built
