@@ -82,6 +82,9 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid 
 footer{color:#9287a5}
 @media(max-width:760px){main{margin:18px auto}.hero{padding:20px}.studio-workspace{grid-template-columns:1fr}}
 @media(max-width:560px){.review-actions{grid-template-columns:repeat(3,minmax(0,1fr))}.review-actions button{font-size:11px;padding:10px 4px}}
+</style><style id="soe-no-motion">
+*,*::before,*::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}
+.panel:hover,.clip:hover,button:hover:not(:disabled){transform:none!important}
 </style></head><body>
 <header><div class="brand"><img class="logo" src="/brand.svg" alt="SOE Stream Optimization Engine logo"><div>SOE <span style="color:#b48aff">STREAM OPTIMIZATION ENGINE</span><div class="sub">RESEARCH · DISCOVER · EDIT · PUBLISH · LEARN</div></div></div><span id="conn" class="badge">Not connected</span></header>
 <div id="soeToast" class="soe-toast" role="status" aria-live="polite"></div><main>
@@ -441,7 +444,7 @@ async function refreshHealth(){
  try{
   const r=await fetch("/api/health",{cache:"no-store"});const d=await r.json();if(!r.ok)throw new Error(d.error||"Setup check failed");
   const tools=d.tools||{};
-  const row=(name,key)=>{const item=tools[key]||{};return (item.ready?"✓ ":"✕ ")+name+": "+(item.ready?"ready":"missing")+(item.path?" · "+item.path:"");};
+  const row=(name,key)=>{const item=tools[key]||{};return (item.ready?"✓ ":"✕ ")+name+": "+(item.ready?"ready":"missing")+(item.version?" · "+item.version:"")+(item.path?" · "+item.path:"");};
   const missing=Object.keys(tools).filter(key=>!tools[key]?.ready);
   el("setupHealth").textContent=(d.packaged?"SOE packaged app":"SOE development run")+" · "+d.platform+"\n"+
    row("YouTube discovery (yt-dlp)","yt_dlp")+"\\n"+row("JavaScript runtime (Deno)","deno")+"\\n"+row("Video encoder (FFmpeg)","ffmpeg")+"\\n"+
