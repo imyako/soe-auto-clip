@@ -22,7 +22,7 @@ def write_test_wav(path: Path) -> None:
 
 
 class AudioProfileBridgeTests(unittest.TestCase):
-    def test_numpy_fallback_returns_one_second_rms_and_peak_windows(self) -> None:
+    def test_standard_library_fallback_returns_one_second_rms_and_peak_windows(self) -> None:
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / "energy.wav"
             write_test_wav(path)
