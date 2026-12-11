@@ -14,6 +14,23 @@ class MusicSelectionTests(unittest.TestCase):
             with patch.object(factory, "MUSIC_ROOT", Path(folder)):
                 self.assertIsNone(factory.choose_music_track())
 
+    def test_volume_zero_disables_music_selection(self) -> None:
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            (root / "track.wav").write_bytes(b"audio placeholder")
+            prefs = root / "preferences.json"
+            prefs.write_text('{"music_volume": 0}', encoding="utf-8")
+            with patch.object(factory, "MUSIC_ROOT", root), patch.object(factory, "PREFERENCES_FILE", prefs):
+                self.assertEqual(factory.configured_music_volume(), 0.0)
+                self.assertIsNone(factory.choose_music_track())
+
+    def test_music_volume_is_clamped_to_safe_range(self) -> None:
+        with tempfile.TemporaryDirectory() as folder:
+            prefs = Path(folder) / "preferences.json"
+            prefs.write_text('{"music_volume": 0.9}', encoding="utf-8")
+            with patch.object(factory, "PREFERENCES_FILE", prefs):
+                self.assertEqual(factory.configured_music_volume(), 0.5)
+
     def test_selects_supported_audio_and_ignores_other_files(self) -> None:
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
