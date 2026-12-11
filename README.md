@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="assets/soe-readme-hero.svg" alt="SOE by YaKo — a static graphite and violet Stream Optimization Engine brand banner" width="100%" />
+<img src="assets/soe-readme-hero.svg" alt="SOE — A YaKo product, a static graphite and violet Stream Optimization Engine brand banner" width="100%" />
 
 <img src="assets/soe-mark.svg" alt="SOE mark" width="68" />
 
@@ -128,7 +128,7 @@ For the detailed setup and architecture notes, see [Development](docs/DEVELOPMEN
 
 <div align="center">
 
-**SOE** · Made by YaKo
+**SOE** · A YaKo product
 
 *Better moments. Better edits. A calmer creator workflow.*
 
