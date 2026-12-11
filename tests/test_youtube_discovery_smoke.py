@@ -28,6 +28,23 @@ class YouTubeDiscoverySmokeTests(unittest.TestCase):
         self.assertEqual(status, "network_limited")
         self.assertIn("target computer", message)
 
+    def test_windows_replacement_character_in_antibot_message_is_network_limited(self) -> None:
+        status, message = evaluate_discovery_result(
+            1,
+            "",
+            "ERROR: Sign in to confirm you\ufffdre not a bot.",
+        )
+        self.assertEqual(status, "network_limited")
+        self.assertIn("target computer", message)
+
+    def test_literal_escaped_replacement_sequence_is_network_limited(self) -> None:
+        status, _ = evaluate_discovery_result(
+            1,
+            "",
+            r"ERROR: Sign in to confirm you\ufffdre not a bot.",
+        )
+        self.assertEqual(status, "network_limited")
+
     def test_rate_limit_is_network_limited(self) -> None:
         status, _ = evaluate_discovery_result(1, "", "HTTP Error 429: Too Many Requests")
         self.assertEqual(status, "network_limited")
