@@ -751,7 +751,7 @@ def caption_evidence_from_ocr(results: list[tuple[list[Any] | None, int]], frame
         for detection in detections:
             try:
                 box, text, confidence = detection
-                normalized = re.sub(r"\\s+", " ", str(text)).strip()
+                normalized = re.sub(r"\s+", " ", str(text)).strip()
                 center_y = sum(float(point[1]) for point in box) / len(box)
                 if (
                     len(normalized) >= 6
