@@ -5,6 +5,7 @@ import hashlib
 import json
 import os
 import subprocess
+import sys
 import tempfile
 import urllib.request
 from pathlib import Path
@@ -80,7 +81,7 @@ def update_if_needed(install_root: Path) -> None:
 
 
 def main() -> int:
-    install_root = Path(__file__).resolve().parent
+    install_root = Path(sys.executable).resolve().parent if getattr(sys, "frozen", False) else Path(__file__).resolve().parent
     app = install_root / "SOE.exe"
     data_root = Path(os.environ.get("LOCALAPPDATA", str(Path.home() / "AppData" / "Local"))) / "YaKo" / "SOE"
     try:
