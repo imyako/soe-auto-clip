@@ -117,15 +117,22 @@ def upload_one(service, item: dict[str, Any], privacy: str) -> str:
 
 
 def load_upload_settings() -> dict[str, Any]:
-    defaults = {"auto_upload": True, "privacy": "private"}
+    defaults = {"auto_upload": True, "privacy": "private", "music_mode": "shorts_library"}
     try:
         stored = json.loads(SETTINGS_FILE.read_text(encoding="utf-8"))
         if isinstance(stored, dict):
             defaults.update(stored)
     except (OSError, json.JSONDecodeError):
         pass
+    try:
+        preferences = json.loads((REVIEW_DIR / "preferences.json").read_text(encoding="utf-8"))
+        defaults["music_mode"] = preferences.get("music_mode", "shorts_library")
+    except (OSError, json.JSONDecodeError, AttributeError):
+        pass
     if defaults.get("privacy") not in {"private", "unlisted", "public"}:
         defaults["privacy"] = "private"
+    if defaults.get("music_mode") not in {"shorts_library", "local", "original"}:
+        defaults["music_mode"] = "shorts_library"
     defaults["auto_upload"] = bool(defaults.get("auto_upload", True))
     return defaults
 
@@ -148,6 +155,13 @@ def upload_queue_worker(status_callback=None, connect_event=None) -> None:
         connect_requested = bool(connect_event and connect_event.is_set())
         if connect_requested:
             connect_event.clear()
+        if settings["music_mode"] == "shorts_library" and not connect_requested:
+            report(f"{len(jobs)} upload job(s) held. Official Shorts-library mode requires adding the licensed song in YouTube before publishing.")
+            if connect_event:
+                connect_event.wait(8)
+            else:
+                time.sleep(8)
+            continue
         if not settings["auto_upload"] and not connect_requested:
             report(f"Automatic uploads are paused. {len(jobs)} clip(s) waiting.")
             if connect_event:
@@ -180,7 +194,10 @@ def upload_queue_worker(status_callback=None, connect_event=None) -> None:
             continue
 
         if connect_requested:
-            report("YouTube channel authorization is complete. SOE is ready for automatic uploads.")
+            report("YouTube channel authorization is complete.")
+        if load_upload_settings()["music_mode"] == "shorts_library":
+            report("Official Shorts-library mode is active. SOE keeps edited clips ready for the Shorts audio picker and will not upload a version without your selected song.")
+            continue
 
         for job in jobs:
             item = {}
