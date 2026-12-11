@@ -287,10 +287,12 @@ fn build_candidate_windows(input: &Value) -> Result<Value, String> {
         .unwrap_or(0.0)
         .max(0.0);
 
-    // The audio baseline is constant for a recording. Sort once, rather than
-    // sorting the complete RMS profile again for every candidate window.
-    rms.sort_by(f64::total_cmp);
-    let median = if rms.is_empty() { 0.0 } else { rms[rms.len() / 2] };
+    // The audio baseline is constant for a recording. Sort a copy once, rather
+    // than sorting the complete RMS profile again for every candidate window.
+    // Keep the original RMS order intact because each window indexes by time.
+    let mut sorted_rms = rms.clone();
+    sorted_rms.sort_by(f64::total_cmp);
+    let median = if sorted_rms.is_empty() { 0.0 } else { sorted_rms[sorted_rms.len() / 2] };
 
     let hop = (clip_seconds / 3).clamp(10, 18) as usize;
     let last_start = (duration - clip_seconds as f64).trunc().max(0.0) as usize;
@@ -316,10 +318,10 @@ fn build_candidate_windows(input: &Value) -> Result<Value, String> {
                 break;
             }
             if segment.1 > start && !segment.2.trim().is_empty() {
-                transcript_parts.push(segment.2.trim());
+                transcript_parts.push(segment.2.as_str());
             }
         }
-        let transcript = transcript_parts.join(" ");
+        let transcript = transcript_parts.join(" ").trim().to_string();
         let scene_left = scene_times.partition_point(|value| *value <= start);
         let scene_right = scene_times.partition_point(|value| *value < end);
         let cuts = scene_right.saturating_sub(scene_left);
@@ -379,9 +381,9 @@ fn build_candidate_windows(input: &Value) -> Result<Value, String> {
 fn read_json_stdin() -> Result<Value, String> {
     let mut input = String::new();
     io::stdin().read_to_string(&mut input)
-        .map_err(|error| format!("could not read score-candidates input: {error}"))?;
+        .map_err(|error| format!("could not read JSON input: {error}"))?;
     serde_json::from_str(&input)
-        .map_err(|error| format!("invalid score-candidates JSON: {error}"))
+        .map_err(|error| format!("invalid JSON input: {error}"))
 }
 
 
@@ -522,6 +524,23 @@ mod tests {
         assert_eq!(result.as_array().unwrap().len(), 3);
         assert!(result[0]["audio_score"].as_f64().unwrap() > 0.0);
         assert!(result[0]["reason"].as_str().unwrap().contains("strong audio events"));
+    }
+
+
+    #[test]
+    fn build_candidate_windows_keeps_audio_rms_in_time_order() {
+        let mut rms = vec![10.0; 70];
+        rms[30] = 100.0;
+        let input = serde_json::json!({
+            "duration": 70.0,
+            "clip_seconds": 45,
+            "segments": [],
+            "scene_times": [],
+            "audio_profile": {"rms": rms, "p90": 10.0}
+        });
+        let result = build_candidate_windows(&input).unwrap();
+        assert_eq!(result.as_array().unwrap().len(), 3);
+        assert!(result[1]["audio_score"].as_f64().unwrap() > 12.0);
     }
 
     #[test]
