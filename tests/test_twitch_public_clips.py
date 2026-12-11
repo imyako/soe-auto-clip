@@ -8,6 +8,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from unittest.mock import patch
 import subprocess
+import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
@@ -113,10 +114,6 @@ class PublicTwitchClipSourceTests(unittest.TestCase):
         self.assertIn("/clip/PublicSlug-recent-1", clips[0]["url"])
 
     def test_public_clip_download_uses_yt_dlp_clip_url_without_editor_endpoint(self) -> None:
-        with io.BytesIO() as temp:
-            pass
-        target_dir = Path(__file__).resolve().parent / "_unused_test_clip_target"
-        target = target_dir / "public_twitch_clip.mp4"
         clip = {
             "url": "https://www.twitch.tv/publiccreator/clip/PublicSlug-123",
         }
@@ -127,7 +124,8 @@ class PublicTwitchClipSourceTests(unittest.TestCase):
             output.write_bytes(b"x" * 90_000)
             return subprocess.CompletedProcess(command, 0, "", "")
 
-        try:
+        with tempfile.TemporaryDirectory() as folder:
+            target = Path(folder) / "public_twitch_clip.mp4"
             with patch.object(backend, "yt_dlp_command", return_value=["yt-dlp"]), patch.object(
                 backend, "run_cancellable", side_effect=fake_run
             ) as run:
@@ -140,12 +138,6 @@ class PublicTwitchClipSourceTests(unittest.TestCase):
             self.assertNotIn("clips/downloads", command)
             self.assertEqual(run.call_args.kwargs["timeout"], 120)
             self.assertTrue(target.is_file())
-        finally:
-            target.unlink(missing_ok=True)
-            try:
-                target_dir.rmdir()
-            except OSError:
-                pass
 
 
 if __name__ == "__main__":
