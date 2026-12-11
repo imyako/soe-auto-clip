@@ -63,6 +63,7 @@ YOUTUBE_CONNECT_REQUEST = threading.Event()
 YOUTUBE_CLIENT_FILE = ROOT / "youtube_client_secret.json"
 YOUTUBE_TOKEN_FILE = REVIEW_DIR / "youtube_token.json"
 AUTOMATION_SETTINGS_FILE = REVIEW_DIR / "automation_settings.json"
+UPDATE_SETTINGS_FILE = REVIEW_DIR / "update_settings.json"
 AUTO_SCAN_WAKE = threading.Event()
 
 # Shared dashboard/scan state. The HTTP status endpoint and scan worker both
@@ -1044,6 +1045,10 @@ class Handler(BaseHTTPRequestHandler):
             summary["youtube_analytics"] = analytics_summary()
             self.send_json(200, summary)
             return
+        if parsed.path == "/api/update-settings":
+            settings = load_json(UPDATE_SETTINGS_FILE, {"enabled": True})
+            self.send_json(200, {"enabled": settings.get("enabled") is not False})
+            return
         if parsed.path == "/api/automation":
             settings = load_automation_settings(AUTOMATION_SETTINGS_FILE)
             with LOCK:
@@ -1208,6 +1213,22 @@ class Handler(BaseHTTPRequestHandler):
             self.send_json(400, {"error": str(exc)})
             return
         path = urllib.parse.urlparse(self.path).path
+        if path == "/api/update-settings":
+            enabled = data.get("enabled")
+            if not isinstance(enabled, bool):
+                self.send_json(400, {"error": "The automatic update setting must be true or false."})
+                return
+            save_json(UPDATE_SETTINGS_FILE, {"enabled": enabled})
+            self.send_json(200, {
+                "ok": True,
+                "enabled": enabled,
+                "message": (
+                    "Windows automatic updates are enabled."
+                    if enabled else
+                    "Automatic updates are paused. You can install a previous release without SOE immediately upgrading itself."
+                ),
+            })
+            return
         if path == "/api/automation":
             try:
                 settings = normalize_automation_settings({
