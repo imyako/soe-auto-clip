@@ -107,8 +107,10 @@ async function refreshStatus(){
   el("conn").textContent=s.connected?`Connected: ${s.login||"Twitch"}`:"Not connected";
   el("uploadInfo").textContent=s.state.youtube_upload_status||"Waiting for YouTube upload status…";
   el("status").textContent=`${s.state.message}\n\nPublic videos/clips found: ${s.state.found||0}\nDownloaded: ${s.state.downloaded||0}\nEdited: ${s.state.processed||0}\nTwitch: ${s.connected?"connected (optional source)":"not connected (optional)"}\nLast updated: ${s.state.updated_at?new Date(s.state.updated_at).toLocaleString():"—"}${s.state.errors?.length?"\n\nNotes:\n"+s.state.errors.join("\n"):""}`;
-  el("scan").disabled=["running","searching","downloading","processing"].includes(s.state.status);el("cancel").disabled=!el("scan").disabled;
-  if(!el("scan").disabled)el("scan").textContent="↻ Scan and edit now";
+  const activeScan=["running","searching","downloading","processing","cancelling"].includes(s.state.status);
+  el("scan").disabled=activeScan;
+  el("cancel").disabled=!activeScan||s.state.status==="cancelling";
+  if(!activeScan)el("scan").textContent="↻ Scan and edit now";
   await loadClips();await loadOutputs();
  }catch(e){el("status").textContent="Could not connect to SOE: "+e.message}
 }
