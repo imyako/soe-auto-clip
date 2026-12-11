@@ -4,7 +4,7 @@
 #define MyAppVersion GetEnv("SOE_VERSION")
 
 [Setup]
-AppId={{9DCA8D6B-72DB-4C1C-89BE-1B0E0C43FA71}
+AppId={{9DCA8D6B-72DB-4C1C-89BE-1B0E0C43FA71}}
 AppName={#MyAppName}
 AppVersion={#MyAppVersion}
 AppPublisher={#MyAppPublisher}
@@ -31,8 +31,8 @@ Source: "..\dist\SOE.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\dist\SOE-Updater.exe"; DestDir: "{app}"; Flags: ignoreversion onlyifdoesntexist
 Source: "..\dist\SOE-release.txt"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\dist\tools\yt-dlp.exe"; DestDir: "{app}\tools"; Flags: ignoreversion
-Source: "..\dist\tools\ffmpeg\ffmpeg.exe"; DestDir: "{app}\tools\ffmpeg"; Flags: ignoreversion
-Source: "..\dist\tools\ffmpeg\ffprobe.exe"; DestDir: "{app}\tools\ffmpeg"; Flags: ignoreversion
+Source: "..\dist\tools\ffmpeg\*"; DestDir: "{app}\tools\ffmpeg"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "..\THIRD_PARTY_NOTICES.txt"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]
 Name: "{autoprograms}\YaKo\SOE Auto-Clip"; Filename: "{app}\{#MyAppExeName}"; WorkingDir: "{app}"
