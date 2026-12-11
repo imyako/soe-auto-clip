@@ -90,6 +90,25 @@ class DiscoveryTests(unittest.TestCase):
         self.assertEqual(diagnostics['stale_filtered'], 0)
         self.assertEqual(diagnostics['missing_date_filtered'], 0)
 
+    def test_date_sorted_manual_search_ranks_newer_uploads_first(self):
+        today = datetime.now(timezone.utc).strftime("%Y%m%d")
+        yesterday = (datetime.now(timezone.utc) - timedelta(days=1)).strftime("%Y%m%d")
+        entries = [
+            {"id": "oldvideo12345", "title": "GTA 6 older chase", "duration": 40, "upload_date": yesterday, "view_count": 50000},
+            {"id": "newvideo12345", "title": "GTA 6 newest chase", "duration": 42, "upload_date": today, "view_count": 500},
+        ]
+        completed = subprocess.CompletedProcess(["yt-dlp"], 0, json.dumps({"entries": entries}), "")
+        with (
+            patch.object(backend, "yt_dlp_command", return_value=["yt-dlp"]),
+            patch.object(backend, "youtube_runtime_args", return_value=["--js-runtimes", "deno:/app/tools/deno"]),
+            patch.object(backend, "run_cancellable", return_value=completed),
+        ):
+            results = backend.search_youtube("GTA 6 chase", sort_by="date")
+        self.assertEqual(
+            [item["external_id"] for item in results],
+            ["newvideo12345", "oldvideo12345"],
+        )
+
     def test_search_excludes_uploads_older_than_thirty_days_and_missing_dates(self):
         recent_date = datetime.now(timezone.utc).strftime("%Y%m%d")
         stale_date = (datetime.now(timezone.utc) - timedelta(days=45)).strftime("%Y%m%d")

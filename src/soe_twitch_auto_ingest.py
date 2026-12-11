@@ -588,6 +588,12 @@ def search_youtube_with_diagnostics(
             "discovered_at": datetime.now(timezone.utc).isoformat()
         })
 
+    # yt-dlp's portable search extractor returns relevance order even when
+    # callers request newest-first. Apply the selected ordering locally so
+    # both the automatic scan and manual research endpoint behave consistently.
+    if sort_by == "date":
+        found.sort(key=lambda item: str(item.get("published_at") or ""), reverse=True)
+
     warning = None
     if result.returncode != 0:
         warning = (result.stderr or f"yt-dlp exited with code {result.returncode}.").strip()[-500:]
