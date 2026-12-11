@@ -14,8 +14,10 @@ permissions:
 
 # New main-branch validations supersede stale desktop builds.
 concurrency:
-  group: soe-release-pipeline
-  cancel-in-progress: true
+  # Isolate workflow_run events so stale or failed validations cannot cancel
+  # a valid desktop package already building for another commit.
+  group: soe-release-${{ github.event.workflow_run.id || github.run_id }}
+  cancel-in-progress: false
 
 jobs:
   package:
