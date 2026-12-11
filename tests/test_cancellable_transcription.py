@@ -83,9 +83,9 @@ class CancellableTranscriptionTests(unittest.TestCase):
         def cancel_before_second_window() -> None:
             nonlocal checks
             checks += 1
-            # Checks: start model, first window, yielded segment, end first window,
-            # then the next window. Stop before its transcribe() call.
-            if checks == 5:
+            # Checks: model setup, before and after decode, first window,
+            # yielded segment, and end of the first window. Stop before the next window.
+            if checks == 6:
                 raise InterruptedError("Scan cancelled by user.")
 
         with patch.dict(sys.modules, self.fake_modules), patch(
