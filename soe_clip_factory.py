@@ -809,6 +809,21 @@ def write_report(candidates: list[Candidate], path: Path) -> None:
 
 
 
+def write_processing_error(out_dir: Path, source_name: str, exc: BaseException) -> None:
+    """Persist the actual editor failure beside the source's output folder."""
+    try:
+        out_dir.mkdir(parents=True, exist_ok=True)
+        detail = f"{type(exc).__name__}: {exc}"
+        if isinstance(exc, subprocess.CalledProcessError):
+            detail += "\\n" + (exc.stderr or exc.stdout or "")[-6000:]
+        (out_dir / "processing_error.txt").write_text(
+            f"SOE could not process {source_name}\\n{detail}\\n",
+            encoding="utf-8"
+        )
+    except OSError:
+        pass
+
+
 def process_twitch_clip(video: Path, broadcaster_name: str, clip_id: str,
                         source_url: str = "", source_title: str = "",
                         source_platform: str = "Twitch") -> bool:
@@ -825,7 +840,9 @@ def process_twitch_clip(video: Path, broadcaster_name: str, clip_id: str,
     out_dir.mkdir(parents=True, exist_ok=True)
     duration = ffprobe_duration(video)
     if duration < 5 or duration > 65:
-        print(f"Skipping {source_platform} clip with unsupported duration: {duration:.1f}s")
+        reason = RuntimeError(f"Unsupported short-source duration: {duration:.1f}s (supported range: 5–65s).")
+        write_processing_error(out_dir, video.name, reason)
+        print(str(reason))
         return False
 
     try:
@@ -884,7 +901,8 @@ def process_twitch_clip(video: Path, broadcaster_name: str, clip_id: str,
         print(f"Created vertical GTA/gaming short: {output_path}")
         return True
     except Exception as exc:
-        print(f"Could not polish {source_platform} clip {clip_id}: {exc}")
+        write_processing_error(out_dir, video.name, exc)
+        print(f"Could not polish {source_platform} clip {clip_id}: {type(exc).__name__}: {exc}")
         return False
 
 
@@ -1007,13 +1025,16 @@ def process_video(video: Path, clip_seconds: int = DEFAULT_CLIP_SECONDS,
         return True
 
     except FileNotFoundError as exc:
+        write_processing_error(out_dir, video.name, exc)
         print(f"Required program not found: {exc}")
         print("Check that FFmpeg and FFprobe are installed and on PATH.")
     except subprocess.CalledProcessError as exc:
+        write_processing_error(out_dir, video.name, exc)
         print("A video-processing command failed:")
         print((exc.stderr or str(exc))[-2500:])
     except Exception as exc:
-        print(f"SOE could not process {video.name}: {exc}")
+        write_processing_error(out_dir, video.name, exc)
+        print(f"SOE could not process {video.name}: {type(exc).__name__}: {exc}")
     return False
 
 
