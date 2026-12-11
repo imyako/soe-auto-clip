@@ -451,13 +451,13 @@ async function refreshHealth(){
  try{
   const r=await fetch("/api/health",{cache:"no-store"});const d=await r.json();if(!r.ok)throw new Error(d.error||"Setup check failed");
   const tools=d.tools||{};
-  const row=(name,key)=>{const item=tools[key]||{};return (item.ready?"✓ ":"✕ ")+name+": "+(item.ready?"ready":"missing")+(item.version?" · "+item.version:"")+(item.path?" · "+item.path:"");};
+  const row=(name,key)=>{const item=tools[key]||{};return (item.ready?"✓ ":"✕ ")+name+": "+(item.ready?"runnable":"unavailable")+(item.version?" · "+item.version:"")+(item.error?" · "+item.error:"")+(item.path?" · "+item.path:"");};
   const missing=Object.keys(tools).filter(key=>!tools[key]?.ready);
   el("setupHealth").textContent=(d.packaged?"SOE packaged app":"SOE development run")+" · "+d.platform+"\n"+
    row("YouTube discovery (yt-dlp)","yt_dlp")+"\n"+row("JavaScript runtime (Deno)","deno")+"\n"+row("Video encoder (FFmpeg)","ffmpeg")+"\n"+
    row("Media validator (FFprobe)","ffprobe")+"\n"+
    "Native engine: "+(d.core?.backend||"unknown")+(d.core?.version?" v"+d.core.version:"")+"\n"+
-   "SOE data: "+d.data_dir+"\n"+(missing.length?"\nMissing bundled tools: "+missing.join(", ")+". Re-download the matching Mac build.":"\nBundled tools are present. No separate dependency installer is required.")+
+   "SOE data: "+d.data_dir+"\n"+(missing.length?"\nBundled tools that failed runtime checks: "+missing.join(", ")+". Re-download the matching Mac build if the error indicates a missing or damaged executable.":"\nAll four bundled executables started successfully.")+
    "\n"+(d.first_run_note||"")+"\nDiagnostics: "+(d.log_file||"SOE logs");
  }catch(e){el("setupHealth").textContent="Could not run SOE setup check: "+e.message}
 }
@@ -498,7 +498,7 @@ async function refreshStatus(){
 
 
   const discovery=s.state.youtube_discovery_diagnostics||{};
-  const discoverySummary=Object.keys(discovery).length ? "\nYouTube discovery: "+(discovery.queries||0)+" queries · "+(discovery.entries_seen||0)+" raw entries · "+(discovery.accepted||0)+" eligible GTA VI candidates · "+(discovery.title_filtered||0)+" title-filtered." : "";
+  const discoverySummary=Object.keys(discovery).length ? "\nYouTube discovery: "+(discovery.queries||0)+" successful queries, "+(discovery.failed_queries||0)+" failed · "+(discovery.entries_seen||0)+" raw entries · "+(discovery.accepted||0)+" eligible GTA VI candidates · "+(discovery.invalid_id||0)+" invalid IDs · "+(discovery.duration_filtered||0)+" duration-filtered · "+(discovery.title_filtered||0)+" title-filtered." : "";
   el("status").textContent=`${s.state.message}\n\nPublic videos/clips found: ${s.state.found||0}\nDownloaded: ${s.state.downloaded||0}\nEdited: ${s.state.processed||0}${discoverySummary}\nTwitch: ${s.connected?"connected (optional source)":"not connected (optional)"}\nLast updated: ${s.state.updated_at?new Date(s.state.updated_at).toLocaleString():"—"}${s.state.errors?.length?"\n\nNotes:\n"+s.state.errors.join("\n"):""}`;
   const activeScan=["running","searching","downloading","processing","cancelling"].includes(s.state.status);
   el("scan").disabled=activeScan;
