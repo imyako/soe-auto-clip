@@ -1703,12 +1703,16 @@ def write_report(candidates: list[Candidate], path: Path) -> None:
         writer = csv.writer(handle)
         writer.writerow([
             "rank", "start_seconds", "end_seconds", "editorial_potential",
-            "heuristic_score", "local_ai_score", "audio_event_score", "ai_score_breakdown", "reason", "transcript"
+            "heuristic_score", "local_ai_score", "audio_event_score",
+            "visual_category", "visual_confidence", "visual_reason",
+            "ai_score_breakdown", "reason", "transcript"
         ])
         for rank, c in enumerate(candidates, 1):
             writer.writerow([
                 rank, round(c.start, 2), round(c.end, 2), c.final_score,
-                c.heuristic_score, c.ai_score, c.audio_score, json.dumps(c.score_breakdown, ensure_ascii=False), c.reason, c.transcript
+                c.heuristic_score, c.ai_score, c.audio_score,
+                c.visual_category, c.visual_confidence, c.visual_reason,
+                json.dumps(c.score_breakdown, ensure_ascii=False), c.reason, c.transcript
             ])
 
 
