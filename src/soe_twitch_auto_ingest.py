@@ -1895,6 +1895,9 @@ class Handler(BaseHTTPRequestHandler):
             summary = learning_summary()
             summary["youtube_analytics"] = analytics_summary()
             summary["snapshots"] = list_learning_snapshots()
+            from soe_agents import role_feedback_summary
+            from soe_learning import load_profile
+            summary["agent_feedback"] = role_feedback_summary(load_profile())
             self.send_json(200, summary)
             return
         if parsed.path == "/api/skills":
@@ -2175,6 +2178,7 @@ class Handler(BaseHTTPRequestHandler):
                             "visual_category": record.get("visual_category") or "unverified",
                             "visual_confidence": record.get("visual_confidence") or 0,
                             "visual_reason": record.get("visual_reason") or "",
+                            "agent_reviews": record.get("agent_reviews") or [],
                             "facecam": record.get("facecam") or {},
                             "reaction_timeline": record.get("reaction_timeline") or [],
                             "music": record.get("music") or render_report.get("music") or {},
@@ -2514,9 +2518,12 @@ class Handler(BaseHTTPRequestHandler):
                 self.send_json(400, {"error": "Clip tags must be a list."})
                 return
             try:
+                clip_id = data.get("clip_id")
+                clip = find_output_clip(str(clip_id)) if clip_id else None
                 result = record_feedback(
                     tags, choice, str(data.get("reason", "")),
-                    clip_id=data.get("clip_id")
+                    clip_id=clip_id,
+                    agent_reviews=clip["record"].get("agent_reviews", []) if clip else None,
                 )
             except ValueError as exc:
                 self.send_json(400, {"error": str(exc)})

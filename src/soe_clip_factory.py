@@ -77,6 +77,7 @@ class Candidate:
     visual_category: str = "unverified"
     visual_confidence: float = 0.0
     visual_reason: str = ""
+    agent_reviews: list[dict[str, Any]] = field(default_factory=list)
 
 
 
@@ -961,6 +962,7 @@ def ask_ollama_to_rank(
         candidate.visual_category = "unverified"
         candidate.visual_confidence = 0.0
         candidate.visual_reason = ""
+        candidate.agent_reviews = []
 
     if video is None:
         print("Visual editorial review skipped: no source video was supplied.")
@@ -995,8 +997,12 @@ def ask_ollama_to_rank(
             print(f"[SOE skills] Using built-in editorial rubric: {exc}")
             editorial_skills = ""
 
+        from soe_agents import assessment, index_rankings, independent_review, select_review_model, feedback_context
+        from soe_learning import load_profile
+        from soe_skills import load_skill
+        profile = load_profile()
         prompt = (
-            editorial_skills + "\n\n"
+            editorial_skills + "\n" + feedback_context(profile, "primary_editor", OLLAMA_MODEL) + "\n\n"
             "You are SOE's GTA VI short-form visual editor. Judge the actual video moments, "
             "not keyword matches or transcript phrasing. You receive one storyboard contact "
             "sheet: each labeled CANDIDATE card contains four chronological frames sampled "
@@ -1043,16 +1049,16 @@ def ask_ollama_to_rank(
             f"{len(review_candidates)} GTA highlight candidates..."
         )
         result = _post_ollama_request(body)
-        raw = result.get("response", "{}")
-        parsed = json.loads(raw)
         by_id = {candidate.index: candidate for candidate in review_candidates}
-        for item in parsed.get("rankings", []):
-            candidate = by_id.get(int(item.get("id", -1)))
+        for candidate_id, item in index_rankings(result).items():
+            candidate = by_id.get(candidate_id)
             if candidate is None:
                 continue
             category = str(item.get("visual_category") or "unrelated_or_unclear").strip().lower()
-            confidence = max(0.0, min(1.0, float(item.get("visual_confidence") or 0.0)))
-            keep = item.get("keep") is True
+            primary_review = assessment(item, OLLAMA_MODEL, "primary_editor")
+            candidate.agent_reviews = [primary_review]
+            confidence = primary_review["confidence"]
+            keep = primary_review["approved"]
             visual_reason = str(item.get("visual_reason") or item.get("reason") or "").strip()[:240]
             if category not in VISUAL_ACCEPT_CATEGORIES or not keep or confidence < 0.58:
                 candidate.visual_category = "rejected"
@@ -1102,9 +1108,30 @@ def ask_ollama_to_rank(
                 f"{category.replace('_', ' ')}: {visual_reason}; "
                 + str(item.get("reason") or candidate.reason)[:180]
             )[:420]
+        eligible = [row for row in compact if visual_candidate_is_acceptable(by_id[row["id"]])]
+        if eligible:
+            check_process_cancelled()
+            reviewer = select_review_model(OLLAMA_MODEL, OLLAMA_URL)
+            second = independent_review(
+                primary=OLLAMA_MODEL, reviewer=reviewer, candidates=eligible,
+                image_data=image_data, call=_post_ollama_request,
+                skill=load_skill("independent-reaction-verification"),
+                memory=feedback_context(profile, "independent_reviewer", reviewer),
+            )
+            for row in eligible:
+                candidate = by_id[row["id"]]
+                review = second[row["id"]]
+                candidate.agent_reviews.append(review)
+                if not review["approved"]:
+                    candidate.visual_category = "rejected"
+                    candidate.final_score = 0.0
+                    candidate.visual_reason = "Independent reviewer veto: " + (review["reason"] or "Missing or insufficient evidence.")
+                else:
+                    candidate.visual_confidence = min(candidate.visual_confidence, review["confidence"])
+                    candidate.reason = (candidate.reason + " · Independent reaction check passed.")[:420]
     except InterruptedError:
         raise
-    except (urllib.error.URLError, TimeoutError, ValueError, KeyError, TypeError, RuntimeError, OSError) as exc:
+    except (urllib.error.URLError, TimeoutError, ValueError, KeyError, TypeError, RuntimeError, OSError, AttributeError) as exc:
         print(f"Visual AI review unavailable; SOE will not auto-export unverified moments. ({exc})")
         for candidate in candidates:
             candidate.visual_category = "unverified"
@@ -1879,8 +1906,7 @@ def process_twitch_clip(
         check_process_cancelled()
         if not visual_candidate_is_acceptable(candidate):
             raise RuntimeError(
-                "SOE skipped this source: the sampled frames did not verify a strong gameplay, "
-                "comedy, story-payoff, or creator-reaction moment."
+                "SOE skipped this source: the reviewers did not verify a genuine creator reaction."
             )
         apply_review_preferences([candidate])
         check_process_cancelled()
@@ -1930,6 +1956,7 @@ def process_twitch_clip(
                 "visual_category": candidate.visual_category,
                 "visual_confidence": candidate.visual_confidence,
                 "visual_reason": candidate.visual_reason,
+                "agent_reviews": candidate.agent_reviews,
                 "reaction_timeline": reaction_timeline_markers(words, 0.0, duration),
                 "music": (
                     json.loads(output_path.with_suffix(".render.json").read_text(encoding="utf-8")).get("music", {})
@@ -2129,6 +2156,7 @@ def process_video(video: Path, clip_seconds: int = DEFAULT_CLIP_SECONDS,
                     "visual_category": clip.visual_category,
                     "visual_confidence": clip.visual_confidence,
                     "visual_reason": clip.visual_reason,
+                    "agent_reviews": clip.agent_reviews,
                     "reaction_timeline": reaction_timeline_markers(words, clip.start, clip.end),
                     "music": (
                         json.loads(path.with_suffix(".render.json").read_text(encoding="utf-8")).get("music", {})

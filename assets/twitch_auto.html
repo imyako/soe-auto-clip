@@ -379,6 +379,7 @@ footer{color:#a79db8}
   <div class="inspector-block"><div class="inspector-label">Reaction timeline</div><div id="studioReactionTimeline" class="reaction-timeline-empty">Select a clip to inspect detected reaction moments.</div></div>
   <div class="inspector-block"><div class="inspector-label">Creator speech evidence</div><div id="studioReactionSpeech" class="inspector-value">Transcript evidence appears when a clip is selected.</div></div>
   <div class="inspector-block"><div class="inspector-label">Visual editorial check</div><div id="studioClipVisual" class="inspector-value">Creator-reaction verification and confidence appear with reviewed clips.</div></div>
+  <div class="inspector-block"><div class="inspector-label">AI team review</div><div id="studioAgentReviews" class="inspector-value">Independent review evidence appears with new exports.</div></div>
   <div class="inspector-block"><div class="inspector-label">AI editorial reasoning</div><div id="studioClipReason" class="inspector-value">Waiting for a clip selection.</div></div>
   <div class="inspector-block"><div class="inspector-label">AI scorecard</div><div id="studioClipBreakdown" class="inspector-value">Dimension scores appear when available.</div></div>
   <div class="inspector-block"><div class="inspector-label">Soundtrack &amp; audio QA</div><div id="studioClipMusic" class="inspector-value">Music diagnostics appear with new exports.</div></div>
@@ -1000,6 +1001,8 @@ function selectOutput(encodedClipId){
    ? visualCategory+" · "+Math.round(visualConfidence*100)+"% confidence"+(clip.visual_reason?"\n"+clip.visual_reason:"")+
      (facecam.detected?"\nVerified creator facecam inset added.":"\nFacecam verification unavailable for this older clip.")
    : "No visual editorial check is stored for this older export.";
+ const reviews=Array.isArray(clip.agent_reviews)?clip.agent_reviews:[];
+ el("studioAgentReviews").textContent=reviews.length?reviews.map(x=>`${x.role}: ${x.model} · ${x.approved?"passed":"rejected"} · ${Math.round(Number(x.confidence||0)*100)}%\n${x.reason||""}`).join("\n\n")+(new Set(reviews.map(x=>x.model)).size>1?"\nDistinct model families configured; compare verdicts.":"\nSame-model second opinion; install a second vision model for diversity."):"No AI team review stored for this older export.";
  el("studioClipReason").textContent=clip.reason||"No editorial explanation was saved for this export.";
  const breakdown=clip.score_breakdown||{};
  const scoreLabels={hook:"Hook",context:"Context",build:"Build",payoff:"Payoff",emotion:"Emotion",standalone:"Standalone",pacing:"Pacing",integrity:"Integrity",evidence:"Evidence"};
@@ -1060,7 +1063,7 @@ async function loadOutputs(force=false){
   else if(clips.length&&clips[0].clip_id)selectOutput(encodeURIComponent(String(clips[0].clip_id)));
   else{
    selectedOutputId=null;const player=el("studioPlayer");player.pause();player.removeAttribute("src");delete player.dataset.clipId;player.classList.remove("is-loaded");player.load();
-   el("studioEmptyViewer").hidden=false;el("studioClipTitle").textContent="No clip selected";el("studioClipMeta").textContent="SOE has not exported a clip yet.";el("studioReactionTimeline").className="reaction-timeline-empty";el("studioReactionTimeline").textContent="Select a clip to inspect detected reaction moments.";el("studioReactionSpeech").textContent="Transcript evidence appears when a clip is selected.";el("studioClipVisual").textContent="";el("studioClipReason").textContent="";el("studioClipBreakdown").textContent="";el("studioClipMusic").textContent="";el("studioClipQa").textContent="";el("studioClipActions").innerHTML="";
+   el("studioEmptyViewer").hidden=false;el("studioClipTitle").textContent="No clip selected";el("studioClipMeta").textContent="SOE has not exported a clip yet.";el("studioReactionTimeline").className="reaction-timeline-empty";el("studioReactionTimeline").textContent="Select a clip to inspect detected reaction moments.";el("studioReactionSpeech").textContent="Transcript evidence appears when a clip is selected.";el("studioClipVisual").textContent="";el("studioAgentReviews").textContent="";el("studioClipReason").textContent="";el("studioClipBreakdown").textContent="";el("studioClipMusic").textContent="";el("studioClipQa").textContent="";el("studioClipActions").innerHTML="";
    updateStudioTimeline();
   }
  }catch(e){el("outputs").textContent="Could not read finished clips from the local backend. Check the clips folder path above."}
@@ -1106,7 +1109,7 @@ async function deleteOutput(encodedClipId){
   el("studioClipTitle").textContent="No clip selected";el("studioClipMeta").textContent="";
   el("studioReactionTimeline").className="reaction-timeline-empty";el("studioReactionTimeline").textContent="Select a clip to inspect detected reaction moments.";
   el("studioReactionSpeech").textContent="Transcript evidence appears when a clip is selected.";
-  el("studioClipVisual").textContent="";el("studioClipReason").textContent="";el("studioClipBreakdown").textContent="";el("studioClipMusic").textContent="";el("studioClipQa").textContent="";
+  el("studioClipVisual").textContent="";el("studioAgentReviews").textContent="";el("studioClipReason").textContent="";el("studioClipBreakdown").textContent="";el("studioClipMusic").textContent="";el("studioClipQa").textContent="";
   el("studioClipActions").innerHTML="";el("studioPublishPackage").textContent="";
   showToast(d.message||"Finished SOE export deleted.","success");
   await loadOutputs(true);await loadPublishingQueue();
@@ -1351,6 +1354,8 @@ async function loadLearning(){
   const scanLine="Scan learning: "+(d.scan_count||0)+" scans · "+(d.scan_candidate_count||0)+" candidate observations · "+(d.unique_candidates_observed||0)+" unique sources";
   const features=(d.scan_features||[]).slice(0,8).map(x=>x.tag+" "+x.seen+" seen").join(" · ");
   el("learningStatus").textContent="Learning scope: GTA 6 only\nMode: live scan observations + Keep/Reject preferences + mature audience analytics\nCreator reviews: "+(d.feedback_count||0)+"\n"+scanLine+"\nObserved features: "+(features||"Building the first scan profile.")+"\n"+analyticsLine+"\n"+audienceState+"\n"+(tags||"No creator feedback yet. Review finished clips to teach SOE your preferences.\n")+(d.last_updated?"\nLast learned: "+new Date(d.last_updated).toLocaleString():"")+(a.last_sync?"\nLast analytics sync: "+new Date(a.last_sync).toLocaleString():"");
+  const agentStats=Array.isArray(d.agent_feedback)?d.agent_feedback:[];
+  el("learningStatus").textContent+="\n\nAI team creator agreement (not accuracy):\n"+(agentStats.map(x=>`${x.role} · ${x.model}: ${x.agree} aligned / ${x.disagree} differed (${x.reviewed} reviews)`).join("\n")||"No reviewed team outputs yet.");
   const snapshots=Array.isArray(d.snapshots)?d.snapshots:[];
   const select=el("learningSnapshotSelect");
   const previous=select.value;
