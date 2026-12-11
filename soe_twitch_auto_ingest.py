@@ -591,8 +591,8 @@ def save_youtube_archive(ids: set[str]) -> None:
 
 def configured_shorts_music_mode() -> str:
     preferences = load_json(REVIEW_DIR / "preferences.json", {})
-    mode = str(preferences.get("music_mode", "shorts_library"))
-    return mode if mode in {"shorts_library", "local", "original"} else "shorts_library"
+    mode = str(preferences.get("music_mode", "original"))
+    return mode if mode in {"shorts_library", "local", "original"} else "original"
 
 
 def enqueue_processed_outputs(platform: str, external_id: str, source_url: str,
@@ -965,9 +965,9 @@ class Handler(BaseHTTPRequestHandler):
                 1 for item in music_root.iterdir()
                 if item.is_file() and item.suffix.lower() in extensions
             ) if music_root.exists() else 0
-            mode = str(preferences.get("music_mode", "shorts_library"))
+            mode = str(preferences.get("music_mode", "original"))
             if mode not in {"shorts_library", "local", "original"}:
-                mode = "shorts_library"
+                mode = "original"
             self.send_json(200, {"volume": volume, "track_count": track_count, "mode": mode})
             return
         if parsed.path == "/api/status":
@@ -1285,7 +1285,7 @@ class Handler(BaseHTTPRequestHandler):
             if not 0.0 <= volume <= 0.5:
                 self.send_json(400, {"error": "Music volume must be between 0 and 0.5."})
                 return
-            mode = str(data.get("mode") or "shorts_library")
+            mode = str(data.get("mode") or "original")
             if mode not in {"shorts_library", "local", "original"}:
                 self.send_json(400, {"error": "Choose Shorts audio library, local music, or original instrumental."})
                 return
