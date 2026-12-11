@@ -4,13 +4,13 @@
 
 <img src="assets/soe-mark.svg" alt="Static SOE app icon" width="72" />
 
-# SOE Auto-Clip
+# SOE — Stream Optimization Engine
 
 <sub>**A YaKo product · Made by YaKo**</sub>
 
 **Discover the moment. Shape the story. Learn what works.**
 
-A cross-platform, local-first AI clipping workspace for gaming creators — focused on GTA 6.
+A cross-platform, local-first AI editing and discovery workspace for gaming creators — focused on GTA 6.
 
 [![CI](https://github.com/imyako/soe-auto-clip/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/imyako/soe-auto-clip/actions/workflows/ci.yml)
 [![Latest Release](https://img.shields.io/github/v/release/imyako/soe-auto-clip?display_name=tag&label=stable%20build)](https://github.com/imyako/soe-auto-clip/releases/latest)
