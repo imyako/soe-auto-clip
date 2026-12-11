@@ -3,6 +3,10 @@ name: Build SOE Windows update package
 on:
   push:
     tags: ["v*"]
+  workflow_run:
+    workflows: ["SOE CI"]
+    branches: [main]
+    types: [completed]
   workflow_dispatch:
 
 permissions:
@@ -10,17 +14,38 @@ permissions:
 
 jobs:
   package:
+    if: ${{ github.event_name != 'workflow_run' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push' && github.event.workflow_run.head_branch == 'main') }}
     runs-on: windows-latest
+    concurrency:
+      group: soe-latest-release
+      cancel-in-progress: false
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.11"
+      - name: Skip older main builds
+        if: ${{ github.event_name == 'workflow_run' }}
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $head = gh api "repos/${{ github.repository }}/commits/main" --jq .sha
+          $validated = "${{ github.event.workflow_run.head_sha }}"
+          if ($head -ne $validated) {
+            "SKIP_RELEASE=true" >> $env:GITHUB_ENV
+            "Skipped stale build $validated; main has advanced to $head." >> $env:GITHUB_STEP_SUMMARY
+          }
       - name: Validate Python
         shell: pwsh
         run: |
           $files = Get-ChildItem -Recurse -Filter *.py | Where-Object { $_.FullName -notmatch '\\.git\\|venv|__pycache__' }
           foreach ($file in $files) { python -m py_compile $file.FullName }
+      - name: Run upload and music tests
+        shell: pwsh
+        run: python -m unittest discover -s tests -v
       - name: Stage release files
         shell: pwsh
         run: |
@@ -28,7 +53,6 @@ jobs:
           Copy-Item README.md, .gitignore, soe_updater.py, soe_setup.py, requirements.txt, START_SOE.bat, twitch_auto.html -Destination dist/soe
           if (Test-Path soe_clip_factory.py) { Copy-Item soe_clip_factory.py dist/soe }
           if (Test-Path soe_youtube_uploader.py) { Copy-Item soe_youtube_uploader.py dist/soe }
-          if (Test-Path requirements-youtube.txt) { Copy-Item requirements-youtube.txt dist/soe }
           if (Test-Path RUN_SOE_GTA_AUTO_CLIP.bat) { Copy-Item RUN_SOE_GTA_AUTO_CLIP.bat dist/soe }
           if (Test-Path soe_twitch_auto_ingest.py) { Copy-Item soe_twitch_auto_ingest.py dist/soe }
       - name: Create archive and SHA256
@@ -38,8 +62,13 @@ jobs:
           $hash = (Get-FileHash dist/SOE-windows.zip -Algorithm SHA256).Hash.ToLower()
           Set-Content -NoNewline -Path dist/SOE-windows.zip.sha256 -Value "$hash  SOE-windows.zip"
       - name: Publish GitHub Release
-        uses: softprops/action-gh-release@v2
+        if: ${{ env.SKIP_RELEASE != 'true' }}
+        uses: softprops/action-gh-release@v3
         with:
+          tag_name: ${{ github.event_name == 'workflow_run' && format('soe-build-{0}', github.event.workflow_run.run_number) || (github.event_name == 'workflow_dispatch' && format('soe-manual-{0}', github.run_number)) || github.ref_name }}
+          name: ${{ github.event_name == 'workflow_run' && format('SOE Auto Build {0}', github.event.workflow_run.run_number) || format('SOE Windows {0}', github.ref_name) }}
+          target_commitish: ${{ github.event.workflow_run.head_sha || github.sha }}
+          make_latest: true
           generate_release_notes: true
           files: |
             dist/SOE-windows.zip
