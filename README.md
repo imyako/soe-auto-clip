@@ -12,7 +12,7 @@
 
 *Find the moment. Shape the story. Publish with confidence.*
 
-SOE is a local-first AI video clipping and editing desktop app for Windows and Apple Silicon macOS. It helps creators discover gaming-video moments, analyze Twitch live streams, turn highlights into vertical short-form videos, add captions and music, review every export, and prepare YouTube publishing.
+SOE is a local-first AI video clipping and editing desktop app for Windows and Apple Silicon macOS. It helps creators discover gaming-video moments, analyze Twitch live streams, identify verified creator reactions, turn them into vertical short-form videos, add captions and music, review every export, and prepare YouTube publishing.
 
 [![CI](https://github.com/imyako/soe-auto-clip/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/imyako/soe-auto-clip/actions/workflows/ci.yml)
 [![Latest release](https://img.shields.io/github/v/release/imyako/soe-auto-clip?display_name=tag&label=latest%20release)](https://github.com/imyako/soe-auto-clip/releases/latest)
@@ -71,7 +71,8 @@ macOS support is for Apple Silicon only; Intel Macs are not supported. Packages 
 3. Review the dashboard and click **Scan** when you are ready.
 4. Open **SOE Editor Studio** to preview finished edits.
 5. Use **Reject**, **Delete**, or **Keep** on each clip. Delete is limited to SOE-generated exports and sidecars; original source files are left untouched.
-6. Connect YouTube only when you want channel publishing or analytics. New uploads default to Private; publishing remains subject to rights confirmation and final approval.
+6. Check **SOE setup**. Creator-reaction exports require Ollama with the `qwen3.5:9b` vision model; the panel reports readiness and gives the exact one-time setup command. SOE refuses to export unverified gameplay as a creator reaction.
+7. Connect YouTube only when you want channel publishing or analytics. New uploads default to Private; publishing remains subject to rights confirmation and final approval.
 
 ## How SOE is built
 
