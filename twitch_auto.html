@@ -97,9 +97,10 @@ footer{max-width:1280px;margin:18px auto;padding:0 24px 34px;font-size:11px;colo
 </section>
 <section class="panel wide">
  <h2>7 · GTA AI learning</h2>
- <div class="muted">SOE starts by learning GTA clip preferences from your keep/reject feedback. It makes small, explainable ranking adjustments and keeps the learning profile on this PC. YouTube performance analytics will be added as a separate evidence source.</div>
+ <div class="muted">SOE learns from your keep/reject reviews and, after enough linked uploads have mature seven-day reports, from actual YouTube audience performance. Analytics stay local. Missing metrics are never filled in as zero.</div>
  <div class="status" id="learningStatus">Loading GTA learning profile…</div>
- <div class="actionrow"><button onclick="loadLearning()">Refresh learning</button></div>
+ <div class="actionrow"><button id="syncAnalytics" onclick="syncLearningAnalytics()">Sync YouTube Analytics</button><button onclick="loadLearning()">Refresh learning</button></div>
+ <div class="small">The first analytics sync requests read-only YouTube channel permission. SOE only matches videos it uploaded and linked to its own clip IDs. Audience-based ranking needs at least 5 eligible videos with 30+ engaged views each.</div>
 </section>
 </div>
 </main>
@@ -273,24 +274,43 @@ async function loadOutputs(){
   const clips=(d.clips||[]).filter(c=>["Twitch","YouTube"].includes(String(c.source?.platform||""))||/^(Twitch|YouTube)_/i.test(String(c.folder||""))||/^(Twitch|YouTube)_/i.test(String(c.id||"")));
   el("outputs").innerHTML=clips.length?clips.slice(0,30).map(c=>{
    const tags=encodeURIComponent(JSON.stringify(c.style_tags||[]));
-   return `<div class="clip" style="margin:8px 0"><b>${esc(c.name)}</b><div class="meta">${esc(c.source?.platform||"source")} · score ${esc(c.score??"—")}/100 · tags: ${esc((c.style_tags||[]).join(", ")||"none")}</div><div class="actionrow"><button onclick="clipFeedback('keep','${tags}')">Keep this style</button><button onclick="clipFeedback('reject','${tags}')">Not this style</button></div></div>`;
+   const clipId=encodeURIComponent(String(c.clip_id||""));
+   return `<div class="clip" style="margin:8px 0"><b>${esc(c.name)}</b><div class="meta">${esc(c.source?.platform||"source")} · score ${esc(c.score??"—")}/100 · tags: ${esc((c.style_tags||[]).join(", ")||"none")}</div><div class="actionrow"><button onclick="clipFeedback('keep','${tags}','${clipId}')">Keep this style</button><button onclick="clipFeedback('reject','${tags}','${clipId}')">Not this style</button></div></div>`;
   }).join(""):"No processed outputs yet. SOE writes edited videos to the clips folder.";
  }catch(e){el("outputs").textContent="Could not read finished clips from the local backend. The edited files remain in the clips folder."}
 }
-async function clipFeedback(choice,encodedTags){
+async function clipFeedback(choice,encodedTags,encodedClipId){
  try{
   const tags=JSON.parse(decodeURIComponent(encodedTags));
-  const r=await fetch("/api/learning/feedback",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({choice,tags})});
+  const clip_id=decodeURIComponent(encodedClipId||"");
+  const r=await fetch("/api/learning/feedback",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({choice,tags,clip_id})});
   const d=await r.json();if(!r.ok)throw new Error(d.error||"Feedback failed");
-  el("learningStatus").textContent="Learned from your "+choice+" feedback. "+d.feedback_count+" total feedback entries. Ranking adjustment for these tags: "+d.adjustment+".";
+  el("learningStatus").textContent=d.duplicate?"That clip's review was already counted. No duplicate learning update was added.":"Saved "+choice+" feedback for this clip. "+d.feedback_count+" total reviewed clips. Ranking adjustment for these tags: "+d.adjustment+".";
   await loadLearning();
  }catch(e){el("learningStatus").textContent="Could not save feedback: "+e.message}
+}
+async function syncLearningAnalytics(){
+ const button=el("syncAnalytics");
+ button.disabled=true;button.textContent="Syncing YouTube Analytics…";
+ try{
+  const r=await fetch("/api/learning/analytics/sync",{method:"POST",headers:{"Content-Type":"application/json"},body:"{}"});
+  const d=await r.json();if(!r.ok)throw new Error(d.error||"Analytics sync failed");
+  await loadLearning();
+  if(d.message)el("learningStatus").textContent+= "\n"+d.message;
+  else el("learningStatus").textContent+="\nAnalytics sync finished: "+d.completed_windows+" reporting windows complete, "+d.pending_windows+" pending, "+d.errors+" errors.";
+ }catch(e){el("learningStatus").textContent="YouTube Analytics sync failed: "+e.message}
+ finally{button.disabled=false;button.textContent="Sync YouTube Analytics"}
 }
 async function loadLearning(){
  try{
   const r=await fetch("/api/learning",{cache:"no-store"});const d=await r.json();
   const tags=(d.tags||[]).map(t=>t.tag+": "+t.kept+" kept / "+t.rejected+" rejected").join("\n");
-  el("learningStatus").textContent="Learning scope: GTA only\nMode: local preference learning\nFeedback entries: "+(d.feedback_count||0)+"\n"+(tags||"No feedback yet. Use Keep this style or Not this style on finished clips.\n")+(d.last_updated?"\nLast learned: "+new Date(d.last_updated).toLocaleString():"");
+  const a=d.youtube_analytics||{};
+  const audienceState=a.learning_ready
+   ?"Audience learning: active ("+a.performance_cohort+" eligible clips)"
+   :"Audience learning: waiting for "+Math.max(0,(a.minimum_cohort||5)-(a.performance_cohort||0))+" more eligible clips";
+  const analyticsLine="Linked YouTube videos: "+(a.linked_videos||0)+" · completed reports: "+(a.completed_windows||0)+" · pending: "+(a.pending_windows||0);
+  el("learningStatus").textContent="Learning scope: GTA only\nMode: local preference + audience-performance learning\nCreator reviews: "+(d.feedback_count||0)+"\n"+analyticsLine+"\n"+audienceState+"\n"+(tags||"No creator feedback yet. Review finished clips to teach SOE your preferences.\n")+(d.last_updated?"\nLast learned: "+new Date(d.last_updated).toLocaleString():"")+(a.last_sync?"\nLast analytics sync: "+new Date(a.last_sync).toLocaleString():"");
  }catch(e){el("learningStatus").textContent="Learning profile unavailable: "+e.message}
 }
 loadAutomationSettings();loadUploadSettings();loadMusicSettings();loadMusicTrends();loadLearning();refreshStatus();setInterval(refreshStatus,5000);
