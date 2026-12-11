@@ -9,7 +9,9 @@ SKILL_NAMES = (
     "discovery", "clip-selection", "short-form-editor", "captions",
     "audio-finishing", "metadata-packager", "audience-growth",
     "trend-analyzer", "rights-and-publishing", "performance-learning",
-    "research-and-publishing",
+    "research-and-publishing", "speech-reaction-analyst",
+    "primary-reaction-editor", "independent-visual-verifier",
+    "disagreement-adjudicator", "technical-export-qa", "agent-learning",
 )
 
 
