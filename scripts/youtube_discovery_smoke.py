@@ -3,6 +3,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -23,7 +24,15 @@ BLOCKED_PATTERNS = (
 
 def is_hosted_runner_blocked(output: str) -> bool:
     normalized = output.casefold()
-    return any(pattern in normalized for pattern in BLOCKED_PATTERNS)
+    if any(pattern in normalized for pattern in BLOCKED_PATTERNS):
+        return True
+    # Windows console/log encoding can replace the apostrophe in "you're"
+    # with U+FFFD or the literal escaped sequence. Match the stable wording
+    # around it instead of depending on one exact encoding.
+    return bool(
+        re.search(r"sign in to confirm you.{0,48}not a bot", normalized, flags=re.DOTALL)
+        or re.search(r"confirm you.{0,48}not a bot", normalized, flags=re.DOTALL)
+    )
 
 
 def evaluate_discovery_result(
