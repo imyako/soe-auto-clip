@@ -98,7 +98,7 @@ def load_upload_settings() -> dict[str, Any]:
     return defaults
 
 
-def upload_queue_worker(status_callback=None) -> None:
+def upload_queue_worker(status_callback=None, connect_event=None) -> None:
     """Continuously upload SOE-created queue jobs after user OAuth authorization."""
     def report(message: str) -> None:
         print("[SOE YouTube] " + message)
@@ -113,24 +113,42 @@ def upload_queue_worker(status_callback=None) -> None:
     while True:
         settings = load_upload_settings()
         jobs = sorted(QUEUE_DIR.glob("*.json"))
-        if not settings["auto_upload"]:
+        connect_requested = bool(connect_event and connect_event.is_set())
+        if connect_requested:
+            connect_event.clear()
+        if not settings["auto_upload"] and not connect_requested:
             report(f"Automatic uploads are paused. {len(jobs)} clip(s) waiting.")
-            time.sleep(8)
+            if connect_event:
+                connect_event.wait(8)
+            else:
+                time.sleep(8)
             continue
-        if not jobs:
-            time.sleep(5)
+        if not jobs and not connect_requested:
+            if connect_event:
+                connect_event.wait(5)
+            else:
+                time.sleep(5)
             continue
         if not CLIENT_FILE.is_file() and not TOKEN_FILE.is_file():
             report("Waiting for youtube_client_secret.json beside START_SOE.bat before connecting your channel.")
-            time.sleep(15)
+            if connect_event:
+                connect_event.wait(15)
+            else:
+                time.sleep(15)
             continue
 
         try:
             service = youtube_service()
         except Exception as exc:
             report(f"YouTube authorization/setup needed: {str(exc)[:260]}")
-            time.sleep(20)
+            if connect_event:
+                connect_event.wait(20)
+            else:
+                time.sleep(20)
             continue
+
+        if connect_requested:
+            report("YouTube channel authorization is complete. SOE is ready for automatic uploads.")
 
         for job in jobs:
             item = {}
