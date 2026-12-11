@@ -195,6 +195,17 @@ def set_state(**kwargs: Any) -> None:
     save_json(STATUS_FILE, snapshot)
 
 
+GTA_VI_TITLE_RE = re.compile(
+    r"\\b(?:gta\\s*(?:6|vi)|grand theft auto\\s*(?:6|vi))\\b",
+    re.IGNORECASE,
+)
+
+
+def is_gta6_candidate_title(title: str) -> bool:
+    """Require an explicit GTA VI identifier; reject GTA V-only or ambiguous titles."""
+    return bool(GTA_VI_TITLE_RE.search(str(title or "")))
+
+
 TWITCH_GQL_CLIENT_ID = "ue6666qo983tsx6so1t0vnawi233wa"
 TWITCH_GQL_CLIPS_HASH = "cc14976959c8f31c617e956a7c4c32216c3e04f6b586088b7bf49561c35e841b"
 TWITCH_GTA_CATEGORY_SLUG = "grand-theft-auto-vi"
@@ -1416,9 +1427,10 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self) -> None:
         parsed = urllib.parse.urlparse(self.path)
         if parsed.path == "/":
-            dashboard_file = ROOT / "twitch_auto.html"
-            if not dashboard_file.is_file():
-                dashboard_file = SOURCE_ROOT / "assets" / "twitch_auto.html"
+            configured_dashboard = os.environ.get("SOE_DASHBOARD_FILE")
+            dashboard_file = Path(configured_dashboard).expanduser() if configured_dashboard else (
+                SOURCE_ROOT / "assets" / "twitch_auto.html"
+            )
             if not dashboard_file.is_file():
                 self.send_error(500, "SOE dashboard asset is missing.")
                 return
