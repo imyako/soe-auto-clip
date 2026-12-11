@@ -2,6 +2,23 @@
 
 Thanks for helping build SOE. Keep changes focused, testable, and easy to review.
 
+## Where changes belong
+
+| Path | Keep here |
+| --- | --- |
+| [`src/`](src/) | Desktop launcher, discovery, editing, review, and publishing code. |
+| [`assets/`](assets/) | Dashboard UI and static artwork. [`soe-mark.svg`](assets/soe-mark.svg) is the logo source used to generate app icons. |
+| [`rust/soe-core/`](rust/soe-core/) | Rust media helper and its Cargo manifest. |
+| [`scripts/`](scripts/) and [`installer/`](installer/) | Icon generation, package smoke checks, and the Windows installer recipe. |
+| [`docs/`](docs/) and [`skills/`](skills/) | User and development guides, architecture and branding notes, and editorial playbooks. |
+| [`tests/`](tests/) | Regression tests close to the behavior they verify. |
+| [`.github/`](.github/) | CI, release workflow definitions, and issue and PR templates. |
+
+Keep the root for entry-point documents and project configuration. Commit the
+editable source or build recipe, not generated icons, installers, logs, or
+local media. Put finished downloadable installers in GitHub Releases. Verify
+packaging references and both platform builds before moving a bundled file.
+
 ## Branch and pull-request workflow
 
 1. Start from the latest `main`.
