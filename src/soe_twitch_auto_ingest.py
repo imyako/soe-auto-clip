@@ -123,9 +123,6 @@ def observe_active_process(proc: subprocess.Popen | None) -> None:
         ACTIVE_PROCESS = proc
 
 
-configure_process_control(cancel_checker=cancel_requested, process_observer=observe_active_process)
-
-
 def run_cancellable(args: list[str], timeout: int) -> subprocess.CompletedProcess:
     global ACTIVE_PROCESS
     raise_if_cancelled()
@@ -988,6 +985,7 @@ def scan_and_process() -> None:
     if not SCAN_MUTEX.acquire(blocking=False): return
     SCAN_FINISHED.clear()
     with LOCK: SCAN_RUNNING = True
+    configure_process_control(cancel_checker=cancel_requested, process_observer=observe_active_process)
     errors: list[str] = []
     downloaded = processed = total_found = 0
     set_state(status="running", message="SOE is scouting YouTube for GTA 6 clips and highlights…",
@@ -1110,6 +1108,7 @@ def scan_and_process() -> None:
     finally:
         with LOCK: SCAN_RUNNING = False
         CANCEL_FILE.unlink(missing_ok=True)
+        configure_process_control()
         SCAN_MUTEX.release()
         SCAN_FINISHED.set()
 

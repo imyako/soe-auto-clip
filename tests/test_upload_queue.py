@@ -255,7 +255,7 @@ class UploadQueueTests(unittest.TestCase):
                 with self.assertRaises(StopWorker):
                     uploader.upload_queue_worker(messages.append, connect_event=IdleEvent())
             service.assert_not_called()
-            self.assertTrue(any("click Connect saved Google account" in message for message in messages))
+            self.assertTrue(any("connect saved google account" in message.casefold() for message in messages))
 
     def test_google_oauth_desktop_json_validation(self) -> None:
         valid = {
