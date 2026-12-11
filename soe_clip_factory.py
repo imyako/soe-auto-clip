@@ -18,13 +18,15 @@ OLLAMA_MODEL = "qwen3.5:9b"
 WHISPER_MODEL = "small"
 DEFAULT_CLIP_SECONDS = 45
 DEFAULT_CLIP_COUNT = 3
-OUTPUT_ROOT = Path(__file__).resolve().parent / "clips"
-MUSIC_ROOT = Path(__file__).resolve().parent / "music"
+from soe_paths import ROOT, TOOLS_ROOT
+
+OUTPUT_ROOT = ROOT / "clips"
+MUSIC_ROOT = ROOT / "music"
 MUSIC_EXTENSIONS = {".mp3", ".wav", ".m4a", ".aac", ".flac", ".ogg"}
-INBOX_ROOT = Path(__file__).resolve().parent / "inbox"
-PROCESSED_FILE = Path(__file__).resolve().parent / "review_data" / "processed_sources.json"
+INBOX_ROOT = ROOT / "inbox"
+PROCESSED_FILE = ROOT / "review_data" / "processed_sources.json"
 SUPPORTED_VIDEO = {".mp4", ".mov", ".mkv", ".webm", ".avi", ".m4v"}
-PREFERENCES_FILE = Path(__file__).resolve().parent / "review_data" / "preferences.json"
+PREFERENCES_FILE = ROOT / "review_data" / "preferences.json"
 
 HOOK_TERMS = {
     "wait", "what", "bro", "look", "listen", "no way", "oh my god",
