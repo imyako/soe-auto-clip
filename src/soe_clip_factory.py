@@ -22,11 +22,13 @@ from urllib.parse import urlsplit
 OLLAMA_URL = os.environ.get("SOE_OLLAMA_URL", "http://localhost:11434/api/generate")
 OLLAMA_MODEL = os.environ.get("SOE_OLLAMA_MODEL", "qwen3.5:9b")
 WHISPER_MODEL = "small"
+# Retain at most one warmed model per editor thread; Scan and Live do not share it.
+_WHISPER_CACHE = threading.local()
 DEFAULT_CLIP_SECONDS = 45
 DEFAULT_CLIP_COUNT = 3
 from soe_paths import CLIPS_ROOT, ROOT, TOOLS_ROOT
 from soe_core import (
-    audio_profile, build_candidate_windows, check_process_cancelled, probe_media,
+    audio_profile, build_candidate_windows, capture_process_cancel_checker, check_process_cancelled, probe_media,
     run_ffmpeg_command, scan_media_files, score_candidates,
 )
 
@@ -132,6 +134,36 @@ def has_audio_stream(video: Path) -> bool:
         isinstance(stream, dict) and stream.get("codec_type") == "audio"
         for stream in details.get("streams", [])
     )
+
+
+@dataclass(frozen=True)
+class RenderSourceInfo:
+    width: int
+    height: int
+    has_audio: bool
+
+
+def read_render_source_info(video: Path) -> RenderSourceInfo | None:
+    """Read source dimensions and audio presence together; reuse per source job."""
+    # Adapted from PeakSnip studio/media.py:probe (MIT, see THIRD_PARTY_NOTICES.txt).
+    # Use SOE's cancellable Rust/FFprobe bridge, and keep its original render behavior.
+    try:
+        details = probe_media(video)
+        streams = [s for s in details["streams"] if isinstance(s, dict)]
+        v = next((s for s in streams if s.get("codec_type") == "video"), None)
+        if not v:
+            return None
+        w, h = int(v["width"]), int(v["height"])
+        if w <= 0 or h <= 0:
+            return None
+        return RenderSourceInfo(w, h, any(s.get("codec_type") == "audio" for s in streams))
+    except InterruptedError:
+        raise
+    except Exception:
+        # The independent OCR and audio probes remain the compatibility fallback.
+        return None
+
+
 def configured_music_mode() -> str:
     """shorts_library keeps the exported clip ready for YouTube's official sound picker."""
     try:
@@ -378,6 +410,36 @@ def score_audio_window(profile: dict[str, Any], start: float, end: float) -> flo
     return round(min(18.0, score), 1)
 
 
+def _whisper_for_worker(factory, device: str, compute_type: str):
+    # Keyed warm reuse adapts OpenShorts' WhisperModel cache. A separate
+    # thread-local slot keeps Live Monitor and the scan worker independent.
+    key = (factory, WHISPER_MODEL, device, compute_type)
+    if getattr(_WHISPER_CACHE, "key", None) == key:
+        return _WHISPER_CACHE.model
+    print(f"Loading Faster-Whisper '{WHISPER_MODEL}' ({device} {compute_type}). The first run downloads the model.")
+    model = factory(WHISPER_MODEL, device=device, compute_type=compute_type)
+    _WHISPER_CACHE.key = key
+    _WHISPER_CACHE.model = model
+    return model
+
+
+def _discard_worker_whisper(model) -> None:
+    if model is not None and getattr(_WHISPER_CACHE, "model", None) is model:
+        del _WHISPER_CACHE.model
+        del _WHISPER_CACHE.key
+
+
+def _cuda_is_definitely_absent() -> bool:
+    if sys.platform == "darwin":
+        return True
+    try:
+        import ctranslate2
+        return ctranslate2.get_cuda_device_count() == 0
+    except (ImportError, AttributeError, RuntimeError, OSError):
+        # An inconclusive probe must not prevent an actual CUDA attempt.
+        return False
+
+
 def transcribe(audio_path: Path) -> tuple[list[SpeechSegment], list[dict[str, Any]], str]:
     try:
         from faster_whisper import WhisperModel
@@ -442,25 +504,32 @@ def transcribe(audio_path: Path) -> tuple[list[SpeechSegment], list[dict[str, An
 
         return segments, word_rows, language
 
-    print(f"\nLoading Faster-Whisper '{WHISPER_MODEL}'. The first run downloads the model.")
-    try:
-        print("Trying NVIDIA CUDA acceleration (float16)...")
-        gpu_model = WhisperModel(WHISPER_MODEL, device="cuda", compute_type="float16")
-        check_process_cancelled()
-        return run_model(gpu_model)
-    except InterruptedError:
-        raise
-    except Exception as exc:
+    if not _cuda_is_definitely_absent():
+        gpu_model = None
         try:
-            del gpu_model
-        except UnboundLocalError:
-            pass
+            gpu_model = _whisper_for_worker(WhisperModel, "cuda", "float16")
+            check_process_cancelled()
+            return run_model(gpu_model)
+        except InterruptedError:
+            raise
+        except Exception as exc:
+            _discard_worker_whisper(gpu_model)
+            print(f"CUDA transcription unavailable ({str(exc)[:180]}). Falling back to CPU int8.")
+        # Leave the exception scope before the fallback so traceback references
+        # cannot retain the invalidated CUDA model unnecessarily.
+        del gpu_model
         import gc
         gc.collect()
-        print(f"CUDA transcription unavailable ({str(exc)[:180]}). Falling back to CPU int8.")
-        cpu_model = WhisperModel(WHISPER_MODEL, device="cpu", compute_type="int8")
+
+    cpu_model = _whisper_for_worker(WhisperModel, "cpu", "int8")
+    try:
         check_process_cancelled()
         return run_model(cpu_model)
+    except InterruptedError:
+        raise
+    except Exception:
+        _discard_worker_whisper(cpu_model)
+        raise
 
 
 def reaction_timeline_markers(
@@ -518,12 +587,13 @@ def scene_boundaries(video: Path) -> list[float]:
         scene_manager = SceneManager()
         scene_manager.add_detector(AdaptiveDetector())
         monitor_stop = threading.Event()
+        # Thread-local process control intentionally does not propagate to
+        # independent threads. Pass only this scan's checker to its monitor.
+        owner_cancel_requested = capture_process_cancel_checker()
 
         def stop_scene_detection_on_cancel() -> None:
             while not monitor_stop.wait(0.1):
-                try:
-                    check_process_cancelled()
-                except InterruptedError:
+                if owner_cancel_requested():
                     # PySceneDetect documents stop() as thread-safe. This stops
                     # its frame loop and decoder thread instead of waiting for
                     # the whole source video to be analyzed.
@@ -1268,7 +1338,10 @@ def caption_evidence_from_ocr(
 _OCR_ENGINE = None
 
 
-def source_has_burned_in_captions(video: Path, clip: Candidate, out_dir: Path) -> bool:
+def source_has_burned_in_captions(
+    video: Path, clip: Candidate, out_dir: Path,
+    *, source_info: RenderSourceInfo | None = None,
+) -> bool:
     """OCR evenly spaced frames from the selected source segment."""
     global _OCR_ENGINE
     check_process_cancelled()
@@ -1280,21 +1353,24 @@ def source_has_burned_in_captions(video: Path, clip: Candidate, out_dir: Path) -
         print(f"Source-caption OCR unavailable; using generated captions ({str(exc)[:160]}).")
         return False
 
-    try:
-        probe = run_checked([
-            "ffprobe", "-v", "error", "-select_streams", "v:0",
-            "-show_entries", "stream=width,height", "-of", "json", str(video)
-        ])
-        streams = json.loads(probe.stdout).get("streams", [])
-        source_width = int(streams[0]["width"])
-        source_height = int(streams[0]["height"])
-        if source_width <= 0 or source_height <= 0:
-            raise ValueError("Invalid source video dimensions.")
-    except InterruptedError:
-        raise
-    except Exception as exc:
-        print(f"Could not determine source dimensions for caption check ({str(exc)[:140]}).")
-        return False
+    if source_info is not None:
+        source_width, source_height = source_info.width, source_info.height
+    else:
+        try:
+            probe = run_checked([
+                "ffprobe", "-v", "error", "-select_streams", "v:0",
+                "-show_entries", "stream=width,height", "-of", "json", str(video)
+            ])
+            streams = json.loads(probe.stdout).get("streams", [])
+            source_width = int(streams[0]["width"])
+            source_height = int(streams[0]["height"])
+            if source_width <= 0 or source_height <= 0:
+                raise ValueError("Invalid source video dimensions.")
+        except InterruptedError:
+            raise
+        except Exception as exc:
+            print(f"Could not determine source dimensions for caption check ({str(exc)[:140]}).")
+            return False
 
     frame_width = 960
     frame_height = max(2, int(round((frame_width * source_height / source_width) / 2) * 2))
@@ -1556,12 +1632,15 @@ def export_clip(
     out_dir: Path,
     facecam_region: dict[str, Any] | None = None,
     reaction_context: dict[str, Any] | None = None,
+    *, source_info: RenderSourceInfo | None = None,
 ) -> Path:
     check_process_cancelled()
     ass_name = f"clip_{index:02d}.ass"
     ass_path = out_dir / ass_name
     output_path = out_dir / f"SOE_clip_{index:02d}.mp4"
-    source_captions = source_has_burned_in_captions(video, clip, out_dir)
+    if source_info is None:
+        source_info = read_render_source_info(video)
+    source_captions = source_has_burned_in_captions(video, clip, out_dir, source_info=source_info)
     if source_captions:
         print("Detected captions already present in the source. Skipping SOE burned-in captions to prevent duplicates.")
     else:
@@ -1583,12 +1662,15 @@ def export_clip(
     clip_duration = max(0.1, clip.end - clip.start)
     music_mode = configured_music_mode()
     music_volume = configured_music_volume()
-    try:
-        source_has_audio = has_audio_stream(video)
-    except InterruptedError:
-        raise
-    except Exception:
-        source_has_audio = False
+    if source_info is not None:
+        source_has_audio = source_info.has_audio
+    else:
+        try:
+            source_has_audio = has_audio_stream(video)
+        except InterruptedError:
+            raise
+        except Exception:
+            source_has_audio = False
     music_track, music_style, music_source = resolve_music_bed(
         clip_duration, out_dir, clip.style_tags, clip.transcript, music_mode
     )
@@ -1807,23 +1889,13 @@ def process_twitch_clip(
         print(f"\nPolishing {source_platform} clip: {source_title or video.name} ({duration:.1f}s)")
         extract_audio(video, audio_path)
         check_process_cancelled()
-        segments, words, language = transcribe(audio_path)
-        check_process_cancelled()
-        audio_profile = read_audio_energy_profile(audio_path)
-        check_process_cancelled()
-        scene_times = scene_boundaries(video)
+        segments, words, _language = transcribe(audio_path)
         check_process_cancelled()
         transcript = " ".join(s.text for s in segments).strip()
         reaction_context = reaction_context if isinstance(reaction_context, dict) else {}
         reaction_transcript = str(reaction_context.get("transcript") or "").strip()
         if reaction_transcript:
             transcript = (transcript + " " + reaction_transcript).strip()
-        audio_score = score_audio_window(audio_profile, 0, duration)
-        if transcript:
-            score, reason = score_transcript(transcript, duration, len(scene_times))
-        else:
-            score = 16.0 if audio_score >= 6 or len(scene_times) >= 2 else 8.0
-            reason = "short gameplay moment; audio/scene analysis"
 
         detected_reaction = {"score": 0.0, "signals": []}
         if transcript:
@@ -1850,17 +1922,28 @@ def process_twitch_clip(
             raise RuntimeError(
                 "Rejected as gameplay/story footage: no explicit streamer reaction was confirmed."
             )
-        if has_reaction:
-            reaction_signals = reaction_context.get("signals") or detected_reaction.get("signals") or []
-            reaction_label = ", ".join(str(value) for value in reaction_signals[:3]) or reaction_transcript[:90]
-            reason = "creator reaction: " + (reaction_label or "speech-confirmed reaction") + "; " + reason
-            score += reaction_score * 2.5
+        # Ordinary gameplay cannot qualify regardless of scene cuts and loudness.
+        # Delay both reads until speech passes; accepted candidates still get all
+        # the same evidence, including the independent visual and facecam checks.
+        check_process_cancelled()
+        audio_profile = read_audio_energy_profile(audio_path)
+        check_process_cancelled()
+        scene_times = scene_boundaries(video)
+        check_process_cancelled()
+        audio_score = score_audio_window(audio_profile, 0, duration)
+        if transcript:
+            score, reason = score_transcript(transcript, duration, len(scene_times))
         else:
-            reason = "GTA gameplay/story candidate for visual highlight review; " + reason
+            score = 16.0 if audio_score >= 6 or len(scene_times) >= 2 else 8.0
+            reason = "short gameplay moment; audio/scene analysis"
+        reaction_signals = reaction_context.get("signals") or detected_reaction.get("signals") or []
+        reaction_label = ", ".join(str(value) for value in reaction_signals[:3]) or reaction_transcript[:90]
+        reason = "creator reaction: " + (reaction_label or "speech-confirmed reaction") + "; " + reason
+        score += reaction_score * 2.5
 
         score = max(0.0, min(100.0, score + audio_score))
         tags = infer_style_tags(transcript, duration, len(scene_times))
-        if has_reaction and "streamer_reaction" not in tags:
+        if "streamer_reaction" not in tags:
             tags.append("streamer_reaction")
         candidate = Candidate(
             index=1,
@@ -1878,9 +1961,10 @@ def process_twitch_clip(
         ask_ollama_to_rank([candidate], video=video)
         check_process_cancelled()
         if not visual_candidate_is_acceptable(candidate):
+            detail = " ".join(candidate.visual_reason.split())
             raise RuntimeError(
-                "SOE skipped this source: the sampled frames did not verify a strong gameplay, "
-                "comedy, story-payoff, or creator-reaction moment."
+                "SOE skipped this source: the sampled frames did not verify a creator reaction."
+                + (f" Visual review: {detail[:240]}" if detail else "")
             )
         apply_review_preferences([candidate])
         check_process_cancelled()
@@ -2052,8 +2136,19 @@ def process_video(video: Path, clip_seconds: int = DEFAULT_CLIP_SECONDS,
         check_process_cancelled()
         ask_ollama_to_rank(candidates, video=video)
         check_process_cancelled()
-        candidates = [candidate for candidate in candidates if visual_candidate_is_acceptable(candidate)]
+        reviewed_candidates = candidates
+        candidates = [candidate for candidate in reviewed_candidates if visual_candidate_is_acceptable(candidate)]
         if not candidates:
+            if all(candidate.visual_category == "unverified" for candidate in reviewed_candidates):
+                detail = next(
+                    (" ".join(candidate.visual_reason.split())[:240] for candidate in reviewed_candidates
+                     if candidate.visual_reason.strip()),
+                    "The visual reviewer returned no usable verdicts.",
+                )
+                raise RuntimeError(
+                    "SOE could not verify any candidate because visual review was unavailable "
+                    "or incomplete. Check Visual AI setup and retry. Detail: " + detail
+                )
             raise RuntimeError(
                 "No verified creator reactions were found. SOE requires strong reaction speech "
                 "and matching visual evidence; ordinary gameplay, Jason/Lucia story scenes, "
@@ -2102,12 +2197,14 @@ def process_video(video: Path, clip_seconds: int = DEFAULT_CLIP_SECONDS,
             )
 
         print("\nRendering verified creator-reaction clips with timed captions and NVENC...")
+        source_info = read_render_source_info(video)
         exported = []
         for i, candidate in enumerate(selected, 1):
             check_process_cancelled()
             result = export_clip(
                 video, candidate, words, i, out_dir,
                 facecam_region=facecam_regions.get(candidate.index),
+                source_info=source_info,
             )
             check_process_cancelled()
             exported.append(result)

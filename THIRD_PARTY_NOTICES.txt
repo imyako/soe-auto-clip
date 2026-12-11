@@ -27,3 +27,55 @@ macOS FFmpeg and FFprobe
 - macOS FFmpeg binary is packaged from the ffmpeg-static npm distribution (Apple Silicon or Intel build selected on the matching GitHub Actions runner).
 - macOS FFprobe binary is packaged from @w6s/ffprobe-static.
 - These binaries are redistributions of FFmpeg builds; see their package metadata and bundled build information for the exact configuration and license. FFmpeg legal and download information: https://ffmpeg.org/legal.html and https://ffmpeg.org/download.html.
+
+PeakSnip source metadata inspection
+- Source: https://github.com/ahmadtahir1399/peaksnip/blob/f0a5f81b96fe93fad073bd55515bd5d32a357f82/studio/media.py (probe).
+- Adapted in SOE's src/soe_clip_factory.py to share cancellable FFprobe metadata across rendering and caption checks.
+
+MIT License
+
+Copyright (c) 2026 PeakCut contributors
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+OpenShorts Whisper model cache
+Adapted concept and implementation pattern from transcribe_backends.py.
+Source: https://github.com/mutonby/openshorts/blob/8779f2e6dd15e7ded49e63a41e964977025a3cd8/transcribe_backends.py#L317-L341
+
+MIT License
+
+Copyright (c) 2024 OpenShorts
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.

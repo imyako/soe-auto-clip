@@ -375,6 +375,54 @@ class ReactionEditingTests(unittest.TestCase):
                 "start": 4.1, "end": 4.8, "phrase": "no way",
             }])
 
+    def test_twitch_short_rejects_in_game_reaction_speech_with_a_silent_facecam(self) -> None:
+        # Loud reaction words plus a real corner webcam are not enough: the
+        # visual verdict must attribute the reaction to the creator.
+        words = "No way! Oh my god, we did it!"
+        self.assertTrue(score_live_transcript(words)["strong_reaction"])
+        review = {"response": json.dumps({"rankings": [{
+            "id": 1, "keep": False, "visual_category": "ordinary_story_scene",
+            "visual_confidence": 0.97,
+            "visual_reason": "Jason and Lucia react in-game; the corner creator stays quiet.",
+            "score": 25,
+        }]})}
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            video = root / "twitch_clip.mp4"
+            video.write_bytes(b"test source")
+            output_root = root / "clips"
+            facecam = {
+                "x": 24, "y": 36, "width": 320, "height": 240,
+                "face_hits": 12, "sample_count": 16,
+            }
+            with (
+                patch("soe_clip_factory.OUTPUT_ROOT", output_root),
+                patch("soe_clip_factory.check_process_cancelled"),
+                patch("soe_clip_factory.ffprobe_duration", return_value=25.0),
+                patch("soe_clip_factory.extract_audio"),
+                patch("soe_clip_factory.transcribe", return_value=(
+                    [SimpleNamespace(text=words)], [], "en"
+                )),
+                patch("soe_clip_factory.read_audio_energy_profile", return_value={}),
+                patch("soe_clip_factory.scene_boundaries", return_value=[]),
+                patch("soe_clip_factory.build_candidate_visual_contact_sheet", return_value=("ZmFrZQ==", [1])),
+                patch("soe_clip_factory._post_ollama_request", return_value=review) as visual_review,
+                patch("soe_facecam.detect_facecam_region", return_value=facecam),
+                patch("soe_clip_factory.export_clip") as export,
+            ):
+                result = process_twitch_clip(
+                    video, "creator", "mixed-audio", source_title="GTA VI story scene",
+                )
+
+            visual_review.assert_called_once()
+            self.assertFalse(result)
+            export.assert_not_called()
+            clip_dir = output_root / "Twitch_creator_mixed-audio"
+            self.assertFalse((clip_dir / "selected_clips.json").exists())
+            error = (clip_dir / "processing_error.txt").read_text(encoding="utf-8")
+            self.assertIn("did not verify a creator reaction", error)
+            self.assertIn("the corner creator stays quiet.", error)
+
     def test_twitch_clip_is_never_exported_without_a_verified_corner_facecam(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)

@@ -8,6 +8,7 @@ import shutil
 import signal
 import subprocess
 import sys
+import threading
 import time
 from functools import lru_cache
 from pathlib import Path
@@ -16,20 +17,29 @@ from typing import Any, Callable, Iterable
 from soe_paths import SOURCE_ROOT
 
 
-_CANCEL_CHECKER: Callable[[], bool] | None = None
-_PROCESS_OBSERVER: Callable[[subprocess.Popen, bool], None] | None = None
+class _ProcessControl(threading.local):
+    def __init__(self) -> None:
+        self.cancel_checker: Callable[[], bool] | None = None
+        self.process_observer: Callable[[subprocess.Popen, bool], None] | None = None
+
+
+_PROCESS_CONTROL = _ProcessControl()
 
 
 def configure_process_control(*, cancel_checker=None, process_observer=None) -> None:
-    """Connect long-running media commands to the desktop scan's cancel control."""
-    global _CANCEL_CHECKER, _PROCESS_OBSERVER
-    _CANCEL_CHECKER = cancel_checker
-    _PROCESS_OBSERVER = process_observer
+    """Bind media cancellation to this scan worker, not independent editors."""
+    _PROCESS_CONTROL.cancel_checker = cancel_checker
+    _PROCESS_CONTROL.process_observer = process_observer
+
+
+def capture_process_cancel_checker() -> Callable[[], bool]:
+    """Capture the owner-thread checker for a dedicated monitoring helper."""
+    return _PROCESS_CONTROL.cancel_checker or (lambda: False)
 
 
 def check_process_cancelled() -> None:
     """Raise at safe boundaries when the owning scan has requested cancellation."""
-    if _CANCEL_CHECKER is not None and _CANCEL_CHECKER():
+    if _PROCESS_CONTROL.cancel_checker is not None and _PROCESS_CONTROL.cancel_checker():
         raise InterruptedError("Scan cancelled by user.")
 
 
@@ -69,14 +79,14 @@ def _run_observed_command(
         stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
         encoding="utf-8", errors="replace", **options,
     )
-    if _PROCESS_OBSERVER:
-        try: _PROCESS_OBSERVER(proc, True)
+    if _PROCESS_CONTROL.process_observer:
+        try: _PROCESS_CONTROL.process_observer(proc, True)
         except Exception: pass
     pending_input = input_text
     started = time.monotonic()
     try:
         while True:
-            if _CANCEL_CHECKER is not None and _CANCEL_CHECKER():
+            if _PROCESS_CONTROL.cancel_checker is not None and _PROCESS_CONTROL.cancel_checker():
                 _stop_command_tree(proc)
                 try: proc.communicate(timeout=2)
                 except Exception: pass
@@ -93,14 +103,14 @@ def _run_observed_command(
                 # The Cancel endpoint may terminate this child between our loop's
                 # first flag check and communicate() returning. Do not report that
                 # forced exit as an ordinary failed render.
-                if _CANCEL_CHECKER is not None and _CANCEL_CHECKER():
+                if _PROCESS_CONTROL.cancel_checker is not None and _PROCESS_CONTROL.cancel_checker():
                     raise InterruptedError("Scan cancelled by user.")
                 return subprocess.CompletedProcess(args, proc.returncode, stdout, stderr)
             except subprocess.TimeoutExpired:
                 pending_input = None
     finally:
-        if _PROCESS_OBSERVER:
-            try: _PROCESS_OBSERVER(proc, False)
+        if _PROCESS_CONTROL.process_observer:
+            try: _PROCESS_CONTROL.process_observer(proc, False)
             except Exception: pass
 
 
@@ -108,7 +118,7 @@ def _run_tool_command(
     args: list[str], *, timeout: float | None, input_text: str | None = None, cwd=None
 ) -> subprocess.CompletedProcess[str]:
     """Run a checked tool command, making it interruptible during an active scan."""
-    if _CANCEL_CHECKER is not None:
+    if _PROCESS_CONTROL.cancel_checker is not None:
         result = _run_observed_command(args, cwd=cwd, input_text=input_text, timeout=timeout)
         if result.returncode:
             raise subprocess.CalledProcessError(
@@ -556,7 +566,7 @@ def run_ffmpeg_command(
             }
             try:
                 native_command = [str(native), "run-ffmpeg"]
-                if _CANCEL_CHECKER is None:
+                if _PROCESS_CONTROL.cancel_checker is None:
                     result = subprocess.run(
                         native_command,
                         input=json.dumps(payload, ensure_ascii=False),
@@ -582,7 +592,7 @@ def run_ffmpeg_command(
             ):
                 pass
 
-    if _CANCEL_CHECKER is not None:
+    if _PROCESS_CONTROL.cancel_checker is not None:
         return _run_observed_command(args, cwd=cwd)
     options = {"creationflags": getattr(subprocess, "CREATE_NO_WINDOW", 0)} if os.name == "nt" else {}
     return subprocess.run(

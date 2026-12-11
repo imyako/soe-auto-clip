@@ -60,7 +60,9 @@ class DiscoveryTests(unittest.TestCase):
         self.assertIn("--playlist-items", args)
         self.assertIn(f"1:{backend.YT_RESULTS_PER_QUERY}", args)
         self.assertIn("--extractor-args", args)
-        self.assertIn("youtube:approximate_date", args)
+        self.assertIn("youtube:approximate_date;skip=hls,dash", args)
+        self.assertIn("--ignore-no-formats-error", args)
+        self.assertNotIn("--flat-playlist", args)
         self.assertFalse(any(str(arg).startswith("ytsearchdate") for arg in args))
         self.assertNotIn('--ignore-errors', args)
         self.assertNotIn('--no-warnings', args)
@@ -149,6 +151,32 @@ class DiscoveryTests(unittest.TestCase):
         ):
             results, diagnostics = backend.search_youtube_with_diagnostics("GTA 6 gameplay", sort_by="date")
         self.assertEqual([item["external_id"] for item in results], ["abcdefghijk"])
+        self.assertEqual(diagnostics["stale_filtered"], 1)
+        self.assertEqual(diagnostics["missing_date_filtered"], 1)
+
+    def test_metadata_only_playlist_retains_fresh_reaction_candidates_without_formats(self):
+        now = datetime.now(timezone.utc)
+        today = now.strftime("%Y%m%d")
+        yesterday = (now - timedelta(days=1)).strftime("%Y%m%d")
+        stale = (now - timedelta(days=45)).strftime("%Y%m%d")
+        entries = [
+            {"id": "oldvideo123", "title": "GTA 6 streamer reaction", "duration": 40, "upload_date": stale},
+            {"id": "secondvid12", "title": "GTA 6 streamer reacts", "duration": 38,
+             "upload_date": yesterday, "formats": [], "description": "Creator B facecam", "channel": "Creator B"},
+            {"id": "newvideo123", "title": "GTA 6 streamer's reaction", "duration": 42,
+             "upload_date": today, "formats": [], "description": "Creator A facecam", "channel": "Creator A"},
+            {"id": "nodatevid12", "title": "GTA 6 streamer reaction", "duration": 36, "formats": []},
+        ]
+        completed = subprocess.CompletedProcess(["yt-dlp"], 0, json.dumps({"entries": entries}), "")
+        with (
+            patch.object(backend, "yt_dlp_command", return_value=["yt-dlp"]),
+            patch.object(backend, "youtube_runtime_args", return_value=["--js-runtimes", "deno:/app/tools/deno"]),
+            patch.object(backend, "run_cancellable", return_value=completed),
+        ):
+            results, diagnostics = backend.search_youtube_with_diagnostics("GTA 6 streamers", sort_by="date")
+        self.assertEqual([item["external_id"] for item in results], ["newvideo123", "secondvid12"])
+        self.assertEqual([item["creator"] for item in results], ["Creator A", "Creator B"])
+        self.assertTrue(all(backend.is_reaction_source_candidate(item) for item in results))
         self.assertEqual(diagnostics["stale_filtered"], 1)
         self.assertEqual(diagnostics["missing_date_filtered"], 1)
 

@@ -59,18 +59,24 @@ def repair_legacy_clip_manifest_paths(legacy_root: Path, clips_root: Path) -> in
 
 def configure_packaged_runtime() -> Path:
     install_root = Path(sys.executable).resolve().parent
+    is_preview = (install_root / "SOE-preview.txt").is_file()
+    data_name = "SOE Preview" if is_preview else "SOE"
     if sys.platform == "darwin":
-        data_root = Path.home() / "Library" / "Application Support" / "YaKo" / "SOE"
+        data_root = Path.home() / "Library" / "Application Support" / "YaKo" / data_name
     elif os.name == "nt":
         local_app_data = Path(os.environ.get("LOCALAPPDATA", str(Path.home() / "AppData" / "Local")))
-        data_root = local_app_data / "YaKo" / "SOE"
+        data_root = local_app_data / "YaKo" / data_name
     else:
-        data_root = Path(os.environ.get("XDG_DATA_HOME", str(Path.home() / ".local" / "share"))) / "YaKo" / "SOE"
+        data_root = Path(os.environ.get("XDG_DATA_HOME", str(Path.home() / ".local" / "share"))) / "YaKo" / data_name
     data_root.mkdir(parents=True, exist_ok=True)
     tools_root = install_root / "tools"
 
+    os.environ["SOE_RUNTIME_CHANNEL"] = "preview" if is_preview else "stable"
     os.environ["SOE_HOME"] = str(data_root)
     os.environ["SOE_TOOLS_DIR"] = str(tools_root)
+    if is_preview:
+        # Keep test state and exports separate from the stable installation.
+        os.environ["SOE_CLIPS_DIR"] = str(data_root / "clips")
 
     search_paths = [str(tools_root / "ffmpeg"), str(tools_root)]
     existing = os.environ.get("PATH", "")
@@ -103,16 +109,17 @@ def configure_packaged_runtime() -> Path:
     from soe_paths import CLIPS_ROOT
     legacy_clips = data_root / "clips"
     videos_clips = CLIPS_ROOT
-    if legacy_clips.is_dir():
-        for old_file in legacy_clips.rglob("*"):
-            if not old_file.is_file():
-                continue
-            destination = videos_clips / old_file.relative_to(legacy_clips)
-            destination.parent.mkdir(parents=True, exist_ok=True)
-            if not destination.exists():
-                shutil.move(str(old_file), str(destination))
+    if not is_preview:
+        if legacy_clips.is_dir():
+            for old_file in legacy_clips.rglob("*"):
+                if not old_file.is_file():
+                    continue
+                destination = videos_clips / old_file.relative_to(legacy_clips)
+                destination.parent.mkdir(parents=True, exist_ok=True)
+                if not destination.exists():
+                    shutil.move(str(old_file), str(destination))
 
-    repair_legacy_clip_manifest_paths(legacy_clips, videos_clips)
+        repair_legacy_clip_manifest_paths(legacy_clips, videos_clips)
 
     log_file = data_root / "logs" / "soe.log"
     log = log_file.open("a", encoding="utf-8", buffering=1)
