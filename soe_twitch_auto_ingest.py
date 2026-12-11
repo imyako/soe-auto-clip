@@ -552,9 +552,18 @@ def save_youtube_archive(ids: set[str]) -> None:
     save_json(YT_ARCHIVE_FILE, sorted(ids))
 
 
+def configured_shorts_music_mode() -> str:
+    preferences = load_json(REVIEW_DIR / "preferences.json", {})
+    mode = str(preferences.get("music_mode", "shorts_library"))
+    return mode if mode in {"shorts_library", "local", "original"} else "shorts_library"
+
+
 def enqueue_processed_outputs(platform: str, external_id: str, source_url: str,
                               source_title: str, creator: str = "") -> int:
-    """Create upload jobs for successful edits; the uploader still needs OAuth."""
+    """Create upload jobs only for modes that embed music before upload."""
+    if configured_shorts_music_mode() == "shorts_library":
+        set_state(youtube_upload_status="Finished clip ready for the official Shorts Audio Picker. Choose a trending song in YouTube before publishing.")
+        return 0
     clips_root = ROOT / "clips"
     if not clips_root.exists():
         return 0
