@@ -42,7 +42,7 @@ Notable user-facing changes are recorded here. Dates use UTC.
 ## SOE Core 0.4.0
 
 - Added a native Rust WAV profiler for one-second PCM16 RMS and peak windows plus a linear-interpolated 90th-percentile baseline.
-- Routed the editor's audio-event analysis through SOE Core with an equivalent NumPy fallback for missing, invalid, or unsupported native runs.
+- Routed the editor's audio-event analysis through SOE Core with an equivalent standard-library Python fallback for missing, invalid, or unsupported native runs.
 - Added Rust unit tests for PCM16 profiling and invalid WAV data, plus Python bridge tests for native, fallback, and malformed-output behavior.
 - Kept candidate-window generation and transcript/audio scoring in the Rust pipeline already merged in PR #13.
 
