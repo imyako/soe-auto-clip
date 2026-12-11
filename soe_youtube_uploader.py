@@ -12,7 +12,12 @@ QUEUE_DIR = ROOT / "upload_queue"
 TOKEN_FILE = REVIEW_DIR / "youtube_token.json"
 SETTINGS_FILE = REVIEW_DIR / "youtube_settings.json"
 CLIENT_FILE = ROOT / "youtube_client_secret.json"
-SCOPES = ["https://www.googleapis.com/auth/youtube.upload"]
+# Upload permission is required for publishing; read-only channel permission is
+# required by the current YouTube Analytics reports.query endpoint.
+SCOPES = [
+    "https://www.googleapis.com/auth/youtube.upload",
+    "https://www.googleapis.com/auth/youtube.readonly",
+]
 
 
 def validate_oauth_client_json(raw: str) -> dict[str, Any]:
@@ -47,27 +52,38 @@ def save_oauth_client_json(raw: str, destination: Path | None = None) -> Path:
     return target
 
 
-def youtube_service():
+def youtube_credentials():
+    """Return locally stored OAuth credentials with all required scopes."""
     try:
         from google.auth.transport.requests import Request
         from google.oauth2.credentials import Credentials
         from google_auth_oauthlib.flow import InstalledAppFlow
-        from googleapiclient.discovery import build
     except ImportError as exc:
         raise RuntimeError(
-            "YouTube upload dependencies missing. Install requirements-youtube.txt."
+            "YouTube upload/Analytics dependencies missing. Install requirements-youtube.txt."
         ) from exc
 
     REVIEW_DIR.mkdir(parents=True, exist_ok=True)
     creds = None
     if TOKEN_FILE.exists():
-        creds = Credentials.from_authorized_user_file(str(TOKEN_FILE), SCOPES)
+        try:
+            creds = Credentials.from_authorized_user_file(str(TOKEN_FILE))
+        except (OSError, ValueError, json.JSONDecodeError):
+            creds = None
+
+    # Existing tokens may have upload-only permission. Do not silently skip
+    # analytics or pretend that an upload token grants read access.
+    if creds and not creds.has_scopes(SCOPES):
+        print("Saved Google authorization is missing YouTube read access; requesting updated consent.")
+        creds = None
+
     if creds and creds.expired and creds.refresh_token:
         try:
             creds.refresh(Request())
         except Exception as exc:
             print(f"Saved YouTube authorization could not refresh ({exc}); starting channel sign-in again.")
             creds = None
+
     if not creds or not creds.valid:
         if not CLIENT_FILE.exists():
             raise RuntimeError(
@@ -75,11 +91,23 @@ def youtube_service():
                 "and place its downloaded JSON file beside this script."
             )
         flow = InstalledAppFlow.from_client_secrets_file(str(CLIENT_FILE), SCOPES)
-        creds = flow.run_local_server(port=0, open_browser=True)
-        TOKEN_FILE.write_text(creds.to_json(), encoding="utf-8")
+        # Explicit consent is needed when the app adds the read-only scope.
+        creds = flow.run_local_server(port=0, open_browser=True, prompt="consent")
+        if not creds.has_scopes(SCOPES):
+            raise RuntimeError("Google did not grant all requested YouTube permissions.")
     TOKEN_FILE.write_text(creds.to_json(), encoding="utf-8")
-    return build("youtube", "v3", credentials=creds)
+    return creds
 
+
+def youtube_service():
+    from googleapiclient.discovery import build
+    return build("youtube", "v3", credentials=youtube_credentials())
+
+
+def youtube_analytics_service():
+    """Build the YouTube Analytics v2 service with the same local OAuth grant."""
+    from googleapiclient.discovery import build
+    return build("youtubeAnalytics", "v2", credentials=youtube_credentials())
 
 def upload_one(service, item: dict[str, Any], privacy: str) -> str:
     from googleapiclient.http import MediaFileUpload
@@ -114,6 +142,31 @@ def upload_one(service, item: dict[str, Any], privacy: str) -> str:
     video_id = response["id"]
     return f"https://www.youtube.com/watch?v={video_id}"
 
+
+
+
+def _record_upload_mapping(item: dict[str, Any], url: str) -> None:
+    """Persist the SOE output-to-YouTube-video mapping after a successful upload."""
+    clip_id = str(item.get("clip_id") or "")
+    if not clip_id:
+        return
+    try:
+        from urllib.parse import parse_qs, urlparse
+        from soe_youtube_analytics import record_uploaded_video
+        video_id = (parse_qs(urlparse(url).query).get("v") or [""])[0]
+        if not video_id:
+            raise ValueError("The upload response did not contain a YouTube video ID.")
+        record_uploaded_video(
+            clip_id,
+            video_id,
+            style_tags=item.get("style_tags") if isinstance(item.get("style_tags"), list) else [],
+            clip_duration=item.get("clip_duration"),
+            editorial_score=item.get("editorial_score"),
+        )
+    except Exception as exc:
+        # The upload succeeded; a local analytics-registry problem must not
+        # cause the worker to retry and accidentally upload the same clip twice.
+        print(f"[SOE Analytics] Upload succeeded, but video mapping was not saved: {exc}")
 
 
 def load_upload_settings() -> dict[str, Any]:
@@ -207,6 +260,7 @@ def upload_queue_worker(status_callback=None, connect_event=None) -> None:
                     raise ValueError("Upload job must contain a JSON object.")
                 privacy = load_upload_settings()["privacy"]
                 url = upload_one(service, item, privacy)
+                _record_upload_mapping(item, url)
                 job.rename(job.with_suffix(".uploaded.json"))
                 report(f"Uploaded {str(item.get('title') or job.stem)[:80]} ({privacy}): {url}")
             except Exception as exc:
@@ -244,6 +298,7 @@ def main() -> int:
             try:
                 item = json.loads(job.read_text(encoding="utf-8"))
                 url = upload_one(service, item, args.privacy)
+                _record_upload_mapping(item, url)
                 job.rename(job.with_suffix(".uploaded.json"))
                 print(f"Uploaded: {url}")
             except Exception as exc:
