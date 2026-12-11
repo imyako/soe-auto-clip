@@ -68,7 +68,7 @@ class DiscoveryTests(unittest.TestCase):
         entries = [
             {'id': 'abcdefghijk', 'title': 'GTA 6 best chase', 'duration': 42, 'view_count': 1000},
             {'id': 'lmnopqrstuv', 'title': 'Unrelated game highlight', 'duration': 35, 'view_count': 300},
-            {'id': 'not-a-video', 'title': 'GTA 6 stream', 'duration': 60},
+            {'id': 'not-video', 'title': 'GTA 6 stream', 'duration': 60},
         ]
         completed = subprocess.CompletedProcess(
             ['yt-dlp'], 0, json.dumps({'entries': entries}), ''
