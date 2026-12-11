@@ -5,6 +5,11 @@ yt-dlp
 - Standalone executable is downloaded from the official yt-dlp GitHub Releases.
 - License: The Unlicense. See the upstream LICENSE file and project page.
 
+Deno
+- Project: https://github.com/denoland/deno
+- Version bundled: v2.9.9, downloaded from the official Deno GitHub release assets and verified against the release SHA-256 checksum.
+- License: MIT. The upstream license is available at https://github.com/denoland/deno/blob/v2.9.9/LICENSE.md.
+
 FFmpeg and FFprobe
 - Project: https://ffmpeg.org/
 - Windows build source: https://www.gyan.dev/ffmpeg/builds/
