@@ -389,6 +389,23 @@ body[data-workspace-view="studio"] .hero .scan-state{font-size:9px;}
 <style id="soe-dashboard-layout">
 /* The landing workspace, with the same live scan and review controls as Studio. */
 .studio-editor-player-mount{display:contents}
+.dashboard-scan-pane{display:flex;flex-direction:column}
+.dashboard-scan-button-row{margin:1px 0 8px}
+.dashboard-scan-status{padding:9px 10px;margin:0;border:1px solid #413151;border-radius:9px;background:linear-gradient(116deg,#1b1527,#15111e);min-height:68px}
+.dashboard-scan-status-heading{display:flex;justify-content:space-between;align-items:center;gap:6px;color:#efe3fb;font-size:11px;font-weight:750}
+.dashboard-phase{display:inline-flex;align-items:center;gap:5px;min-height:20px;padding:2px 6px;border:1px solid #53446b;border-radius:5px;background:#211a2e;color:#d7c7e9;font-size:9px}
+.dashboard-phase::before{content:"";width:5px;height:5px;border-radius:50%;background:#ac85df}
+.dashboard-scan-status[data-active="true"] .dashboard-phase{border-color:#7353ad;color:#efd9ff}
+.dashboard-scan-status[data-active="true"] .dashboard-phase::before{background:#c697ff;box-shadow:0 0 7px #bb7affcc}
+.dashboard-phase-meta{margin:4px 0 0;font-size:9px;color:#b1a2bf}
+.dashboard-phase-meta[hidden]{display:none}
+.dashboard-quick-tools{display:block}
+.dashboard-quick-tools h3{margin:0 0 5px;font-size:11px;font-weight:750;color:#ebe0f5}
+.dashboard-quick-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:5px}
+.dashboard-quick-grid button{display:flex;align-items:center;gap:6px;min-width:0;min-height:42px;text-align:left;line-height:1.15;white-space:normal}
+.dashboard-quick-grid button span:last-child{min-width:0;overflow-wrap:anywhere}
+.dashboard-quick-grid svg{width:14px;height:14px;flex:none;color:#d0adff}
+@media(max-width:1050px){.dashboard-quick-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
 body[data-workspace-view="dashboard"]{background:#0e0c15;color:#f5f1fb}
 body[data-workspace-view="dashboard"]>header,body[data-workspace-view="dashboard"]>footer{display:none}
 body[data-workspace-view="dashboard"] .app-shell{min-height:100vh;grid-template-columns:clamp(184px,17.25vw,265px) minmax(0,1fr)}
@@ -408,7 +425,7 @@ body[data-workspace-view="dashboard"] .dashboard-view-header{display:flex;justif
 .dashboard-view-header span{color:#a89bb8;font-size:10px;letter-spacing:.09em;font-weight:750;text-transform:uppercase}
 body[data-workspace-view="dashboard"] .hero{position:relative;isolation:isolate;overflow:hidden;display:grid;grid-template-columns:minmax(175px,.68fr) minmax(0,1.32fr);gap:20px;min-height:116px;margin:0 0 12px;padding:19px 24px;border:1px solid #624393;border-radius:13px;box-shadow:0 12px 32px #08061255;background:linear-gradient(110deg,#211438 0%,#272047 47%,#492673 100%)}
 body[data-workspace-view="dashboard"] .hero::before,body[data-workspace-view="dashboard"] .hero::after{position:absolute;pointer-events:none;content:"";z-index:-1}
-body[data-workspace-view="dashboard"] .hero::before{width:310px;height:310px;border-radius:36%;border:35px solid #b180fd33;transform:rotate(-33deg);right:37%;top:-138px}
+body[data-workspace-view="dashboard"] .hero::before{width:310px;height:310px;border-radius:36%;border:35px solid #b47dff49;transform:rotate(-33deg);right:37%;top:-138px}
 body[data-workspace-view="dashboard"] .hero::after{width:285px;height:285px;border-radius:35%;border:1px solid #e1c4ff66;transform:rotate(-33deg);right:43%;top:-114px}
  .dashboard-hero-brand{display:none}
 body[data-workspace-view="dashboard"] .dashboard-hero-brand{display:flex;align-items:center;gap:12px;min-width:0;position:relative;isolation:isolate}
@@ -431,40 +448,44 @@ body[data-workspace-view="dashboard"] .hero p{font-size:12px;line-height:1.4;mar
 .dashboard-metric-label{font-size:11px;font-weight:720;color:#d3c4e0;display:block;line-height:1.2}
 .dashboard-metric-number{font-size:24px;line-height:1.2;letter-spacing:-.03em;font-variant-numeric:tabular-nums;color:#f6efff;overflow-wrap:anywhere}
 .dashboard-panels{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;align-items:stretch}
-.dashboard-pane{min-width:0;padding:13px;border:1px solid #3b2b4b;border-radius:12px;background:#171120;box-shadow:0 10px 25px #08061055}
+.dashboard-pane{min-width:0;padding:13px;border:1px solid #3b2b4b;border-radius:12px;background:#14101b;box-shadow:0 10px 25px #08061055}
 .dashboard-pane-heading{display:flex;justify-content:space-between;align-items:flex-start;gap:9px;margin-bottom:9px}
 #dashboardPanel .dashboard-pane-heading h2{margin:0;color:#faf4ff;font-size:18px;font-weight:780;letter-spacing:-.018em}
 .dashboard-pane-heading p{margin:3px 0 0;color:#c6b7d6;font-size:11px;line-height:1.4}
 .dashboard-pane-heading button{padding:6px 8px;min-height:28px;font-size:11px;white-space:nowrap}
-.dashboard-scan-block{padding:11px;border:1px solid #593881;border-radius:10px;background:linear-gradient(125deg,#2a1844,#221631)}
+.dashboard-scan-block{padding:0;border:0;border-radius:0;background:none}
 .dashboard-scan-block .hero-actions{align-items:stretch;gap:6px}
 .dashboard-scan-block .hero-actions .actionrow{margin:0;display:flex;flex-wrap:nowrap;gap:6px}
-.dashboard-scan-block #scan{min-height:41px;flex:1;font-size:13px;font-weight:800;background:linear-gradient(105deg,color-mix(in srgb,var(--soe-accent) 77%,#7342c2),#7444c4);border-color:#a777e7;color:#140c25}
+.dashboard-scan-block #scan{min-height:40px;flex:1;font-size:13px;font-weight:800;background:linear-gradient(100deg,color-mix(in srgb,var(--soe-accent) 80%,#8a45ed),#6d39b8);border-color:#be8cff;color:#fcf7ff;box-shadow:0 4px 20px #8a4bd13b}
 .dashboard-scan-block #scan:not(:disabled):hover{filter:brightness(1.12)}
 .dashboard-scan-block #cancel{min-height:41px;padding-inline:12px}
 .dashboard-scan-block .scan-state{display:none}
-.dashboard-live{color:#e1d1ee;font-size:11px;line-height:1.45;margin:8px 0 0;min-height:16px;overflow-wrap:anywhere}
-.dashboard-source-row{display:flex;align-items:center;flex-wrap:wrap;gap:5px;margin:9px 0 10px}
+.dashboard-live{color:#e1d1ee;font-size:11px;line-height:1.4;margin:4px 0 0;min-height:14px;overflow-wrap:anywhere}
+.dashboard-source-row{display:flex;align-items:center;flex-wrap:wrap;gap:5px;margin:7px 0 8px}
 .dashboard-source-row span{padding:4px 6px;border:1px solid #4c385e;border-radius:5px;color:#d2c0e4;background:#1f172b;font-size:9px}
 .dashboard-source-row i{font-style:normal;display:inline-block;margin-right:4px;color:#c598ff}
 .dashboard-recent{border-top:1px solid #352742;padding-top:8px}
 .dashboard-recent-heading{display:flex;align-items:center;justify-content:space-between;color:#decfec;font-size:11px;font-weight:750}
 .dashboard-recent-heading button{font-size:9px;border:0;background:none;padding:2px 0;color:#d5adff}
-.dashboard-recent-list{list-style:none;margin:6px 0 0;padding:0;display:grid;gap:4px;min-height:35px}
+.dashboard-recent-list{list-style:none;margin:5px 0 0;padding:0;display:grid;gap:4px;min-height:0}
 .dashboard-recent-list button{width:100%;display:flex;justify-content:space-between;align-items:center;gap:5px;padding:6px 8px;background:#1e162a;border-color:#38294a;border-radius:6px;font-size:10px;text-align:left}
 .dashboard-recent-list button[aria-current="true"]{border-color:color-mix(in srgb,var(--soe-accent) 63%,#533d69);background:#2a1c3c}
 .dashboard-recent-list button span:first-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .dashboard-recent-list button span:last-child{flex:none;color:#c9b4de;font-size:9px}
 .dashboard-recent-empty{margin-top:6px;color:#b4a3c4;font-size:10px;line-height:1.4}
-.dashboard-quick-tools{display:flex;gap:5px;flex-wrap:wrap;margin-top:8px;padding-top:8px;border-top:1px solid #352742}
-.dashboard-quick-tools button{padding:6px 7px;font-size:10px;color:#dcc8ec;border-color:#4a375c;background:#1e152a}
+.dashboard-quick-tools{margin-top:auto;padding-top:8px}
+.dashboard-quick-grid{padding-top:2px}
+.dashboard-quick-tools button{padding:5px 6px;font-size:10px;color:#e9d9f5;border-color:#4c3761;background:linear-gradient(130deg,#271a38,#1b1428)}
+.dashboard-quick-tools button:not(:disabled):hover{background:#38244e;border-color:#8e66b7}
 .dashboard-clip-heading{min-width:0}
 .dashboard-clip-title{display:block;max-width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .dashboard-clip-title-source{min-height:13px;}
 #dashboardPreviewMount .studio-player-column{padding:0;display:block;border:0;border-radius:0;background:none}
 #dashboardPreviewMount .studio-player-header{display:none}
 #dashboardPreviewMount .studio-review-deck{margin:0;display:block;padding:0;overflow:clip}
-#dashboardPreviewMount .studio-viewer{width:100%;height:clamp(145px,24vh,240px);min-height:0;max-height:none;border-color:#4b3468;background:radial-gradient(ellipse at 47% 43%,#261a3b,#0c0913 86%);border-radius:8px}
+#dashboardPreviewMount .studio-viewer{width:100%;height:auto;aspect-ratio:16/9;min-height:0;max-height:none;border-color:#514069;background:radial-gradient(ellipse at 47% 43%,#211634,#0b0811 86%);border-radius:8px}
+#dashboardPreviewMount .studio-viewer::before{opacity:.36}
+#dashboardPreviewMount .studio-transport,#dashboardPreviewMount .studio-timeline{display:none}
 #dashboardPreviewMount .studio-player.is-loaded{width:100%;height:100%;object-fit:contain}
 #dashboardPreviewMount .studio-empty{max-width:min(235px,80%);gap:5px;padding:10px;color:#c6b8d6;font-size:10px}
 #dashboardPreviewMount .empty-mark{width:38px;height:38px;font-size:13px}
@@ -478,8 +499,11 @@ body[data-workspace-view="dashboard"] .hero p{font-size:12px;line-height:1.4;mar
 #dashboardPreviewMount .studio-transport{gap:6px;margin-top:4px}
 #dashboardPreviewMount .studio-transport button{min-height:22px;padding:3px 7px}
 #dashboardPreviewMount .studio-timeline input[type="range"]{height:10px;margin:1px 0 2px}
-#dashboardActionsMount .review-actions{position:static;display:grid;box-shadow:none;min-height:29px;gap:5px;margin:5px 0 0;padding:0;border:0;background:none}
-#dashboardActionsMount .review-actions button{min-height:28px;font-size:10px;padding:4px}
+#dashboardActionsMount .review-actions{position:static;display:grid;box-shadow:none;min-height:35px;gap:6px;margin:6px 0 0;padding:0;border:0;background:none}
+#dashboardActionsMount .review-actions button{min-height:35px;font-size:11px;padding:5px;border-radius:8px}
+#dashboardActionsMount .review-actions .reject{background:linear-gradient(120deg,#2c1824,#221522);border-color:#75445e;color:#ffd7e6}
+#dashboardActionsMount .review-actions .delete{background:#241b2d;border-color:#685278;color:#edddf3}
+#dashboardActionsMount .review-actions .keep{background:linear-gradient(110deg,#733eb0,#523078);border-color:#ad72e8;color:#fff}
 #dashboardActionsMount .review-hint{display:none}
 #dashboardActionsMount #studioReviewStatus{height:auto;min-height:0;margin:3px 0 0}
 #dashboardActionsMount #studioReviewStatus:empty{display:none}
@@ -493,8 +517,7 @@ body[data-workspace-view="dashboard"] .hero p{font-size:12px;line-height:1.4;mar
  body[data-workspace-view="dashboard"] .dashboard-view-header{padding-bottom:17px}
  .dashboard-metrics{margin-bottom:17px}
  .dashboard-pane{min-height:443px}
- #dashboardPreviewMount .studio-viewer{height:clamp(200px,27.2vh,248px)}
- #dashboardActionsMount .review-actions button{min-height:31px}
+ #dashboardActionsMount .review-actions button{min-height:36px}
  .dashboard-status-bar{margin-top:15px}
 }
 @media(max-width:950px){body[data-workspace-view="dashboard"] .app-shell{grid-template-columns:155px minmax(0,1fr)}body[data-workspace-view="dashboard"] .side-nav{position:sticky;padding-inline:8px}.dashboard-pane{padding:9px}.dashboard-metric{gap:4px;padding:7px}.dashboard-metric-icon{width:26px;height:26px}}
@@ -521,7 +544,7 @@ body[data-workspace-view="dashboard"] .hero p{font-size:12px;line-height:1.4;mar
  .dashboard-metric{min-height:52px}
  .dashboard-metric-number{font-size:18px}
  .dashboard-panels{grid-template-columns:minmax(0,1fr);gap:7px}
- #dashboardPreviewMount .studio-viewer{height:clamp(190px,33vh,300px)}
+ #dashboardPreviewMount .studio-viewer{width:100%;height:auto}
 }
 </style>
 </head><body>
@@ -566,16 +589,29 @@ body[data-workspace-view="dashboard"] .hero p{font-size:12px;line-height:1.4;mar
   <div class="dashboard-metric"><span class="dashboard-metric-icon" aria-hidden="true"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="2.7" width="11" height="10.6" rx="1.5"/><path d="M5 6h6M5 9h6"/></svg></span><div><span class="dashboard-metric-label">In clip library</span><strong class="dashboard-metric-number" id="dashLibrary">—</strong></div></div>
  </div>
  <div class="dashboard-panels">
-  <section class="dashboard-pane" aria-labelledby="dashboardScanTitle">
+  <section class="dashboard-pane dashboard-scan-pane" aria-labelledby="dashboardScanTitle">
    <div class="dashboard-pane-heading"><div><h2 id="dashboardScanTitle">Scan Library</h2><p>Find recent creator reactions and turn them into short-form clips.</p></div></div>
-   <div class="dashboard-scan-block"><div id="dashboardScanMount"></div><p class="dashboard-live" id="dashScanMessage" role="status">Checking local scan status…</p></div>
+   <div class="dashboard-scan-button-row dashboard-scan-block"><div id="dashboardScanMount"></div></div>
+   <div class="dashboard-scan-status" id="dashScanStatus">
+    <div class="dashboard-scan-status-heading"><span>Scan status</span><span class="dashboard-phase" id="dashScanPhase">Checking</span></div>
+    <p class="dashboard-live" id="dashScanMessage" role="status">Checking local scan status…</p>
+    <p class="dashboard-phase-meta" id="dashScanPhaseMeta" hidden></p>
+   </div>
    <div class="dashboard-source-row" aria-label="Scan sources"><span><i>▶</i>YouTube public search</span><span><i>◉</i>Twitch public clips</span><span id="dashScanMode">Scan mode loading</span></div>
    <div class="dashboard-recent">
     <div class="dashboard-recent-heading"><span>Recent exports</span><button type="button" onclick="setActiveView('studio')">View library ↗</button></div>
     <div class="dashboard-recent-empty" id="dashLibraryNote">Checking local exports…</div>
     <ul class="dashboard-recent-list" id="dashRecentClips"></ul>
    </div>
-   <div class="dashboard-quick-tools"><button type="button" onclick="setActiveView('discover')">Scan details ↗</button><button type="button" onclick="openClipsFolder()">Open clips folder ↗</button><button type="button" onclick="setActiveView('live')">Live Monitor ↗</button></div>
+   <div class="dashboard-quick-tools">
+    <h3>Quick Actions</h3>
+    <div class="dashboard-quick-grid">
+     <button type="button" onclick="setActiveView('discover')"><svg viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.3"><circle cx="7" cy="7" r="4.5"/><path d="m10.4 10.4 3.5 3.5"/></svg><span>Scan details</span></button>
+     <button type="button" onclick="openClipsFolder()"><svg viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.3"><path d="M2 4h5l1.4 2H14v6.5H2z"/></svg><span>Open clips</span></button>
+     <button type="button" onclick="setActiveView('live')"><svg viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.3"><circle cx="8" cy="8" r="2"/><path d="M4.3 4.3a5.2 5.2 0 0 0 0 7.4m7.4-7.4a5.2 5.2 0 0 1 0 7.4"/></svg><span>Live Monitor</span></button>
+     <button type="button" onclick="setActiveView('publish')"><svg viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.3"><path d="M4 12 12 4m-5 0h5v5"/></svg><span>Publishing</span></button>
+    </div>
+   </div>
   </section>
   <section class="dashboard-pane" aria-labelledby="dashboardInspectorTitle">
    <div class="dashboard-pane-heading"><div class="dashboard-clip-heading"><h2 id="dashboardInspectorTitle">Clip Inspector</h2><p class="dashboard-clip-title" id="dashSelectedClip">No export selected</p></div><button type="button" onclick="setActiveView('studio')">Open Editor Studio ↗</button></div>
@@ -1347,6 +1383,9 @@ async function refreshStatus(){
    el("status").textContent="Could not connect to SOE: "+e.message;
    el("dashLocalStatus").textContent="Local scan service unavailable";
    el("dashLocalStatus").dataset.ready="false";
+   el("dashScanPhase").textContent="Unavailable";
+   el("dashScanStatus").dataset.active="false";
+   el("dashScanPhaseMeta").hidden=true;
   }
  }
 }
@@ -1401,6 +1440,12 @@ function updateStudioScanSummary(){
    const count=Number(value??0);setDashboardText(id,Number.isFinite(count)?String(count):"—");
   }
   setDashboardText("dashScanMode",mode);
+  const currentPhase={idle:"Ready",starting:"Starting",running:"Scouting",searching:"Searching",downloading:"Downloading",processing:"Editing",cancelling:"Stopping",cancelled:"Cancelled",complete:"Complete",error:"Needs attention"}[state.status]||"Checking";
+  setDashboardText("dashScanPhase",currentPhase);
+  el("dashScanStatus").dataset.active=String(active);
+  const phaseMeta=el("dashScanPhaseMeta");
+  phaseMeta.hidden=!state.updated_at;
+  if(state.updated_at)setDashboardText("dashScanPhaseMeta","Last report · "+new Date(state.updated_at).toLocaleTimeString());
   const issue=!active&&state.status!=="idle"&&!Number(state.processed)&&Array.isArray(state.errors)?String(state.errors[0]||"").trim():"";
   setDashboardText("dashScanMessage",issue?detail+" "+issue.slice(0,170):detail);
   setDashboardText("dashLocalStatus",active?"Local scan active":"Local scan service online");
