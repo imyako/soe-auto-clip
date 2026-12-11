@@ -12,6 +12,20 @@ import soe_twitch_auto_ingest as backend
 
 
 class DiscoveryTests(unittest.TestCase):
+    def test_source_filter_rejects_story_update_but_accepts_reaction_video(self):
+        self.assertFalse(backend.is_reaction_source_candidate({
+            "title": "GTA 6 Jason and Lucia are a couple",
+            "description": "A story scene showing the new update.",
+        }))
+        self.assertFalse(backend.is_reaction_source_candidate({
+            "title": "GTA 6 Just Got a New Update",
+            "description": "New story and gameplay footage.",
+        }))
+        self.assertTrue(backend.is_reaction_source_candidate({
+            "title": "GTA 6 streamer reaction to a crazy police chase",
+            "description": "Live facecam reaction.",
+        }))
+
     def test_query_hits_merge_and_track_coverage(self):
         index = {}
         one = {'id':'youtube:abcdefghijk','title':'GTA 6 funny moment','trend_score':60,'views':1000}
@@ -158,7 +172,7 @@ class DiscoveryTests(unittest.TestCase):
             },
             {
                 "id": "youtube:newvideo12345", "external_id": "newvideo12345",
-                "title": "GTA 6 latest gameplay chase", "creator": "Creator B",
+                "title": "GTA 6 latest streamer reaction chase", "creator": "Creator B",
                 "published_at": newer_date, "trend_score": 40, "views_per_hour": 100,
                 "views": 1000,
             },
