@@ -1227,7 +1227,8 @@ class Handler(BaseHTTPRequestHandler):
             summary = learning_summary()
             summary["youtube_analytics"] = analytics_summary()
             self.send_json(200, summary)
-            return        if parsed.path == "/api/skills":
+            return
+        if parsed.path == "/api/skills":
             from soe_skills import list_skills
             skills = list_skills()
             self.send_json(200, {"skills": skills, "count": len(skills)})
@@ -1262,7 +1263,8 @@ class Handler(BaseHTTPRequestHandler):
         if parsed.path == "/api/update-settings":
             settings = load_json(UPDATE_SETTINGS_FILE, {"enabled": True})
             self.send_json(200, {"enabled": settings.get("enabled") is not False})
-            return        if parsed.path == "/api/updates/check":
+            return
+        if parsed.path == "/api/updates/check":
             try:
                 release = http_json("https://api.github.com/repos/imyako/soe-auto-clip/releases/latest", timeout=20)
                 latest_tag = str(release.get("tag_name") or "")
