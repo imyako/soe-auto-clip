@@ -19,6 +19,12 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
 
+from soe_automation import (
+    load_automation_settings,
+    normalize_automation_settings,
+    save_automation_settings,
+)
+
 ROOT = Path(__file__).resolve().parent
 REVIEW_DIR = ROOT / "review_data"
 SETTINGS_FILE = REVIEW_DIR / "twitch_settings.json"
@@ -54,6 +60,8 @@ PENDING: dict[str, Any] = {}
 YOUTUBE_CONNECT_REQUEST = threading.Event()
 YOUTUBE_CLIENT_FILE = ROOT / "youtube_client_secret.json"
 YOUTUBE_TOKEN_FILE = REVIEW_DIR / "youtube_token.json"
+AUTOMATION_SETTINGS_FILE = REVIEW_DIR / "automation_settings.json"
+AUTO_SCAN_WAKE = threading.Event()
 
 # Shared dashboard/scan state. The HTTP status endpoint and scan worker both
 # read and update this dictionary under LOCK.
@@ -67,6 +75,9 @@ STATE: dict[str, Any] = {
     "cancel_requested": False,
     "updated_at": datetime.now(timezone.utc).isoformat(),
     "youtube_upload_status": "Waiting for the first finished clip.",
+    "auto_scan_enabled": True,
+    "auto_scan_interval_hours": 6,
+    "next_auto_scan_at": None,
 }
 
 
@@ -769,12 +780,55 @@ def scan_and_process() -> None:
 
 
 def scheduler() -> None:
-    # First scan shortly after launch, then repeat every 6 hours.
-    time.sleep(3)
-    scan_and_process()
+    """Run an immediate first scan, then repeat on the saved automation cadence.
+
+    The wake event makes pause/resume and interval changes take effect without
+    waiting for the previous sleep to expire. Pausing prevents future runs; it
+    does not interrupt an export already in progress.
+    """
+    last_scan_at: float | None = None
+    previous_settings: dict[str, Any] | None = None
+    due_at: float | None = None
+
     while True:
-        time.sleep(6 * 3600)
+        settings = load_automation_settings(AUTOMATION_SETTINGS_FILE)
+        if settings != previous_settings:
+            due_at = (
+                time.monotonic() + (3.0 if last_scan_at is None else settings["interval_hours"] * 3600.0)
+                if settings["enabled"] else None
+            )
+            previous_settings = dict(settings)
+
+        if not settings["enabled"]:
+            set_state(
+                auto_scan_enabled=False,
+                auto_scan_interval_hours=settings["interval_hours"],
+                next_auto_scan_at=None,
+            )
+            AUTO_SCAN_WAKE.wait(timeout=30)
+            AUTO_SCAN_WAKE.clear()
+            continue
+
+        if due_at is None:
+            due_at = time.monotonic() + 3.0
+
+        remaining = max(0.0, due_at - time.monotonic())
+        next_run = datetime.now(timezone.utc) + timedelta(seconds=remaining)
+        set_state(
+            auto_scan_enabled=True,
+            auto_scan_interval_hours=settings["interval_hours"],
+            next_auto_scan_at=next_run.isoformat(),
+        )
+
+        if remaining > 0:
+            AUTO_SCAN_WAKE.wait(timeout=min(remaining, 30.0))
+            AUTO_SCAN_WAKE.clear()
+            continue
+
         scan_and_process()
+        last_scan_at = time.monotonic()
+        previous_settings = None
+        due_at = None
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -812,6 +866,16 @@ class Handler(BaseHTTPRequestHandler):
         if parsed.path == "/api/learning":
             from soe_learning import learning_summary
             self.send_json(200, learning_summary())
+            return
+        if parsed.path == "/api/automation":
+            settings = load_automation_settings(AUTOMATION_SETTINGS_FILE)
+            with LOCK:
+                next_run = STATE.get("next_auto_scan_at")
+            self.send_json(200, {
+                "enabled": settings["enabled"],
+                "interval_hours": settings["interval_hours"],
+                "next_scan_at": next_run,
+            })
             return
         if parsed.path == "/api/youtube/settings":
             settings = load_json(REVIEW_DIR / "youtube_settings.json", {"auto_upload": True, "privacy": "private"})
@@ -958,6 +1022,29 @@ class Handler(BaseHTTPRequestHandler):
             self.send_json(400, {"error": str(exc)})
             return
         path = urllib.parse.urlparse(self.path).path
+        if path == "/api/automation":
+            try:
+                settings = normalize_automation_settings({
+                    "enabled": data.get("enabled"),
+                    "interval_hours": data.get("interval_hours"),
+                })
+                save_automation_settings(AUTOMATION_SETTINGS_FILE, settings)
+            except ValueError as exc:
+                self.send_json(400, {"error": str(exc)})
+                return
+            AUTO_SCAN_WAKE.set()
+            set_state(
+                auto_scan_enabled=settings["enabled"],
+                auto_scan_interval_hours=settings["interval_hours"],
+                next_auto_scan_at=None,
+                message=(
+                    f"Automatic scouting enabled. SOE will scan every {settings['interval_hours']} hour(s)."
+                    if settings["enabled"] else
+                    "Automatic scouting paused. You can still start a scan manually."
+                ),
+            )
+            self.send_json(200, {"ok": True, **settings})
+            return
         if path == "/api/learning/feedback":
             from soe_learning import record_feedback
             choice = str(data.get("choice", "")).lower()
@@ -1102,10 +1189,21 @@ def main() -> None:
     REVIEW_DIR.mkdir(parents=True, exist_ok=True)
     INBOX.mkdir(parents=True, exist_ok=True)
     CANCEL_FILE.unlink(missing_ok=True)
+    automation = load_automation_settings(AUTOMATION_SETTINGS_FILE)
+    set_state(
+        auto_scan_enabled=automation["enabled"],
+        auto_scan_interval_hours=automation["interval_hours"],
+        next_auto_scan_at=None,
+    )
     print("\nSOE GTA AUTO-CLIPPER")
     print(f"Open: http://127.0.0.1:{PORT}")
     print("The app automatically searches YouTube for GTA videos and downloads selected publicly accessible results.")
     print("Twitch is optional and only downloads clips available to your connected broadcaster/editor account.")
+    print(
+        "Automatic scouting: "
+        + ("ON" if automation["enabled"] else "PAUSED")
+        + f" · every {automation['interval_hours']} hour(s)"
+    )
     server = ThreadingHTTPServer(("127.0.0.1", PORT), Handler)
     threading.Timer(1.0, lambda: webbrowser.open(f"http://127.0.0.1:{PORT}", new=2)).start()
     threading.Thread(target=scheduler, daemon=True).start()
