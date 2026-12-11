@@ -1553,7 +1553,8 @@ class Handler(BaseHTTPRequestHandler):
                             "reason": record.get("reason") or "",
                             "score_breakdown": record.get("score_breakdown") or {},
                             "music": record.get("music") or render_report.get("music") or {},
-                            "technical_qa": technical_qa if isinstance(technical_qa, dict) else {}
+                            "technical_qa": technical_qa if isinstance(technical_qa, dict) else {},
+                            "edit_recipe": record.get("edit_recipe") or render_report.get("edit_recipe") or {}
                         })
             outputs.sort(key=lambda x: Path(x.get("path") or "").stat().st_mtime if Path(x.get("path") or "").is_file() else 0, reverse=True)
             self.send_json(200, {"clips": outputs[:100], "output_dir": str(CLIPS_ROOT)})
