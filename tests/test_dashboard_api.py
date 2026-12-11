@@ -109,6 +109,38 @@ class DashboardApiSmokeTests(unittest.TestCase):
         self.assertIn("status", payload["state"])
         self.assertIn("can_cancel", payload)
 
+    def test_cancel_endpoint_acknowledges_immediately_without_waiting_for_worker(self) -> None:
+        previous_state = dict(soe_server.STATE)
+        acquired = soe_server.SCAN_MUTEX.acquire(blocking=False)
+        self.assertTrue(acquired, "No other test scan should be running.")
+        try:
+            with tempfile.TemporaryDirectory() as temporary:
+                cancel_file = Path(temporary) / "soe_cancel.flag"
+                body = b"{}"
+                request = Request(
+                    self.base_url + "/api/cancel",
+                    data=body,
+                    headers={"Content-Type": "application/json"},
+                    method="POST",
+                )
+                with patch.object(soe_server, "CANCEL_FILE", cancel_file), patch.object(
+                    soe_server, "ACTIVE_PROCESS", None
+                ), patch.object(soe_server.SCAN_FINISHED, "wait", side_effect=AssertionError(
+                    "The HTTP cancel handler must not wait for scan completion."
+                )), patch.object(soe_server, "stop_process_tree") as stop_tree:
+                    with urlopen(request, timeout=2) as response:
+                        payload = json.loads(response.read().decode("utf-8"))
+                        self.assertEqual(response.status, 202)
+                    self.assertTrue(payload.get("cancel_requested"))
+                    self.assertTrue(cancel_file.is_file())
+                    self.assertTrue(soe_server.SCAN_MUTEX.locked())
+                    stop_tree.assert_not_called()
+        finally:
+            soe_server.SCAN_MUTEX.release()
+            with soe_server.LOCK:
+                soe_server.STATE.clear()
+                soe_server.STATE.update(previous_state)
+
     def test_invalid_automation_settings_are_rejected(self) -> None:
         body = json.dumps({"enabled": "yes", "interval_hours": 6}).encode("utf-8")
         request = Request(
