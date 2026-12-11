@@ -471,10 +471,10 @@ async function testYouTubeDiscovery(){
   ];
   if(stats.warning)lines.push("Warning: "+stats.warning);
   if(!Number(d.candidate_count||0))lines.push("No eligible results were returned. This test did not download or edit anything.");
-  el("setupHealth").textContent+="\\n\\n"+lines.join("\\n");
+  el("setupHealth").textContent+="\n\n"+lines.join("\n");
   showToast(Number(d.candidate_count||0)?"YouTube discovery test found candidates.":"YouTube search returned no eligible candidates.",Number(d.candidate_count||0)?"success":"warning");
  }catch(e){
-  el("setupHealth").textContent+="\\n\\nYouTube discovery test failed: "+e.message;
+  el("setupHealth").textContent+="\n\nYouTube discovery test failed: "+e.message;
   showToast("YouTube discovery test failed: "+e.message,"error");
  }finally{
   if(button){button.disabled=false;button.textContent="Test YouTube discovery";}
@@ -491,9 +491,9 @@ async function refreshStatus(){
 
    const diagnostic=s.state.youtube_discovery_diagnostics||{};
    const discoverySummary=Object.keys(diagnostic).length
-    ? "\\nYouTube search diagnostics: "+(diagnostic.queries||0)+" completed queries, "+(diagnostic.entries_seen||0)+" raw entries, "+(diagnostic.accepted||0)+" eligible GTA VI candidates, "+(diagnostic.title_filtered||0)+" title-filtered."
+    ? "\nYouTube search diagnostics: "+(diagnostic.queries||0)+" completed queries, "+(diagnostic.entries_seen||0)+" raw entries, "+(diagnostic.accepted||0)+" eligible GTA VI candidates, "+(diagnostic.title_filtered||0)+" title-filtered."
     : "";
-   el("status").textContent=`${s.state.message}\\n\\nPublic videos/clips found: ${s.state.found||0}\\nDownloaded: ${s.state.downloaded||0}\\nEdited: ${s.state.processed||0}${discoverySummary}\\nTwitch: ${s.connected?"connected (optional source)":"not connected (optional)"}\\nLast updated: ${s.state.updated_at?new Date(s.state.updated_at).toLocaleString():"—"}${s.state.errors?.length?"\\n\\nNotes:\\n"+s.state.errors.join("\\n"):""}`;
+   el("status").textContent=`${s.state.message}\n\nPublic videos/clips found: ${s.state.found||0}\nDownloaded: ${s.state.downloaded||0}\nEdited: ${s.state.processed||0}${discoverySummary}\nTwitch: ${s.connected?"connected (optional source)":"not connected (optional)"}\nLast updated: ${s.state.updated_at?new Date(s.state.updated_at).toLocaleString():"—"}${s.state.errors?.length?"\n\nNotes:\n"+s.state.errors.join("\n"):""}`;
   const activeScan=["running","searching","downloading","processing","cancelling"].includes(s.state.status);
   el("scan").disabled=activeScan;
   el("cancel").disabled=!activeScan||s.state.status==="cancelling";
@@ -761,7 +761,7 @@ async function checkUpdates(){
  const target=el("updateCheckResult");target.textContent="Checking the latest signed SOE release…";
  try{
   const r=await fetch("/api/updates/check",{cache:"no-store"});const d=await r.json();if(!r.ok)throw new Error(d.error||"Update check failed");
-  target.textContent="Installed: "+d.current_tag+" · Latest: "+d.latest_tag+" · "+(!d.version_known?"Could not identify the installed build; compare with the release page.":d.update_available?"Update available.":"SOE is on the latest published tag.")+"\\n"+(d.release_url||"");
+  target.textContent="Installed: "+d.current_tag+" · Latest: "+d.latest_tag+" · "+(!d.version_known?"Could not identify the installed build; compare with the release page.":d.update_available?"Update available.":"SOE is on the latest published tag.")+"\n"+(d.release_url||"");
   if(d.update_available)showToast("A new SOE build is available.","success");
  }catch(e){target.textContent="Update check failed: "+e.message}
 }
@@ -776,7 +776,7 @@ async function loadLearning(){
   const analyticsLine="Linked YouTube videos: "+(a.linked_videos||0)+" · completed reports: "+(a.completed_windows||0)+" · pending: "+(a.pending_windows||0);
   const scanLine="Scan learning: "+(d.scan_count||0)+" scans · "+(d.scan_candidate_count||0)+" candidate observations · "+(d.unique_candidates_observed||0)+" unique sources";
   const features=(d.scan_features||[]).slice(0,8).map(x=>x.tag+" "+x.seen+" seen").join(" · ");
-  el("learningStatus").textContent="Learning scope: GTA 6 only\\nMode: live scan observations + Keep/Reject preferences + mature audience analytics\\nCreator reviews: "+(d.feedback_count||0)+"\\n"+scanLine+"\\nObserved features: "+(features||"Building the first scan profile.")+"\\n"+analyticsLine+"\\n"+audienceState+"\\n"+(tags||"No creator feedback yet. Review finished clips to teach SOE your preferences.\\n")+(d.last_updated?"\\nLast learned: "+new Date(d.last_updated).toLocaleString():"")+(a.last_sync?"\\nLast analytics sync: "+new Date(a.last_sync).toLocaleString():"");
+  el("learningStatus").textContent="Learning scope: GTA 6 only\nMode: live scan observations + Keep/Reject preferences + mature audience analytics\nCreator reviews: "+(d.feedback_count||0)+"\n"+scanLine+"\nObserved features: "+(features||"Building the first scan profile.")+"\n"+analyticsLine+"\n"+audienceState+"\n"+(tags||"No creator feedback yet. Review finished clips to teach SOE your preferences.\n")+(d.last_updated?"\nLast learned: "+new Date(d.last_updated).toLocaleString():"")+(a.last_sync?"\nLast analytics sync: "+new Date(a.last_sync).toLocaleString():"");
  }catch(e){el("learningStatus").textContent="Learning profile unavailable: "+e.message}
 }
 loadAccentColor();setupOAuthDrop();refreshHealth();loadGoogleOAuthStatus();el("studioPlayer").addEventListener("timeupdate",updateStudioTimeline);el("studioPlayer").addEventListener("loadedmetadata",updateStudioTimeline);loadAutomationSettings();loadUploadSettings();loadMusicSettings();loadMusicTrends();loadUpdateSettings();loadLearning();loadSkills();loadTrendReport();loadPublishingQueue();refreshStatus();setInterval(refreshStatus,5000);
