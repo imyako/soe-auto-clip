@@ -15,6 +15,38 @@ CLIENT_FILE = ROOT / "youtube_client_secret.json"
 SCOPES = ["https://www.googleapis.com/auth/youtube.upload"]
 
 
+def validate_oauth_client_json(raw: str) -> dict[str, Any]:
+    """Validate a Google Desktop OAuth client JSON without storing arbitrary settings."""
+    if not isinstance(raw, str) or not raw.strip() or len(raw.encode("utf-8")) > 64_000:
+        raise ValueError("Choose a Google OAuth Desktop client JSON file smaller than 64 KB.")
+    try:
+        data = json.loads(raw)
+    except json.JSONDecodeError as exc:
+        raise ValueError("That file is not valid JSON. Choose the downloaded Google OAuth client file.") from exc
+    if not isinstance(data, dict) or not isinstance(data.get("installed"), dict):
+        raise ValueError("Choose an OAuth client created as a Desktop app, not a Web application.")
+    installed = data["installed"]
+    required = ("client_id", "client_secret", "auth_uri", "token_uri")
+    if any(not isinstance(installed.get(key), str) or not installed[key].strip() for key in required):
+        raise ValueError("The Google Desktop OAuth file is missing required client details.")
+    if not installed["client_id"].endswith(".apps.googleusercontent.com"):
+        raise ValueError("The Google OAuth client ID does not look like a valid Google client ID.")
+    if installed["auth_uri"] != "https://accounts.google.com/o/oauth2/auth":
+        raise ValueError("The OAuth authorization URL is not Google's official endpoint.")
+    if installed["token_uri"] != "https://oauth2.googleapis.com/token":
+        raise ValueError("The OAuth token URL is not Google's official endpoint.")
+    return data
+
+
+def save_oauth_client_json(raw: str, destination: Path | None = None) -> Path:
+    """Save a validated Desktop OAuth client locally; do not send it to a server."""
+    data = validate_oauth_client_json(raw)
+    target = destination or CLIENT_FILE
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text(json.dumps(data, indent=2), encoding="utf-8")
+    return target
+
+
 def youtube_service():
     try:
         from google.auth.transport.requests import Request
