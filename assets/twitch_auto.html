@@ -1355,7 +1355,7 @@ async function loadLearning(){
   const features=(d.scan_features||[]).slice(0,8).map(x=>x.tag+" "+x.seen+" seen").join(" · ");
   el("learningStatus").textContent="Learning scope: GTA 6 only\nMode: live scan observations + Keep/Reject preferences + mature audience analytics\nCreator reviews: "+(d.feedback_count||0)+"\n"+scanLine+"\nObserved features: "+(features||"Building the first scan profile.")+"\n"+analyticsLine+"\n"+audienceState+"\n"+(tags||"No creator feedback yet. Review finished clips to teach SOE your preferences.\n")+(d.last_updated?"\nLast learned: "+new Date(d.last_updated).toLocaleString():"")+(a.last_sync?"\nLast analytics sync: "+new Date(a.last_sync).toLocaleString():"");
   const agentStats=Array.isArray(d.agent_feedback)?d.agent_feedback:[];
-  el("learningStatus").textContent+="\n\nAI team creator agreement (not accuracy):\n"+(agentStats.map(x=>`${x.role} · ${x.model}: ${x.keep} kept / ${x.reject} rejected`).join("\n")||"No reviewed team outputs yet.");
+  el("learningStatus").textContent+="\n\nAI team creator agreement (not accuracy):\n"+(agentStats.map(x=>`${x.role} · ${x.model}: ${x.agree} aligned / ${x.disagree} differed (${x.reviewed} reviews)`).join("\n")||"No reviewed team outputs yet.");
   const snapshots=Array.isArray(d.snapshots)?d.snapshots:[];
   const select=el("learningSnapshotSelect");
   const previous=select.value;
