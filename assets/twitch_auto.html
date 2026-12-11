@@ -277,8 +277,9 @@ footer{color:#a79db8}
  </div>
  <div class="status" id="status">Checking SOE…</div>
  <div class="actionrow"><button onclick="refreshStatus()">Refresh status</button><button onclick="openClipsFolder()">Open Videos\\clips</button><button id="testYoutube" onclick="testYouTubeDiscovery()">Test YouTube discovery</button><span class="muted">A safe metadata-only search test. It does not download or edit videos.</span></div> <div class="status" id="setupHealth" style="margin-top:12px">Checking desktop app setup…</div>
- <div class="actionrow"><button onclick="refreshHealth()">Check SOE setup</button><span class="muted">Checks bundled tools and local visual-AI readiness.</span><a href="https://ollama.com/download" target="_blank" rel="noopener noreferrer">Install Ollama ↗</a><button type="button" onclick="copyVisualAISetupCommand()">Copy model command</button></div>
- <div class="small">Creator-reaction verification requires the local vision model. SOE never exports unverified gameplay as a streamer reaction. The model downloads only when you choose to install it.</div>
+ <div class="actionrow"><button onclick="refreshHealth()">Check SOE setup</button><button id="visualAISetupButton" class="primary" onclick="startVisualAISetup()">Set up Visual AI automatically</button><a href="https://ollama.com/download" target="_blank" rel="noopener noreferrer">Install Ollama ↗</a><button type="button" onclick="copyVisualAISetupCommand()">Copy model command</button></div>
+ <div id="visualAISetupProgress" class="status" role="status" aria-live="polite" style="margin-top:10px">Visual AI is required for creator-reaction verification. SOE can start Ollama and download the model automatically.</div>
+ <div class="small">The model download is several gigabytes. SOE asks before starting, shows progress, and never publishes unverified gameplay as a creator reaction.</div>
  <div class="small">Manual Scan is the default. Scheduled scans are optional and stay paused until you explicitly enable them. The scan checks YouTube and Twitch when connected.</div>
 </section>
 <section class="panel" id="youtubePublishingPanel" data-view="publish">
@@ -795,6 +796,62 @@ async function copyVisualAISetupCommand(){
   showToast("Copy unavailable. Run this in Terminal: "+command,"warning");
  }
 }
+let visualAISetupPolling=false;
+async function startVisualAISetup(){
+ const button=el("visualAISetupButton");
+ if(!button||button.disabled)return;
+ if(!window.confirm("Set up SOE Visual AI now? This may download several gigabytes for qwen3.5:9b. Ollama must be installed first; SOE will start it and download the model."))return;
+ button.disabled=true;button.textContent="Starting Visual AI…";
+ el("visualAISetupProgress").textContent="Starting the local setup…";
+ try{
+  const r=await fetch("/api/visual-ai/setup",{method:"POST",headers:{"Content-Type":"application/json"},body:"{}"});
+  const d=await r.json();if(!r.ok)throw new Error(d.error||"Visual AI setup could not start.");
+  await pollVisualAISetup();
+ }catch(e){
+  el("visualAISetupProgress").textContent="Visual AI setup failed: "+e.message;
+  button.disabled=false;button.textContent="Retry Visual AI setup";
+ }
+}
+async function pollVisualAISetup(){
+ if(visualAISetupPolling)return;
+ visualAISetupPolling=true;
+ const button=el("visualAISetupButton");
+ try{
+  for(let attempt=0;attempt<720;attempt++){
+   const r=await fetch("/api/visual-ai/setup",{cache:"no-store"});
+   const d=await r.json();if(!r.ok)throw new Error(d.error||"Could not read Visual AI setup status.");
+   const state=d.setup||{},ai=d.visual_ai||{};
+   const progress=Number(state.progress)||0;
+   el("visualAISetupProgress").textContent=(state.message||"Preparing Visual AI…")+
+    (state.status==="downloading"?"\n"+progress+"% · The model download may take a while.":"")+
+    (state.error?"\n"+state.error:"");
+   if(state.status==="ready"&&ai.ready){
+    button.disabled=true;button.textContent="Visual AI ready ✓";
+    await refreshHealth();
+    showToast("SOE Visual AI is ready. Reaction verification is enabled.","success");
+    return;
+   }
+   if(state.status==="error"){
+    button.disabled=false;button.textContent="Retry Visual AI setup";
+    await refreshHealth();
+    return;
+   }
+   if(state.status==="idle"&&ai.ready){
+    button.disabled=true;button.textContent="Visual AI ready ✓";
+    el("visualAISetupProgress").textContent=ai.model+" is installed and ready.";
+    return;
+   }
+   await new Promise(resolve=>setTimeout(resolve,1500));
+  }
+  el("visualAISetupProgress").textContent="Setup is still running. Press Check SOE setup to refresh.";
+  button.disabled=false;button.textContent="Refresh Visual AI status";
+ }catch(e){
+  el("visualAISetupProgress").textContent="Could not read Visual AI setup: "+e.message;
+  button.disabled=false;button.textContent="Retry Visual AI setup";
+ }finally{
+  visualAISetupPolling=false;
+ }
+}
 async function refreshHealth(){
  try{
   const r=await fetch("/api/health",{cache:"no-store"});const d=await r.json();if(!r.ok)throw new Error(d.error||"Setup check failed");
@@ -805,7 +862,13 @@ async function refreshHealth(){
   el("setupHealth").dataset.visualAiModel=ai.model||"qwen3.5:9b";
   const aiLine=ai.ready
    ? "✓ Visual AI: "+(ai.model||"model")+" is installed and ready."
-   : "✕ Visual AI: "+(ai.error||"not ready")+"\nInstall Ollama, then run: "+(ai.setup_command||"ollama pull qwen3.5:9b")+". SOE will not export unverified clips.";
+   : "✕ Visual AI: "+(ai.error||"not ready")+"\nUse Set up Visual AI automatically after installing Ollama once. SOE will not export unverified clips.";
+  const setupButton=el("visualAISetupButton");
+  if(setupButton&&ai.ready){setupButton.disabled=true;setupButton.textContent="Visual AI ready ✓";}
+  else if(setupButton&&setupButton.textContent==="Visual AI ready ✓"){setupButton.disabled=false;setupButton.textContent="Set up Visual AI automatically";}
+  if(ai.ollama_installed===false&&el("visualAISetupProgress").textContent.startsWith("Visual AI is required")){
+   el("visualAISetupProgress").textContent="Install the Ollama app once. After that, SOE automatically starts its local service and downloads "+(ai.model||"qwen3.5:9b")+" when you press Set up Visual AI automatically.";
+  }
   el("setupHealth").textContent=(d.packaged?"SOE packaged app":"SOE development run")+" · "+d.platform+"\n"+
    row("YouTube discovery (yt-dlp)","yt_dlp")+"\n"+row("JavaScript runtime (Deno)","deno")+"\n"+row("Video encoder (FFmpeg)","ffmpeg")+"\n"+
    row("Media validator (FFprobe)","ffprobe")+"\n"+
