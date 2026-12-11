@@ -2498,11 +2498,15 @@ class Handler(BaseHTTPRequestHandler):
             save_json(STATUS_FILE, snapshot)
             # Signal the worker and terminate the exact currently-running media
             # process now. The background worker still handles cleanup and state.
-            request_stop_active_process()
+            stopped_processes = request_stop_active_process()
             self.send_json(202, {
                 "ok": True,
                 "cancel_requested": True,
-                "message": "Cancel requested. SOE is stopping the current task; completed downloads and clips are preserved.",
+                "processes_stopped": stopped_processes,
+                "message": (
+                    f"Cancel requested. Terminating {stopped_processes} active media process(es); "
+                    "completed downloads and clips are preserved."
+                ),
             })
             return
         self.send_error(404, "Not found")
