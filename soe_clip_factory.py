@@ -87,8 +87,20 @@ def has_audio_stream(video: Path) -> bool:
     return bool(result.stdout.strip())
 
 
+def configured_music_volume() -> float:
+    """Read the local music-bed level; zero disables soundtrack mixing."""
+    try:
+        preferences = json.loads(PREFERENCES_FILE.read_text(encoding="utf-8"))
+        volume = float(preferences.get("music_volume", 0.14))
+    except (OSError, json.JSONDecodeError, AttributeError, TypeError, ValueError):
+        volume = 0.14
+    return max(0.0, min(0.5, volume))
+
+
 def choose_music_track() -> Path | None:
     """Pick a local soundtrack supplied by the user; never fetch copyrighted tracks."""
+    if configured_music_volume() <= 0:
+        return None
     MUSIC_ROOT.mkdir(parents=True, exist_ok=True)
     tracks = [
         path for path in MUSIC_ROOT.iterdir()
@@ -522,6 +534,7 @@ def export_clip(video: Path, clip: Candidate, words: list[dict[str, Any]], index
         f"subtitles={ass_name}:original_size=1080x1920[v]"
     )
     clip_duration = max(0.1, clip.end - clip.start)
+    music_volume = configured_music_volume()
     music_track = choose_music_track()
     audio_map = "0:a?"
     if music_track:
@@ -535,14 +548,14 @@ def export_clip(video: Path, clip: Candidate, words: list[dict[str, Any]], index
         if source_has_audio:
             audio_filter = (
                 "[0:a]volume=1.0[game];"
-                f"[1:a]volume=0.14,afade=t=in:st=0:d=0.8,"
+                f"[1:a]volume={music_volume:.3f},afade=t=in:st=0:d=0.8,"
                 f"afade=t=out:st={fade_out_start:.3f}:d={fade_length:.3f}[music];"
                 "[game][music]amix=inputs=2:duration=longest:dropout_transition=1,"
                 "alimiter=limit=0.95[aout]"
             )
         else:
             audio_filter = (
-                f"[1:a]volume=0.18,afade=t=in:st=0:d=0.8,"
+                f"[1:a]volume={music_volume:.3f},afade=t=in:st=0:d=0.8,"
                 f"afade=t=out:st={fade_out_start:.3f}:d={fade_length:.3f},"
                 "alimiter=limit=0.95[aout]"
             )
