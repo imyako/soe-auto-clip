@@ -508,21 +508,16 @@ jobs:
           while IFS= read -r tag; do
             [[ "$tag" == soe-build-* && "$tag" != "$CURRENT_TAG" ]] || continue
             echo "Removing superseded build release: $tag"
-            # Treat missing releases/tags as already-cleaned state. GitHub can
-            # remove a release in a parallel cleanup, so a 404 must not turn a
-            # completed Windows/macOS build into a failed release workflow.
-            release_endpoint="repos/$REPOSITORY/releases/tags/$tag"
-            if release_data="$(gh api "$release_endpoint" 2>&1)"; then
-              release_id="$(jq -r '.id // empty' <<< "$release_data")"
-              if [[ -n "$release_id" ]]; then
-                gh api -X DELETE "repos/$REPOSITORY/releases/$release_id" >/dev/null
-                echo "Removed superseded release: $tag"
-              fi
-            elif grep -qiE 'not found|HTTP 404' <<< "$release_data"; then
-              echo "Superseded release already absent: $tag"
+            # Look up release records by tag_name, not the release-by-tag endpoint.
+            # GitHub can retain an orphaned release record after its git tag ref
+            # is removed; gh release delete <tag> then returns 404 even though
+            # the release object still exists.
+            release_id="$(gh api --paginate --jq ".[] | select(.tag_name == \"$tag\") | .id" "repos/$REPOSITORY/releases?per_page=100" | head -n 1)"
+            if [[ -n "$release_id" ]]; then
+              gh api -X DELETE "repos/$REPOSITORY/releases/$release_id" >/dev/null
+              echo "Removed superseded release: $tag (release ID $release_id)"
             else
-              echo "$release_data" >&2
-              exit 1
+              echo "Superseded release record already absent: $tag"
             fi
 
             ref="repos/$REPOSITORY/git/ref/tags/$tag"
