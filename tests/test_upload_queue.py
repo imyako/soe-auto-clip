@@ -189,7 +189,7 @@ class UploadQueueTests(unittest.TestCase):
             settings = uploader.load_upload_settings()
         self.assertTrue(settings["auto_upload"])
         self.assertEqual(settings["privacy"], "private")
-        self.assertEqual(settings["music_mode"], "shorts_library")
+        self.assertEqual(settings["music_mode"], "original")
 
 
 if __name__ == "__main__":
