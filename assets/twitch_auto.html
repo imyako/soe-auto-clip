@@ -169,6 +169,18 @@ footer{max-width:none;margin:0;padding:18px 26px 25px 250px;border-top:1px solid
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{scroll-behavior:auto!important;transition:none!important;animation:none!important}}
 @media(max-width:680px){header{height:60px;padding:0 12px}.app-shell{min-height:calc(100vh - 60px)}.side-nav{padding:8px}.nav-menu{gap:4px}.nav-item{padding:9px 10px;font-size:10px}.nav-icon{font-size:14px;width:15px}main.app-main{padding:13px 10px 25px}.hero{align-items:flex-start;flex-direction:column;padding:17px;margin-bottom:13px}.hero-actions{width:100%;align-items:flex-start}.hero .actionrow{width:100%}.hero .actionrow button{flex:1}.grid{grid-template-columns:1fr;gap:11px}section.panel{padding:15px}.studio-section-heading{align-items:flex-start;flex-direction:column}.studio-workspace{grid-template-columns:1fr}.studio-library-rail{order:2}.studio-player-column{order:1}.studio-inspector{order:3}.studio-clip-rail{grid-template-columns:repeat(2,minmax(0,1fr));max-height:280px}.studio-viewer{width:min(100%,42vh,365px);min-height:0}.studio-player{height:100%;max-height:none}.studio-empty{min-height:0}footer{padding:16px 12px}.review-actions button{font-size:10px}}
 </style>
+<style id="soe-upload-post-style">
+.upload-post-card{margin-top:18px;padding:16px;border:1px solid #49345f;border-radius:12px;background:linear-gradient(145deg,#1a1423,#100d16)}
+.upload-post-heading{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:8px}
+.upload-post-card>p{margin:0 0 12px;color:#a99db7;font-size:11px;line-height:1.55}
+.upload-post-card select[multiple]{min-height:112px}
+.upload-post-enable{display:flex;align-items:center;gap:7px;margin-top:10px;color:#ded2ed;font-size:12px}
+.upload-post-enable input{width:auto}
+.upload-post-jobs{display:grid;gap:8px;margin-top:12px}
+.upload-post-job{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px;border:1px solid #352840;border-radius:9px;background:#0d0a13}
+.upload-post-job strong{display:block;font-size:11px}.upload-post-job small{display:block;margin-top:4px;color:#9588a5;font-size:9px}
+@media(max-width:620px){.upload-post-job{align-items:flex-start;flex-direction:column}}
+</style>
 </head><body>
 <header><div class="brand"><img class="logo" src="/brand.svg" alt="SOE Stream Optimization Engine logo"><div>SOE <span style="color:#b48aff">STREAM OPTIMIZATION ENGINE</span><div class="sub">RESEARCH · DISCOVER · EDIT · PUBLISH · LEARN</div></div></div><span id="conn" class="badge">Not connected</span></header>
 <div id="soeToast" class="soe-toast" role="status" aria-live="polite"></div>
@@ -179,6 +191,7 @@ footer{max-width:none;margin:0;padding:18px 26px 25px 250px;border-top:1px solid
   <nav class="nav-menu">
    <button type="button" class="nav-item active" data-view-button="studio"><span class="nav-icon">▣</span><span>Editor Studio</span></button>
    <button type="button" class="nav-item" data-view-button="discover"><span class="nav-icon">⌕</span><span>Discover</span></button>
+   <button type="button" class="nav-item" data-view-button="live"><span class="nav-icon">◉</span><span>Live Monitor</span></button>
    <button type="button" class="nav-item" data-view-button="audio"><span class="nav-icon">♫</span><span>Audio &amp; Music</span></button>
    <button type="button" class="nav-item" data-view-button="publish"><span class="nav-icon">↗</span><span>Publishing</span></button>
    <button type="button" class="nav-item" data-view-button="learn"><span class="nav-icon">◉</span><span>AI Learning</span></button>
@@ -205,6 +218,23 @@ footer{max-width:none;margin:0;padding:18px 26px 25px 250px;border-top:1px solid
  <input id="clientId" autocomplete="off" placeholder="Optional Twitch application Client ID">
  <div class="actionrow"><button class="primary" id="connect" onclick="connect()">Connect Twitch (optional)</button><button onclick="disconnect()">Disconnect</button></div>
  <div class="small">SOE saves the Client ID and OAuth tokens locally in review_data. Never share twitch_auth.json. YouTube auto-discovery does not use your Google login or browser cookies. Twitch is optional and remains limited to clips your connected account can fetch.</div>
+</section>
+<section class="panel wide" id="liveMonitorPanel" data-view="live">
+ <h2>Live Twitch monitor</h2>
+ <div class="muted">Enter a public Twitch channel. SOE keeps a short rolling buffer, watches for meaningful audio and public-chat spikes, and sends detected moments through the existing clip editor. Live monitoring is independent from Manual Scan and Scheduled Scans.</div>
+ <label for="liveChannelUrl" class="muted">Twitch channel URL or channel name</label>
+ <input id="liveChannelUrl" autocomplete="off" placeholder="https://www.twitch.tv/channelname">
+ <div class="actionrow" style="margin-top:10px">
+  <label for="liveBufferMinutes" class="muted">Rolling buffer</label>
+  <select id="liveBufferMinutes" style="width:auto;min-width:130px;margin:0">
+   <option value="3">3 minutes</option><option value="5" selected>5 minutes</option><option value="10">10 minutes</option>
+  </select>
+  <button class="primary" id="liveStart" onclick="startLiveMonitor()">Start live monitor</button>
+  <button id="liveStop" onclick="stopLiveMonitor()" disabled>Stop monitor</button>
+ </div>
+ <label style="display:block;margin:13px 0 7px;font-size:12px;color:#c9bed5"><input id="liveRightsConfirm" type="checkbox"> I own this stream or have permission to record, edit, and create clips from it.</label>
+ <div class="status" id="liveStatus" aria-live="polite">Live monitoring is off. SOE will not connect to a stream until you start it here.</div>
+ <div class="small">The first version monitors one Twitch channel at a time. It uses the public stream and chat feed, does not need your Twitch password, and keeps recordings locally in a bounded buffer. Finished clips enter the SOE editor and remain subject to the existing rights and publishing approvals.</div>
 </section>
 <section class="panel" id="scoutingPanel" data-view="discover">
  <h2>Automatic scouting and editing status</h2>
@@ -248,6 +278,22 @@ footer{max-width:none;margin:0;padding:18px 26px 25px 250px;border-top:1px solid
  <input id="googleOAuthFile" type="file" accept=".json,application/json" hidden>
  <div class="status" id="oauthFileInfo" aria-live="polite">No Google client file selected yet. Your JSON stays on this device and is sent only to SOE's local service.</div>
  <div class="actionrow"><button class="primary" id="connectYoutube" onclick="connectYoutube(this)" disabled>Validate &amp; save Google JSON</button></div>
+ <div class="feature-card upload-post-card">
+  <div class="upload-post-heading"><b>Multi-platform publishing · Upload-Post</b><span class="badge">OPTIONAL</span></div>
+  <p>Send approved SOE clips to multiple social platforms. Your API key is saved in the operating-system credential vault, not in SOE's settings file. SOE's own review queue stays in control.</p>
+  <label class="muted" for="uploadPostApiKey">Upload-Post API key</label>
+  <input id="uploadPostApiKey" type="password" autocomplete="off" placeholder="Paste your Upload-Post API key">
+  <label class="muted" for="uploadPostProfile">Upload-Post profile / user name</label>
+  <input id="uploadPostProfile" autocomplete="off" placeholder="Your connected Upload-Post profile">
+  <label class="muted" for="uploadPostPlatforms">Platforms (hold Ctrl / Command to select multiple)</label>
+  <select id="uploadPostPlatforms" multiple size="5" aria-label="Upload-Post target platforms">
+   <option value="youtube" selected>YouTube</option><option value="tiktok">TikTok</option><option value="instagram">Instagram</option><option value="facebook">Facebook</option><option value="x">X</option><option value="threads">Threads</option><option value="linkedin">LinkedIn</option><option value="pinterest">Pinterest</option><option value="bluesky">Bluesky</option><option value="discord">Discord</option><option value="telegram">Telegram</option><option value="mastodon">Mastodon</option><option value="wordpress">WordPress</option>
+  </select>
+  <label class="upload-post-enable"><input id="uploadPostEnabled" type="checkbox"> Enable Upload-Post publishing</label>
+  <div class="actionrow"><button class="primary" onclick="saveUploadPostSettings(true)">Save &amp; test connection</button><button onclick="saveUploadPostSettings(false)">Save settings</button></div>
+  <div class="status" id="uploadPostStatus">Upload-Post is optional and not connected. SOE will not send clips until you configure it and explicitly approve a clip for publishing.</div>
+  <div class="small">Upload-Post availability depends on your plan and connected accounts. SOE uses asynchronous status checks and a stable Idempotency-Key so uncertain uploads can be reconciled safely.</div>
+ </div>
  <div class="small">Google may show an unverified-app warning while your OAuth project is in Testing. Continue only with the project and account you created. Do not share your JSON or your SOE review_data folder.</div>
 </section>
 <section class="panel" id="musicPanel" data-view="audio">
@@ -336,7 +382,10 @@ footer{max-width:none;margin:0;padding:18px 26px 25px 250px;border-top:1px solid
  <h2>Publishing review queue</h2>
  <div class="muted">SOE generates metadata and prepares uploads, but third-party source clips stay held until you confirm usage rights and approve the finished edit. This avoids silently republishing material you may not have permission to use.</div>
  <div id="publishingQueue" class="cards"><div class="status">Loading publishing queue…</div></div>
- <div class="actionrow"><button onclick="loadPublishingQueue()">Refresh queue</button></div>
+ <div class="actionrow" style="margin-top:14px"><label class="muted" for="uploadPostSchedule">Optional schedule time</label><input id="uploadPostSchedule" type="datetime-local" style="max-width:240px"><span class="muted">Leave blank to publish as soon as accepted by the selected platforms.</span></div>
+ <div class="small">A clip must pass the rights and final-edit approval above before SOE can send it to Upload-Post.</div>
+ <div id="uploadPostJobs" class="upload-post-jobs"></div>
+ <div class="actionrow"><button onclick="loadPublishingQueue();refreshUploadPostJobs()">Refresh queue &amp; status</button></div>
 </section>
 <section class="panel wide" id="settingsPanel" data-view="settings">
  <h2>Updates &amp; appearance</h2>
@@ -363,6 +412,7 @@ let validatedOAuthJson="";
 const VIEW_META={
  studio:["SOE WORKSPACE / 01","Editor Studio","Review your finished edits, inspect the AI decisions, and choose what stays in your library."],
  discover:["SOE WORKSPACE / 02","Discover","Find new GTA VI moments across YouTube and connected Twitch sources. Scanning stays manual unless you enable a schedule."],
+ live:["SOE WORKSPACE / 07","Live Monitor","Monitor a Twitch channel with a separate rolling buffer. Live capture does not start automatically or interrupt your scheduled scans."],
  audio:["SOE WORKSPACE / 03","Audio & Music","Tune original soundtrack generation, licensed local tracks, and Shorts music research."],
  publish:["SOE WORKSPACE / 04","Publishing","Manage YouTube authorization, upload preferences, approvals, and the publishing queue."],
  learn:["SOE WORKSPACE / 05","AI Learning","Review how creator feedback and eligible audience analytics shape SOE's editorial ranking."],
@@ -576,6 +626,57 @@ async function scan(){
  el("scan").disabled=true;el("cancel").disabled=false;el("scan").textContent="Scanning…";
  try{const r=await fetch("/api/scan",{method:"POST",headers:{"Content-Type":"application/json"},body:"{}"});if(!r.ok)throw new Error("Scan request failed ("+r.status+")");await refreshStatus()}
  catch(e){el("status").textContent=e.message;el("scan").disabled=false;el("cancel").disabled=true;el("scan").textContent="Scan now"}
+}
+function formatLiveDuration(value){
+ const seconds=Math.max(0,Number(value)||0);const h=Math.floor(seconds/3600);const m=Math.floor((seconds%3600)/60);const s=Math.floor(seconds%60);
+ return h?String(h)+":"+String(m).padStart(2,"0")+":"+String(s).padStart(2,"0"):String(m).padStart(2,"0")+":"+String(s).padStart(2,"0");
+}
+async function refreshLiveMonitor(){
+ try{
+  const r=await fetch("/api/live",{cache:"no-store"});const d=await r.json();if(!r.ok)throw new Error(d.error||"Could not read live monitor status.");
+  const active=!!d.active;
+  el("liveStart").disabled=active;
+  el("liveStop").disabled=!active;
+  const status=String(d.status||"idle").toUpperCase();
+  const lines=[
+   status+" · "+(d.channel||"No channel selected"),
+   d.title||"",
+   "Elapsed: "+formatLiveDuration(d.elapsed_seconds)+" · Rolling buffer: "+formatLiveDuration(d.buffer_seconds)+" / "+formatLiveDuration(d.buffer_limit_seconds),
+   "Public chat: "+(d.chat_connected?"connected":"not connected")+" · Messages observed: "+Number(d.chat_messages||0),
+   "Live speech: "+(d.transcription_error||d.transcription_model||"warming up")+" · Segments: "+Number(d.transcript_segments||0),
+   d.last_transcript?"Last transcript: "+d.last_transcript:"",
+   "Moments detected: "+Number(d.trigger_count||0)+" · Clips created: "+Number(d.clips_created||0)+" · Waiting: "+Number(d.clips_pending||0),
+   d.last_trigger?"Last signal: "+d.last_trigger:"",
+   d.message||"",
+   d.error?"Capture error: "+d.error:"",
+   d.last_clip_error?"Last clip error: "+d.last_clip_error:""
+  ].filter(Boolean);
+  el("liveStatus").textContent=lines.join("\n");
+ }catch(e){el("liveStatus").textContent="Live monitor status unavailable: "+e.message}
+}
+async function startLiveMonitor(){
+ const channel=el("liveChannelUrl").value.trim();
+ if(!channel){el("liveStatus").textContent="Enter a Twitch channel URL or channel name first.";return}
+ if(!el("liveRightsConfirm").checked){el("liveStatus").textContent="Confirm that you own or have permission to record and edit this stream.";return}
+ const button=el("liveStart");button.disabled=true;button.textContent="Connecting…";
+ try{
+  const r=await fetch("/api/live/start",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({
+   channel_url:channel,buffer_minutes:Number(el("liveBufferMinutes").value),confirm_rights:true
+  })});
+  const d=await r.json();if(!r.ok)throw new Error(d.error||"Could not start live monitoring.");
+  el("liveStatus").textContent=d.message||"Live monitoring is starting.";
+  await refreshLiveMonitor();
+ }catch(e){el("liveStatus").textContent=e.message}
+ finally{button.textContent="Start live monitor";await refreshLiveMonitor()}
+}
+async function stopLiveMonitor(){
+ const button=el("liveStop");button.disabled=true;button.textContent="Stopping…";
+ try{
+  const r=await fetch("/api/live/stop",{method:"POST",headers:{"Content-Type":"application/json"},body:"{}"});
+  const d=await r.json();if(!r.ok)throw new Error(d.error||"Could not stop live monitoring.");
+  el("liveStatus").textContent=d.message||"Stopping live capture.";
+ }catch(e){el("liveStatus").textContent="Could not stop live capture: "+e.message}
+ finally{button.textContent="Stop monitor";await refreshLiveMonitor()}
 }
 async function cancelScan(){
  el("cancel").disabled=true;el("cancel").textContent="Stopping scan…";el("scan").disabled=true;
@@ -908,13 +1009,95 @@ async function loadSkills(){
   target.innerHTML=(d.skills||[]).map(s=>'<div class="feature-card"><b>'+esc(s.title)+'</b><p>'+esc(s.path)+'</p><p>Loaded by the SOE pipeline when this capability runs.</p></div>').join("")||'<div class="status">No skills are installed.</div>';
  }catch(e){target.textContent="SOE skill library could not load: "+e.message}
 }
+function selectedUploadPostPlatforms(){
+ return Array.from(el("uploadPostPlatforms").selectedOptions).map(option=>option.value);
+}
+async function loadUploadPostSettings(){
+ try{
+  const r=await fetch("/api/upload-post/settings",{cache:"no-store"});const d=await r.json();
+  if(!r.ok)throw new Error(d.error||"Could not load Upload-Post settings");
+  el("uploadPostEnabled").checked=d.enabled===true;
+  el("uploadPostProfile").value=d.profile||"";
+  for(const option of el("uploadPostPlatforms").options)option.selected=(d.platforms||["youtube"]).includes(option.value);
+  el("uploadPostStatus").textContent=d.error||("Upload-Post "+(d.has_api_key?"API key found in secure storage":"not connected")+". "+(d.enabled?"Publishing enabled.":"Publishing disabled."));
+ }catch(e){el("uploadPostStatus").textContent="Upload-Post unavailable: "+e.message}
+}
+async function saveUploadPostSettings(testConnection){
+ try{
+  const payload={
+   enabled:el("uploadPostEnabled").checked,
+   profile:el("uploadPostProfile").value.trim(),
+   platforms:selectedUploadPostPlatforms(),
+   api_key:el("uploadPostApiKey").value.trim(),
+   test_connection:!!testConnection
+  };
+  if(!payload.api_key)delete payload.api_key;
+  const r=await fetch("/api/upload-post/settings",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(payload)});
+  const d=await r.json();if(!r.ok)throw new Error(d.error||"Could not save Upload-Post settings");
+  el("uploadPostApiKey").value="";
+  el("uploadPostStatus").textContent=d.message+(d.account?.plan?" · Plan: "+d.account.plan:"")+(d.account?.email?" · "+d.account.email:"");
+  showToast(d.message||"Upload-Post settings saved.","success");
+  await loadUploadPostSettings();await refreshUploadPostJobs();
+ }catch(e){el("uploadPostStatus").textContent="Upload-Post setup failed: "+e.message;showToast(e.message,"error")}
+}
+async function submitUploadPostClip(encodedClipId){
+ const clip_id=decodeURIComponent(encodedClipId||"");
+ const schedule=el("uploadPostSchedule")?.value||"";
+ let scheduled_date="";
+ if(schedule){const date=new Date(schedule);if(Number.isNaN(date.getTime())||date.getTime()<=Date.now()){showToast("Choose a future publishing time.","warning");return}scheduled_date=date.toISOString()}
+ try{
+  const r=await fetch("/api/upload-post/publish",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({clip_id,scheduled_date})});
+  const d=await r.json();if(!r.ok)throw new Error(d.error||"Could not submit clip");
+  el("uploadPostStatus").textContent=d.message||"Upload-Post submission started.";
+  showToast(d.message||"Upload-Post submission started.","success");
+  await loadPublishingQueue();await refreshUploadPostJobs();
+ }catch(e){el("uploadPostStatus").textContent="Upload-Post publish failed: "+e.message;showToast(e.message,"error")}
+}
+async function checkUploadPostStatus(encodedClipId){
+ const clip_id=decodeURIComponent(encodedClipId||"");
+ try{
+  const r=await fetch("/api/upload-post/status?clip_id="+encodeURIComponent(clip_id),{cache:"no-store"});
+  const d=await r.json();if(!r.ok)throw new Error(d.error||"Could not check Upload-Post status");
+  el("uploadPostStatus").textContent="Upload-Post status: "+(d.upload_post?.status||"unknown");
+  await loadPublishingQueue();await refreshUploadPostJobs();
+ }catch(e){el("uploadPostStatus").textContent="Status check failed: "+e.message}
+}
+async function retryUploadPost(encodedClipId){
+ const clip_id=decodeURIComponent(encodedClipId||"");
+ if(!window.confirm("Retry this same Upload-Post request ID and Idempotency-Key? This will not create a new request identity."))return;
+ try{
+  const r=await fetch("/api/upload-post/retry",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({clip_id})});
+  const d=await r.json();if(!r.ok)throw new Error(d.error||"Retry failed");
+  el("uploadPostStatus").textContent=d.message||"Retry started.";await loadPublishingQueue();await refreshUploadPostJobs();
+ }catch(e){el("uploadPostStatus").textContent="Retry failed: "+e.message}
+}
+async function refreshUploadPostJobs(){
+ const target=el("uploadPostJobs");if(!target)return;
+ try{
+  const r=await fetch("/api/upload-post/jobs",{cache:"no-store"});const d=await r.json();if(!r.ok)throw new Error(d.error||"Could not load Upload-Post jobs");
+  target.innerHTML=(d.jobs||[]).map(job=>{
+   const state=job.upload_post||{},id=encodeURIComponent(job.clip_id||"");
+   let controls="";
+   if(state.status==="uncertain"||state.status==="not_found")controls='<button onclick="checkUploadPostStatus(\''+id+'\')">Check status</button><button onclick="retryUploadPost(\''+id+'\')">Retry same request</button>';
+   else if(state.status&&state.status!=="completed"&&state.status!=="failed")controls='<button onclick="checkUploadPostStatus(\''+id+'\')">Check status</button>';
+   return '<div class="upload-post-job"><div><strong>'+esc(job.title||"SOE clip")+'</strong><small>'+esc(state.status||"Not sent")+' · '+esc((state.platforms||[]).join(", "))+'</small></div><div class="actionrow">'+controls+'</div></div>';
+  }).join("")||'<div class="small">No Upload-Post jobs yet.</div>';
+ }catch(e){target.textContent="Could not load Upload-Post jobs: "+e.message}
+}
 async function loadPublishingQueue(){
  const target=el("publishingQueue");
  try{
   const r=await fetch("/api/publishing/queue",{cache:"no-store"});const d=await r.json();if(!r.ok)throw new Error(d.error||"Could not load publishing queue");
   target.innerHTML=(d.jobs||[]).map(job=>{
    const ready=job.status==="ready";
-   return '<div class="queue-job"><div><div class="queue-title">'+esc(job.title)+'</div><div class="queue-meta">'+esc(job.status)+' · Rights '+(job.rights_confirmed?"confirmed":"not confirmed")+' · Final edit '+(job.approved_for_publish?"approved":"not approved")+'</div></div><button '+(ready?"disabled":"")+' onclick="approvePublishingJob(\''+encodeURIComponent(job.clip_id)+'\')">'+(ready?"Approved":"Confirm rights &amp; approve")+'</button></div>';
+   const uploadState=job.upload_post||{};
+   const id=encodeURIComponent(job.clip_id||"");
+   let actions=ready?'<button disabled>Approved</button>':'<button onclick="approvePublishingJob(\''+id+'\')">Confirm rights &amp; approve</button>';
+   if(ready&&!uploadState.status)actions+='<button class="primary" onclick="submitUploadPostClip(\''+id+'\')">Send to platforms</button>';
+   else if(uploadState.status==="uncertain"||uploadState.status==="not_found")actions+='<button onclick="checkUploadPostStatus(\''+id+'\')">Check status</button><button onclick="retryUploadPost(\''+id+'\')">Retry same request</button>';
+   else if(uploadState.status&&uploadState.status!=="completed"&&uploadState.status!=="failed")actions+='<button onclick="checkUploadPostStatus(\''+id+'\')">Check status</button>';
+   const statusLine=esc(job.status)+' · Rights '+(job.rights_confirmed?"confirmed":"not confirmed")+' · Final edit '+(job.approved_for_publish?"approved":"not approved")+' · Upload-Post '+esc(uploadState.status||"not sent");
+   return '<div class="queue-job"><div><div class="queue-title">'+esc(job.title)+'</div><div class="queue-meta">'+statusLine+'</div></div><div class="actionrow">'+actions+'</div></div>';
   }).join("")||'<div class="status">No clips are waiting in the publishing queue.</div>';
  }catch(e){target.textContent="Publishing queue unavailable: "+e.message}
 }
@@ -1000,5 +1183,5 @@ async function restoreLearningSnapshot(){
   await loadLearning();
  }catch(e){status.textContent="Could not restore snapshot: "+e.message}
 }
-initWorkspaceNavigation();loadAccentColor();setupOAuthDrop();refreshHealth();loadGoogleOAuthStatus();el("studioPlayer").addEventListener("timeupdate",updateStudioTimeline);el("studioPlayer").addEventListener("loadedmetadata",updateStudioTimeline);loadAutomationSettings();loadUploadSettings();loadMusicSettings();loadMusicTrends();loadUpdateSettings();loadLearning();loadSkills();loadTrendReport();loadPublishingQueue();refreshStatus();setInterval(refreshStatus,5000);
+initWorkspaceNavigation();loadAccentColor();setupOAuthDrop();refreshHealth();loadGoogleOAuthStatus();el("studioPlayer").addEventListener("timeupdate",updateStudioTimeline);el("studioPlayer").addEventListener("loadedmetadata",updateStudioTimeline);loadAutomationSettings();loadUploadSettings();loadMusicSettings();loadMusicTrends();loadUpdateSettings();loadLearning();loadSkills();loadTrendReport();loadPublishingQueue();loadUploadPostSettings();refreshUploadPostJobs();refreshStatus();setInterval(refreshStatus,5000);refreshLiveMonitor();setInterval(refreshLiveMonitor,3000);
 </script></body></html>

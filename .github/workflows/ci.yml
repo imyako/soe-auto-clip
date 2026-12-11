@@ -46,6 +46,7 @@ jobs:
           import faster_whisper
           import google_auth_oauthlib.flow
           import googleapiclient.discovery
+          import keyring
           import numpy
           import onnxruntime
           import rapidocr_onnxruntime

@@ -14,6 +14,17 @@ Notable user-facing changes are recorded here. Dates use UTC.
 
 ## Unreleased
 
+### Added
+- Optional Upload-Post multi-platform publishing adapter in the SOE publishing review flow.
+- Upload-Post API keys are stored through the platform credential vault; request IDs and Idempotency-Keys are checkpointed before video upload, with explicit status reconciliation for uncertain results.
+- Live Twitch monitor now transcribes short rolling speech windows locally and combines strong reaction phrases with audio-energy and public-chat spikes when selecting highlight moments.
+- SOE dashboard adds Upload-Post profile/platform settings, schedule time, status refresh, and same-key retry controls while preserving the rendered three-column Editor Studio and Reject / Delete / Keep inspector.
+
+### Improved
+- Multi-platform publishing remains opt-in, requires the existing rights and final-edit approval gates, and uses asynchronous status checks instead of assuming an API acceptance means the post is live.
+- Live capture, speech analysis, manual scans, and optional scheduled scans remain separate workers.
+
+
 ### Fixed
 - YouTube discovery now passes a pinned, checksum-verified Deno runtime to yt-dlp on Windows and macOS.
 - Removed silent extractor-error suppression; empty scans now expose raw-entry, filter, and extractor diagnostics.

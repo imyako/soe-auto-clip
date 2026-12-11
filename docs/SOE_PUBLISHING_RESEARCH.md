@@ -47,3 +47,15 @@ The YouTube Data API supports video search, uploads, channel and metadata operat
 - Trend confidence is an evidence-breadth label, not a viral prediction. It is currently based on the collected source feed; direct authenticated TikTok/Instagram analytics are not yet connected.
 - The editor still uses FFmpeg/FFprobe, Whisper, transcript scoring, scene-change and audio-energy signals. It does not yet have full visual scene understanding or a professional multi-track NLE timeline. Generated metadata is a draft and needs creator review.
 - Third-party clips remain held until usage rights and final edit approval are explicitly confirmed. Public availability or attribution alone is not permission.
+
+## Optional Upload-Post adapter
+
+SOE treats Upload-Post as an optional distribution provider; the local clip library, approvals, and publishing queue remain the source of truth. The API key is saved using the operating-system credential vault (macOS Keychain or Windows Credential Manager through `keyring`). The plain settings JSON contains only the enabled flag, target profile, and platform list.
+
+Before media upload, SOE persists a deterministic request ID, `external_id` (the SOE clip ID), and a separate `Idempotency-Key`. These identifiers serve different purposes: `external_id` correlates Upload-Post activity with the local clip, while the idempotency header prevents duplicate upload creation on retries. Video uploads are asynchronous; SOE records the request/job ID and exposes explicit status reconciliation. A lost response enters an `uncertain` state instead of triggering a fresh post blindly. Scheduled jobs use the provider's job ID when polling.
+
+SOE never silently enables multi-platform posting. A creator must configure the provider, select platforms, confirm rights, and approve the finished edit in the publishing review queue. Account plans, connected-platform availability, and platform-specific restrictions remain controlled by Upload-Post and the account owner.
+
+## Live transcription
+
+The Twitch live monitor now runs a separate local Faster-Whisper `base` / CPU-int8 worker over short rolling PCM windows. High-signal reaction phrases can join audio-level and public-chat spikes as evidence for a candidate moment. Transcription runs away from the capture thread; if the model is unavailable or a speech window fails, live capture continues and exposes the transcription error in the dashboard. This first version is speech-signal-assisted highlight detection, not a full semantic LLM interpretation of every live second.
