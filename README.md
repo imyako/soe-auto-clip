@@ -85,9 +85,9 @@ Audience-performance learning matches SOE output IDs to verified YouTube videos,
 2. Run the installer. It installs SOE, FFmpeg, FFprobe, and yt-dlp and creates a Start Menu shortcut.
 3. Open **SOE Auto-Clip** from the Start Menu. The shortcut checks for a verified update before launching the app.
 
-You do not need to install Python or FFmpeg separately. SOE keeps settings, credentials, downloads, and rendered clips under your local application data so app updates do not overwrite them. The first transcription may download the selected Whisper model. A local Ollama installation is optional; SOE can continue without it.
+You do not need to install Python or FFmpeg separately. SOE opens in its own Windows desktop window (it does not require a normal browser tab). Settings, credentials, downloads, and working files stay under `%LOCALAPPDATA%\\YaKo\\SOE`; finished video exports are saved to `%USERPROFILE%\\Videos\\clips` so they appear in your Windows Videos library. App updates do not overwrite either location. The first transcription may download the selected Whisper model. A local Ollama installation is optional; SOE can continue without it.
 
-The Windows installer bundles the native SOE Core executable. The Python layer automatically falls back to its compatible scanner if the native engine is unavailable. FFmpeg still performs media decoding and rendering; Rust handles local file indexing and metadata scans.
+The Windows installer bundles the native SOE Core executable and desktop WebView integration. The Python layer automatically falls back to its compatible scanner if the native engine is unavailable. FFmpeg still performs media decoding and rendering; Rust handles local file indexing and metadata scans.
 
 ### Developer run from a source checkout
 
