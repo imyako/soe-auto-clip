@@ -42,7 +42,7 @@ button:hover:not(:disabled){transform:translateY(-1px);filter:brightness(1.08)}
 </style>
 <style id="soe-static-brand-system">
 :root{--bg:#08070c;--panel:#14111c;--line:#30263d;--muted:#a79db8;--text:#f3eff9;--soe-accent:#a66bff;--soe-accent-soft:#28183b;--mint:var(--soe-accent)}
-*,*::before,*::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}
+html{scroll-behavior:smooth}
 body{background:radial-gradient(ellipse at 48% -24%,#2a1742 0,#100c17 44%,#08070c 78%);color:var(--text)}
 header{background:#09070ff2;border-bottom:1px solid #342644;box-shadow:0 8px 28px #0006}
 .brand{letter-spacing:.045em}.brand .sub{letter-spacing:.11em;color:#9e92b3}
@@ -82,16 +82,118 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid 
 footer{color:#9287a5}
 @media(max-width:760px){main{margin:18px auto}.hero{padding:20px}.studio-workspace{grid-template-columns:1fr}}
 @media(max-width:560px){.review-actions{grid-template-columns:repeat(3,minmax(0,1fr))}.review-actions button{font-size:11px;padding:10px 4px}}
-</style><style id="soe-no-motion">
-*,*::before,*::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}
-.panel:hover,.clip:hover,button:hover:not(:disabled){transform:none!important}
-</style></head><body>
+</style><style id="soe-workspace-redesign">
+:root{--shell:#09090f;--shell-muted:#a69bb7;--shell-text:#f5f0fb}
+body{background:radial-gradient(ellipse at 42% -20%,#241631 0,#100d16 40%,#09090f 78%);color:var(--shell-text)}
+header{height:68px;padding:0 26px;background:#09080ef5;border-bottom:1px solid #2c2338;box-shadow:0 8px 30px #0005}
+header .brand{gap:12px;font-size:13px}header .logo{width:38px;height:38px}header .brand span{color:#c2a6ee!important}header .sub{font-size:9px;letter-spacing:.16em}
+.app-shell{display:grid;grid-template-columns:224px minmax(0,1fr);min-height:calc(100vh - 68px)}
+.side-nav{position:sticky;top:68px;align-self:start;height:calc(100vh - 68px);display:flex;flex-direction:column;padding:25px 14px 18px;background:#0c0b12;border-right:1px solid #282130}
+.side-brand{display:flex;align-items:center;gap:11px;padding:2px 10px 27px}
+.side-brand-mark{width:34px;height:34px;display:grid;place-items:center;border-radius:11px;background:linear-gradient(145deg,var(--soe-accent),#56317f);color:#fff;font-size:18px;font-weight:900;box-shadow:0 7px 20px color-mix(in srgb,var(--soe-accent) 25%,transparent)}
+.side-brand strong,.side-status strong{display:block;font-size:10px;letter-spacing:.13em}
+.side-brand small,.side-status small{display:block;margin-top:4px;color:#8e829f;font-size:9px;letter-spacing:.08em}
+.nav-label{padding:0 11px 10px;color:#766b85;font-size:9px;font-weight:850;letter-spacing:.16em}
+.nav-menu{display:grid;gap:6px}
+.nav-item{width:100%;display:flex;align-items:center;gap:12px;padding:12px 11px;text-align:left;border:1px solid transparent;border-radius:10px;background:transparent;color:#a99fb5;font-size:12px;font-weight:700}
+.nav-item:hover:not(:disabled){transform:translateX(2px);background:#17121f;border-color:#332740;color:#f4edff}
+.nav-item.active{background:linear-gradient(100deg,color-mix(in srgb,var(--soe-accent) 20%,#17111f),#17121f);border-color:color-mix(in srgb,var(--soe-accent) 46%,#332740);color:#f6edff;box-shadow:inset 2px 0 var(--soe-accent)}
+.nav-icon{width:19px;text-align:center;color:var(--soe-accent);font-size:16px}
+.side-spacer{flex:1}.side-status{display:flex;align-items:center;gap:10px;padding:13px 10px;border-top:1px solid #292130}
+.side-status-dot,.scan-state-dot{width:7px;height:7px;border-radius:50%;background:#72d6a0;box-shadow:0 0 12px #72d6a077;flex:none}
+main.app-main{width:100%;max-width:1580px;margin:0 auto;padding:27px clamp(18px,2.6vw,42px) 44px}
+.hero{display:flex;align-items:center;justify-content:space-between;gap:22px;margin:0 0 20px;padding:22px 25px;border:1px solid #382b48;border-radius:17px;background:linear-gradient(112deg,#1d1528 0%,#15111d 64%,#100d16 100%);box-shadow:0 17px 40px #0004}
+.hero-kicker{margin-bottom:7px;color:#bba0df;font-size:9px;font-weight:900;letter-spacing:.2em}
+.hero h1{margin:0 0 6px;font-size:clamp(23px,2.4vw,31px);letter-spacing:-.04em}
+.hero p{max-width:620px;color:#b5a9c4;font-size:12px;line-height:1.55}
+.hero-actions{display:flex;align-items:flex-end;flex-direction:column;gap:10px}
+.scan-state{display:flex;align-items:center;gap:8px;color:#a69bb4;font-size:10px;font-weight:750;letter-spacing:.08em;text-transform:uppercase}
+.hero .actionrow{margin:0;justify-content:flex-end}.hero button{min-height:39px}
+.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:15px;align-items:start}
+section.panel{padding:20px;border-radius:14px;background:linear-gradient(155deg,#17131e,#100d16);border:1px solid #30263b;box-shadow:0 12px 32px #0003;transition:transform .2s ease,border-color .2s ease,box-shadow .2s ease}
+section.panel:hover{border-color:#59416d}
+section.panel h2{margin:0 0 10px;font-size:14px;letter-spacing:-.01em}
+section.panel[data-view][hidden]{display:none!important}
+section.panel[data-view="studio"]{padding:18px}
+.sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
+.studio-section-heading{display:flex;align-items:center;justify-content:space-between;gap:16px;margin:0 2px 16px}
+.studio-section-heading>div:first-child span{display:block;margin-bottom:5px;color:#9f8bb6;font-size:9px;letter-spacing:.17em;font-weight:900}
+.studio-section-heading>div:first-child strong{font-size:16px;letter-spacing:-.02em}
+.studio-heading-tools{display:flex;gap:7px}.studio-heading-tools button{padding:9px 12px;font-size:10px}
+.studio-workspace{display:grid;grid-template-columns:minmax(205px,.72fr) minmax(360px,1.48fr) minmax(290px,.95fr);gap:13px;align-items:start;margin-top:0}
+.studio-library-rail,.studio-player-column,.studio-inspector{min-width:0;border:1px solid #30263b;border-radius:12px;background:linear-gradient(155deg,#15111c,#0e0b13)}
+.studio-library-rail{padding:13px}
+.studio-library-heading{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:1px 0 10px}
+.studio-library-heading>div{display:grid;gap:4px}
+.studio-library-heading strong{color:#e6d9f4;font-size:10px;letter-spacing:.12em}
+.studio-library-heading span{color:#8f839f;font-size:9px}
+.library-count{padding:4px 7px;border:1px solid #48365d;border-radius:99px;background:#21172d;color:#d9c3f4!important;font-weight:850}
+.library-path{overflow:hidden;margin:0 0 9px;padding:7px 8px;border-radius:7px;background:#0b0910;color:#81758f;font-size:9px;text-overflow:ellipsis;white-space:nowrap}
+.studio-clip-rail{display:grid;grid-template-columns:1fr;gap:7px;max-height:min(68vh,690px);overflow:auto;padding-right:2px;margin-top:0}
+.studio-clip-card{border:1px solid #30253a;border-radius:9px;background:#100d16;overflow:hidden;transition:border-color .18s ease,background .18s ease}
+.studio-clip-card.selected{border-color:var(--soe-accent);background:color-mix(in srgb,var(--soe-accent) 9%,#100d16);box-shadow:0 0 0 1px color-mix(in srgb,var(--soe-accent) 25%,transparent)}
+.studio-clip-card button{min-height:82px;padding:11px 10px;gap:6px}
+.studio-clip-card strong{color:#eee6f8;font-size:11px}.studio-clip-card span{color:#9a8eaa;font-size:9px}
+.studio-player-column{padding:12px}
+.studio-player-header{display:flex;align-items:center;justify-content:space-between;gap:9px;margin:0 1px 9px;color:#c9b9dc;font-size:9px;font-weight:900;letter-spacing:.14em}
+.preview-format{color:#7f738e;font-size:8px}
+.studio-viewer{min-height:440px;max-height:690px;border:1px solid #332640;border-radius:10px;background:radial-gradient(ellipse at 50% 42%,#1d1428,#07060a 70%);overflow:hidden}
+.studio-player{height:min(66vh,650px);max-height:650px}
+.studio-empty{display:flex;align-items:center;justify-content:center;flex-direction:column;gap:9px;min-height:430px;max-width:320px;text-align:center;color:#9b8ea9;font-size:11px}
+.studio-empty strong{color:#eee6f7;font-size:13px}.studio-empty span:last-child{line-height:1.5}
+.empty-mark{display:grid;place-items:center;width:46px;height:46px;border:1px solid #64458a;border-radius:50%;color:#d4b4f5;font-size:17px}
+.studio-timeline{margin-top:10px;padding:11px 12px;border:1px solid #30253b;border-radius:9px;background:#0d0a13}
+.studio-timeline-head{color:#a99bb8;font-size:9px}.studio-timeline input[type=range]{width:100%}
+.studio-inspector{position:sticky;top:82px;max-height:calc(100vh - 98px);overflow:auto;padding:16px}
+.inspector-topline{display:flex;align-items:center;justify-content:space-between;margin-bottom:15px;color:#bba5d4;font-size:9px;font-weight:900;letter-spacing:.16em}
+.inspector-live-dot{color:#7ad5a0;font-size:8px}.inspector-title{font-size:17px;letter-spacing:-.025em}.inspector-meta{font-size:10px;color:#9589a4}
+.inspector-scorecard{display:flex;justify-content:space-between;gap:8px;margin:14px 0 10px;padding:9px 10px;border:1px solid #372944;border-radius:8px;background:#17101f;color:#a998b8;font-size:8px;font-weight:900;letter-spacing:.1em}
+.inspector-scorecard strong{color:#d8c4ed}
+#studioClipActions{display:block;margin:0 0 12px}
+.review-actions{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px;width:100%;margin:0 0 7px}
+.review-actions button{min-height:45px;padding:9px 4px;font-size:10px;font-weight:900}
+.review-actions .reject{background:#26151d;border-color:#67404b;color:#ffc0c9}
+.review-actions .delete{background:#271832;border-color:#76518e;color:#eddcff;box-shadow:inset 0 0 0 1px #76518e33}
+.review-actions .keep{background:linear-gradient(140deg,#8355b8,#503176);border-color:#9b70ce;color:#fff}
+.review-hint{color:#8d829c;font-size:9px}
+.studio-inspector .inspector-block{margin-top:11px;padding-top:10px;border-top:1px solid #2b2234}
+.studio-inspector .inspector-label{margin-bottom:5px;color:#ad98c5;font-size:8px}
+.studio-inspector .inspector-value{color:#d4c9df;font-size:10px;line-height:1.5}
+.studio-inspector .publish-preview{max-height:170px;padding:9px;font-size:10px}
+#workspaceGrid>section[data-view="audio"],#workspaceGrid>section[data-view="settings"]{grid-column:1/-1}
+.badge{border-color:#60458a;background:#211630;color:#d9c5ff}
+.soe-toast{right:24px;top:82px;border-radius:11px;background:#17111f;border-color:color-mix(in srgb,var(--soe-accent) 55%,#40334f);box-shadow:0 18px 50px #0009}
+footer{max-width:none;margin:0;padding:18px 26px 25px 250px;border-top:1px solid #251d2d;background:#0b0910;color:#82778e;font-size:10px}
+@media(max-width:1260px){.studio-workspace{grid-template-columns:minmax(190px,.7fr) minmax(0,1.3fr)}.studio-inspector{position:static;grid-column:1/-1;max-height:none}.studio-inspector .inspector-block{display:inline-block;vertical-align:top;width:48%;margin-right:1%}}
+@media(max-width:900px){.app-shell{grid-template-columns:1fr}.side-nav{position:relative;top:auto;height:auto;padding:10px 14px;border-right:0;border-bottom:1px solid #282130}.side-brand,.nav-label,.side-spacer,.side-status{display:none}.nav-menu{display:flex;gap:6px;overflow-x:auto}.nav-item{width:auto;flex:none;padding:10px 12px}.nav-item span:last-child{white-space:nowrap}main.app-main{padding:19px 16px 32px}.studio-workspace{grid-template-columns:210px minmax(0,1fr)}footer{padding:17px 18px}}
+@media(max-width:680px){header{height:60px;padding:0 12px}.app-shell{min-height:calc(100vh - 60px)}.side-nav{padding:8px}.nav-menu{gap:4px}.nav-item{padding:9px 10px;font-size:10px}.nav-icon{font-size:14px;width:15px}main.app-main{padding:13px 10px 25px}.hero{align-items:flex-start;flex-direction:column;padding:17px;margin-bottom:13px}.hero-actions{width:100%;align-items:flex-start}.hero .actionrow{width:100%}.hero .actionrow button{flex:1}.grid{grid-template-columns:1fr;gap:11px}section.panel{padding:15px}.studio-section-heading{align-items:flex-start;flex-direction:column}.studio-workspace{grid-template-columns:1fr}.studio-library-rail{order:2}.studio-player-column{order:1}.studio-inspector{order:3}.studio-clip-rail{grid-template-columns:repeat(2,minmax(0,1fr));max-height:280px}.studio-viewer{min-height:340px}.studio-player{height:min(57vh,520px)}.studio-empty{min-height:330px}footer{padding:16px 12px}.review-actions button{font-size:10px}}
+</style>
+</head><body>
 <header><div class="brand"><img class="logo" src="/brand.svg" alt="SOE Stream Optimization Engine logo"><div>SOE <span style="color:#b48aff">STREAM OPTIMIZATION ENGINE</span><div class="sub">RESEARCH · DISCOVER · EDIT · PUBLISH · LEARN</div></div></div><span id="conn" class="badge">Not connected</span></header>
-<div id="soeToast" class="soe-toast" role="status" aria-live="polite"></div><main>
-<div class="hero"><div><h1>SOE Creator Studio</h1><p>Your local AI workspace for video research, clip discovery, editing, publishing, and audience learning. Scanning starts only when you press Scan.</p></div><div class="actionrow"><button class="primary" id="scan" onclick="scan()">Scan now</button><button id="cancel" onclick="cancelScan()" disabled>Cancel scan</button></div></div>
-<div class="grid">
-<section class="panel">
- <h2>1 · Sources and optional Twitch link</h2>
+<div id="soeToast" class="soe-toast" role="status" aria-live="polite"></div>
+<div class="app-shell">
+ <aside class="side-nav" aria-label="SOE workspace navigation">
+  <div class="side-brand"><span class="side-brand-mark">S</span><div><strong>WORKSPACE</strong><small>YOUR CREATOR DESK</small></div></div>
+  <div class="nav-label">WORKSPACE</div>
+  <nav class="nav-menu">
+   <button type="button" class="nav-item active" data-view-button="studio"><span class="nav-icon">▣</span><span>Editor Studio</span></button>
+   <button type="button" class="nav-item" data-view-button="discover"><span class="nav-icon">⌕</span><span>Discover</span></button>
+   <button type="button" class="nav-item" data-view-button="audio"><span class="nav-icon">♫</span><span>Audio &amp; Music</span></button>
+   <button type="button" class="nav-item" data-view-button="publish"><span class="nav-icon">↗</span><span>Publishing</span></button>
+   <button type="button" class="nav-item" data-view-button="learn"><span class="nav-icon">◉</span><span>AI Learning</span></button>
+   <button type="button" class="nav-item" data-view-button="settings"><span class="nav-icon">⚙</span><span>Settings</span></button>
+  </nav>
+  <div class="side-spacer"></div>
+  <div class="side-status"><span class="side-status-dot"></span><div><strong>LOCAL WORKSPACE</strong><small>Media stays on this device</small></div></div>
+ </aside>
+ <main class="app-main">
+  <div class="hero">
+   <div class="hero-copy"><div class="hero-kicker" id="viewKicker">SOE WORKSPACE / 01</div><h1 id="viewTitle">Editor Studio</h1><p id="viewDescription">Review your finished edits, inspect the AI decisions, and choose what stays in your library.</p></div>
+   <div class="hero-actions"><div class="scan-state"><span class="scan-state-dot"></span><span>Manual scan mode</span></div><div class="actionrow"><button class="primary" id="scan" onclick="scan()">⌕&nbsp; Scan for moments</button><button id="cancel" onclick="cancelScan()" disabled>Cancel</button></div></div>
+  </div>
+  <div class="grid" id="workspaceGrid">
+<section class="panel" id="sourcesPanel" data-view="discover">
+ <h2>Sources and optional Twitch link</h2>
  <div class="muted">Search and scan sources when you choose. SOE never starts a scan automatically on launch. Twitch is optional and searches the Grand Theft Auto VI category only.</div>
  <a href="https://dev.twitch.tv/console/apps" target="_blank" style="color:#c9adff;font-size:12px">Open Twitch Developer Console ↗</a>
  <div class="steps">
@@ -103,8 +205,8 @@ footer{color:#9287a5}
  <div class="actionrow"><button class="primary" id="connect" onclick="connect()">Connect Twitch (optional)</button><button onclick="disconnect()">Disconnect</button></div>
  <div class="small">SOE saves the Client ID and OAuth tokens locally in review_data. Never share twitch_auth.json. YouTube auto-discovery does not use your Google login or browser cookies. Twitch is optional and remains limited to clips your connected account can fetch.</div>
 </section>
-<section class="panel">
- <h2>2 · Automatic scouting and editing status</h2>
+<section class="panel" id="scoutingPanel" data-view="discover">
+ <h2>Automatic scouting and editing status</h2>
  <div class="automation-controls">
   <div><span class="badge" id="autoScanBadge">MANUAL · ON DEMAND</span><div class="automation-meta" id="autoScanNext">Scheduled scans paused. Manual Scan is ready.</div></div>
   <div class="actionrow">
@@ -120,8 +222,8 @@ footer{color:#9287a5}
  <div class="actionrow"><button onclick="refreshHealth()">Check SOE setup</button><span class="muted">Checks the bundled tools; no manual installation should be needed.</span></div>
  <div class="small">Manual Scan is the default. Scheduled scans are optional and stay paused until you explicitly enable them. The scan checks YouTube and Twitch when connected.</div>
 </section>
-<section class="panel">
- <h2>3 · YouTube automatic publishing</h2>
+<section class="panel" id="youtubePublishingPanel" data-view="publish">
+ <h2>YouTube automatic publishing</h2>
  <div class="muted">Finished edits can be queued and uploaded automatically through the official YouTube Data API after you authorize your own channel. New uploads default to Private.</div>
  <label style="display:block;margin:14px 0 4px;font-size:13px"><input id="autoUpload" type="checkbox" checked> Automatically upload finished clips</label>
  <label for="uploadPrivacy" class="muted">Default visibility for new uploads</label>
@@ -147,8 +249,8 @@ footer{color:#9287a5}
  <div class="actionrow"><button class="primary" id="connectYoutube" onclick="connectYoutube(this)" disabled>Validate, import &amp; connect Google</button></div>
  <div class="small">Google may show an unverified-app warning while your OAuth project is in Testing. Continue only with the project and account you created. Do not share your JSON or your SOE review_data folder.</div>
 </section>
-<section class="panel">
- <h2>4 · Music for Shorts</h2>
+<section class="panel" id="musicPanel" data-view="audio">
+ <h2>Music for Shorts</h2>
  <div class="muted">Default: SOE generates original instrumental music and can automatically upload finished edits through your authorized YouTube channel. Choose Official Shorts music only when you want the licensed music picker; that workflow requires you to add the track in YouTube.</div>
  <label for="musicMode" class="muted">Music workflow</label>
  <select id="musicMode" onchange="updateUploadModeControls()">
@@ -165,43 +267,46 @@ footer{color:#9287a5}
  <div class="small">SOE ranks songs from the YouTube Shorts Top Songs chart, then matches candidates to the clip's style. Tap <b>Find song</b> to open the song search; add the official sound from YouTube's Shorts Audio Picker. The picker is not exposed by the upload API, so Shorts-library clips stay local until you finish them in YouTube. Song availability and permitted duration can vary by track and channel.</div>
  <div class="small">Other modes can auto-upload through your authorized channel. For local music, use only music you own or have a license to use.</div>
 </section>
-<section class="panel wide">
- <h2>5 · Recent GTA 6 discoveries across sources</h2>
+<section class="panel wide" id="recentDiscoveriesPanel" data-view="discover">
+ <h2>Recent GTA 6 discoveries across sources</h2>
  <div class="muted">The discovery list is limited to GTA 6 results from YouTube and Twitch. Twitch file retrieval remains dependent on your linked channel permissions.</div>
  <div class="cards" id="clips"></div>
 </section>
-<section class="panel wide">
- <h2>6 · SOE Editor Studio</h2>
- <div class="muted">Choose an export from the clip library, preview it in the persistent player, scrub the full clip, and inspect the AI reason, score, and soundtrack record. The player stays mounted while SOE refreshes status in the background.</div>
- <div class="actionrow"><button onclick="openClipsFolder()">Open clips folder</button><button onclick="loadOutputs(true)">Refresh clip library</button><span class="muted" id="outputFolder">Loading output folder…</span></div>
- <div class="studio-workspace">
-  <div>
-   <div class="studio-viewer">
-    <video id="studioPlayer" class="studio-player" controls playsinline preload="metadata"></video>
-    <div id="studioEmptyViewer" class="studio-empty">Select a finished edit from the library below.<br>SOE keeps this preview open while the dashboard refreshes.</div>
-   </div>
-   <div class="studio-timeline">
-    <div class="studio-timeline-head"><span>PREVIEW TIMELINE</span><span id="studioTime">00:00 / 00:00</span></div>
-    <input id="studioSeek" type="range" min="0" max="100" step="0.1" value="0" aria-label="Seek within selected clip" oninput="seekStudio(this.value)">
-   </div>
+<section class="panel wide" id="editorPanel" data-view="studio">
+ <h2 class="sr-only">SOE Editor Studio</h2>
+ <div class="studio-section-heading"><div><span>SOE EDITOR / REVIEW WORKSPACE</span><strong>Make the call on every cut.</strong></div><div class="studio-heading-tools"><button type="button" onclick="openClipsFolder()">Open clips folder</button><button type="button" onclick="loadOutputs(true)">Refresh</button></div></div>
+<div class="studio-workspace">
+ <aside class="studio-library-rail">
+  <div class="studio-library-heading"><div><strong>CLIP LIBRARY</strong><span>Finished exports · newest first</span></div><span class="library-count" id="libraryCount">—</span></div>
+  <div class="library-path" id="outputFolder" title="SOE output folder">Loading output folder…</div>
+  <div id="outputs" class="studio-clip-rail"><div class="status">Checking finished clips…</div></div>
+ </aside>
+ <div class="studio-player-column">
+  <div class="studio-player-header"><span>PREVIEW MONITOR</span><span class="preview-format">9:16 · SHORT-FORM</span></div>
+  <div class="studio-viewer">
+   <video id="studioPlayer" class="studio-player" controls playsinline preload="metadata"></video>
+   <div id="studioEmptyViewer" class="studio-empty"><span class="empty-mark">▶</span><strong>Your next edit starts here</strong><span>Select a finished clip from the library to preview it and inspect the edit.</span></div>
   </div>
-  <aside class="studio-inspector">
-   <h3>CLIP INSPECTOR</h3>
-   <div id="studioClipTitle" class="inspector-title">No clip selected</div>
-   <div id="studioClipMeta" class="inspector-meta">Choose a clip to see its source, duration, and editorial score.</div>
-   <div class="inspector-block"><div class="inspector-label">AI editorial reasoning</div><div id="studioClipReason" class="inspector-value">Waiting for a clip selection.</div></div>
-   <div class="inspector-block"><div class="inspector-label">AI scorecard</div><div id="studioClipBreakdown" class="inspector-value">Dimension scores appear when available.</div></div>
-   <div class="inspector-block"><div class="inspector-label">Soundtrack &amp; audio QA</div><div id="studioClipMusic" class="inspector-value">Music diagnostics appear with new exports.</div></div>
-   <div class="inspector-block"><div class="inspector-label">Technical export QA</div><div id="studioClipQa" class="inspector-value">Full export validation appears with new clips.</div></div>
-   <div class="actionrow" id="studioClipActions"></div>
-   <div class="inspector-block"><div class="inspector-label">Publishing research &amp; metadata</div><div id="studioPublishPackage" class="publish-preview">Generate a title, description, tags, and hashtags from this clip's actual transcript.</div></div>
-  </aside>
+  <div class="studio-timeline">
+   <div class="studio-timeline-head"><span>EDIT TIMELINE</span><span id="studioTime">00:00 / 00:00</span></div>
+   <input id="studioSeek" type="range" min="0" max="100" step="0.1" value="0" aria-label="Seek within selected clip" oninput="seekStudio(this.value)">
+  </div>
  </div>
- <div class="studio-library-heading"><strong>FINISHED CLIP LIBRARY</strong><span class="muted">Select any clip to load it in the player.</span></div>
- <div id="outputs" class="studio-clip-rail"><div class="status">Checking finished clips…</div></div>
-</section>
-<section class="panel wide">
- <h2>7 · GTA 6 AI learning</h2>
+ <aside class="studio-inspector">
+  <div class="inspector-topline"><span>CLIP INSPECTOR</span><span class="inspector-live-dot">●</span></div>
+  <div id="studioClipTitle" class="inspector-title">No clip selected</div>
+  <div id="studioClipMeta" class="inspector-meta">Select a clip to see its source, length, and editorial score.</div>
+  <div class="inspector-scorecard"><span>EDITORIAL BREAKDOWN</span><strong>AI REVIEW</strong></div>
+  <div id="studioClipActions" class="actionrow"></div>
+  <div class="inspector-block"><div class="inspector-label">AI editorial reasoning</div><div id="studioClipReason" class="inspector-value">Waiting for a clip selection.</div></div>
+  <div class="inspector-block"><div class="inspector-label">AI scorecard</div><div id="studioClipBreakdown" class="inspector-value">Dimension scores appear when available.</div></div>
+  <div class="inspector-block"><div class="inspector-label">Soundtrack &amp; audio QA</div><div id="studioClipMusic" class="inspector-value">Music diagnostics appear with new exports.</div></div>
+  <div class="inspector-block"><div class="inspector-label">Technical export QA</div><div id="studioClipQa" class="inspector-value">Full export validation appears with new clips.</div></div>
+  <div class="inspector-block"><div class="inspector-label">Publishing research &amp; metadata</div><div id="studioPublishPackage" class="publish-preview">Generate a title, description, tags, and hashtags from this clip's actual transcript.</div></div>
+ </aside>
+</div></section>
+<section class="panel wide" id="learningPanel" data-view="learn">
+ <h2>GTA 6 AI learning</h2>
  <div class="muted">SOE learns from your keep/reject reviews and, after enough linked uploads have mature seven-day reports, from actual YouTube audience performance. Analytics stay local. Missing metrics are never filled in as zero.</div>
  <div class="status" id="learningStatus">Loading GTA learning profile…</div>
  <div class="actionrow"><button id="syncAnalytics" onclick="syncLearningAnalytics()">Sync now (optional)</button><button onclick="loadLearning()">Refresh learning</button></div>
@@ -213,27 +318,27 @@ footer{color:#9287a5}
  <div class="small" id="learningSnapshotStatus">SOE automatically saves a local learning snapshot after each Keep/Reject review. Restoring a snapshot first creates a recovery point of the current profile.</div>
  <div class="small">SOE refreshes linked YouTube Analytics automatically once per day after channel permission is granted. Use Sync now only to request an early refresh. Normal uploads are linked automatically; past Shorts published manually can be linked as an optional exception after SOE verifies channel ownership. Audience-based ranking needs at least 5 eligible clips with 30+ engaged views each.</div>
 </section>
-<section class="panel wide">
- <h2>8 · Research &amp; AI Trend Analyzer</h2>
+<section class="panel wide" id="researchPanel" data-view="discover">
+ <h2>Research &amp; AI Trend Analyzer</h2>
  <div class="muted">Search a GTA 6 angle manually, compare newest versus relevance results, and inspect trend clusters from independent creators. Search never downloads anything until you start Scan.</div>
  <div class="actionrow"><input id="researchQuery" placeholder="Search a topic: police chase, funny fails, heists…" style="flex:1;min-width:220px"><select id="researchSort" style="max-width:170px"><option value="date">Newest first</option><option value="relevance">Most relevant</option></select><button class="primary" onclick="searchVideos()">Search videos</button><button onclick="loadTrendReport()">Refresh trends</button></div>
  <div class="status" id="researchStatus">Research is ready. Use a custom topic or refresh observed trend clusters.</div>
  <div id="researchResults" class="cards"></div>
  <div id="trendReport" class="cards"></div>
 </section>
-<section class="panel wide">
- <h2>9 · SOE Skill Library</h2>
+<section class="panel wide" id="skillsPanel" data-view="learn">
+ <h2>SOE Skill Library</h2>
  <div class="muted">These separate, versioned skills guide discovery, story editing, caption timing, audio, metadata, rights, audience strategy, trend analysis, and learning. SOE loads relevant skills inside the editing and publishing pipeline.</div>
  <div id="skillsLibrary" class="cards"><div class="status">Loading SOE skills…</div></div>
 </section>
-<section class="panel wide">
- <h2>10 · Publishing review queue</h2>
+<section class="panel wide" id="publishingQueuePanel" data-view="publish">
+ <h2>Publishing review queue</h2>
  <div class="muted">SOE generates metadata and prepares uploads, but third-party source clips stay held until you confirm usage rights and approve the finished edit. This avoids silently republishing material you may not have permission to use.</div>
  <div id="publishingQueue" class="cards"><div class="status">Loading publishing queue…</div></div>
  <div class="actionrow"><button onclick="loadPublishingQueue()">Refresh queue</button></div>
 </section>
-<section class="panel wide">
- <h2>11 · Updates &amp; appearance</h2>
+<section class="panel wide" id="settingsPanel" data-view="settings">
+ <h2>Updates &amp; appearance</h2>
  <div class="muted">Check for new builds, keep previous releases available for rollback, and personalize the dashboard accent color.</div>
  <div class="actionrow"><label for="accentColor" class="muted">Accent color</label><input id="accentColor" type="color" value="#a66bff" style="width:52px;min-width:52px;height:36px;padding:3px" oninput="previewAccentColor(this.value)"><button onclick="saveAccentColor()">Save accent color</button><button onclick="checkUpdates()">Check for updates</button></div>
  <div id="updateCheckResult" class="status">Update check has not run yet.</div>
@@ -245,6 +350,7 @@ footer{color:#9287a5}
 
 </div>
 </main>
+</div>
 <footer><div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:8px"><strong style="color:#dce9f5;letter-spacing:.04em">SOE <span style="color:#b58aff">BY YAKO</span></strong><span>Made by YaKo · <a href="https://github.com/imyako/soe-auto-clip" target="_blank" rel="noopener noreferrer" style="color:#c9adff;text-decoration:none">GitHub ↗</a></span></div>SOE's discovery score is a relative heuristic, not a promise of viral views. It does not use login cookies or bypass private, age-gated, DRM-protected, or sign-in-only videos. Use sources you are allowed to download and process; review applicable rights before publishing.</footer>
 <script>
 const el=id=>document.getElementById(id);
@@ -253,6 +359,29 @@ let lastOutputsSignature=null;
 let selectedOutputId=null;
 let validatedOAuthFile=null;
 let validatedOAuthJson="";
+const VIEW_META={
+ studio:["SOE WORKSPACE / 01","Editor Studio","Review your finished edits, inspect the AI decisions, and choose what stays in your library."],
+ discover:["SOE WORKSPACE / 02","Discover","Find new GTA VI moments across YouTube and connected Twitch sources. Scanning stays manual unless you enable a schedule."],
+ audio:["SOE WORKSPACE / 03","Audio & Music","Tune original soundtrack generation, licensed local tracks, and Shorts music research."],
+ publish:["SOE WORKSPACE / 04","Publishing","Manage YouTube authorization, upload preferences, approvals, and the publishing queue."],
+ learn:["SOE WORKSPACE / 05","AI Learning","Review how creator feedback and eligible audience analytics shape SOE's editorial ranking."],
+ settings:["SOE WORKSPACE / 06","Settings","Personalize SOE, check verified updates, and manage local app preferences."]
+};
+function setActiveView(view){
+ const selected=VIEW_META[view]?view:"studio";
+ document.querySelectorAll("#workspaceGrid > section[data-view]").forEach(section=>{section.hidden=section.dataset.view!==selected;});
+ document.querySelectorAll("[data-view-button]").forEach(button=>{
+  const active=button.dataset.viewButton===selected;
+  button.classList.toggle("active",active);
+  button.setAttribute("aria-current",active?"page":"false");
+ });
+ const meta=VIEW_META[selected];
+ el("viewKicker").textContent=meta[0];el("viewTitle").textContent=meta[1];el("viewDescription").textContent=meta[2];
+}
+function initWorkspaceNavigation(){
+ document.querySelectorAll("[data-view-button]").forEach(button=>button.addEventListener("click",()=>setActiveView(button.dataset.viewButton)));
+ setActiveView("studio");
+}
 function esc(v){return String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]))}
 function compact(n){if(n==null)return "—";n=Number(n);return n>1e6?(n/1e6).toFixed(1)+"M":n>1000?(n/1000).toFixed(1)+"K":String(n)}
 async function inspectGoogleOAuthFile(file){
@@ -628,20 +757,32 @@ function advanceReview(){
  const next=ids[(index+1+ids.length)%ids.length];
  selectOutput(encodeURIComponent(next));
 }
+async function releaseStudioPreviewForDelete(){
+ const player=el("studioPlayer");
+ player.pause();
+ player.removeAttribute("src");
+ delete player.dataset.clipId;
+ player.classList.remove("is-loaded");
+ player.load();
+ await new Promise(resolve=>setTimeout(resolve,320));
+}
 async function deleteOutput(encodedClipId){
  const clip_id=decodeURIComponent(encodedClipId||"");
  if(!window.confirm("Delete this finished SOE export and its generated caption/metadata sidecars? The original source video will remain untouched."))return;
  try{
+  await releaseStudioPreviewForDelete();
   const r=await fetch("/api/outputs/delete",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({clip_id})});
   const d=await r.json();if(!r.ok)throw new Error(d.error||"Delete failed");
-  const player=el("studioPlayer");player.pause();player.removeAttribute("src");player.load();player.classList.remove("is-loaded");
   selectedOutputId=null;el("studioEmptyViewer").hidden=false;
   el("studioClipTitle").textContent="No clip selected";el("studioClipMeta").textContent="";
   el("studioClipReason").textContent="";el("studioClipBreakdown").textContent="";el("studioClipMusic").textContent="";el("studioClipQa").textContent="";
   el("studioClipActions").innerHTML="";el("studioPublishPackage").textContent="";
   showToast(d.message||"Finished SOE export deleted.","success");
   await loadOutputs(true);await loadPublishingQueue();
- }catch(e){showToast("Could not delete the export: "+e.message,"error")}
+ }catch(e){
+  showToast("Could not delete the export: "+e.message,"error");
+  if(outputRecords.has(clip_id))selectOutput(encodeURIComponent(clip_id));
+ }
 }
 async function clipFeedback(choice,encodedTags,encodedClipId){
  try{
@@ -835,5 +976,5 @@ async function restoreLearningSnapshot(){
   await loadLearning();
  }catch(e){status.textContent="Could not restore snapshot: "+e.message}
 }
-loadAccentColor();setupOAuthDrop();refreshHealth();loadGoogleOAuthStatus();el("studioPlayer").addEventListener("timeupdate",updateStudioTimeline);el("studioPlayer").addEventListener("loadedmetadata",updateStudioTimeline);loadAutomationSettings();loadUploadSettings();loadMusicSettings();loadMusicTrends();loadUpdateSettings();loadLearning();loadSkills();loadTrendReport();loadPublishingQueue();refreshStatus();setInterval(refreshStatus,5000);
+initWorkspaceNavigation();loadAccentColor();setupOAuthDrop();refreshHealth();loadGoogleOAuthStatus();el("studioPlayer").addEventListener("timeupdate",updateStudioTimeline);el("studioPlayer").addEventListener("loadedmetadata",updateStudioTimeline);loadAutomationSettings();loadUploadSettings();loadMusicSettings();loadMusicTrends();loadUpdateSettings();loadLearning();loadSkills();loadTrendReport();loadPublishingQueue();refreshStatus();setInterval(refreshStatus,5000);
 </script></body></html>

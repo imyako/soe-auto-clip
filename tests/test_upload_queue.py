@@ -92,6 +92,57 @@ class UploadQueueTests(unittest.TestCase):
         records = json.loads((output.parent / "selected_clips.json").read_text(encoding="utf-8"))
         self.assertEqual(records, [])
 
+    def test_delete_output_retries_a_transient_file_lock_before_cleaning_sidecars(self) -> None:
+        self.make_manifest(
+            "youtube_delete_retry",
+            {"clip_id": "clip-retry-123", "source": {"platform": "YouTube"}},
+        )
+        output = next(self.clips.rglob("finished.mp4"))
+        caption = output.with_suffix(".srt")
+        caption.write_text("caption sidecar", encoding="utf-8")
+        original_unlink = Path.unlink
+        failed_attempts = 0
+
+        def fail_once_for_video(path: Path, *args: object, **kwargs: object) -> None:
+            nonlocal failed_attempts
+            if path == output and failed_attempts == 0:
+                failed_attempts += 1
+                self.assertTrue(caption.exists(), "sidecars must remain until the MP4 is deleted")
+                raise PermissionError(13, "file is temporarily in use", str(path))
+            original_unlink(path, *args, **kwargs)
+
+        with patch.object(Path, "unlink", new=fail_once_for_video), patch.object(backend.time, "sleep"):
+            result = backend.delete_output_clip("clip-retry-123")
+
+        self.assertEqual(failed_attempts, 1)
+        self.assertIsNotNone(result)
+        self.assertFalse(output.exists())
+        self.assertFalse(caption.exists())
+
+    def test_delete_output_keeps_sidecars_when_video_remains_locked(self) -> None:
+        self.make_manifest(
+            "youtube_delete_locked",
+            {"clip_id": "clip-locked-123", "source": {"platform": "YouTube"}},
+        )
+        output = next(self.clips.rglob("finished.mp4"))
+        caption = output.with_suffix(".srt")
+        caption.write_text("caption sidecar", encoding="utf-8")
+        original_unlink = Path.unlink
+
+        def keep_video_locked(path: Path, *args: object, **kwargs: object) -> None:
+            if path == output:
+                raise PermissionError(13, "file is in use", str(path))
+            original_unlink(path, *args, **kwargs)
+
+        with patch.object(Path, "unlink", new=keep_video_locked), patch.object(backend.time, "sleep"):
+            with self.assertRaises(PermissionError):
+                backend.delete_output_clip("clip-locked-123")
+
+        self.assertTrue(output.exists())
+        self.assertTrue(caption.exists())
+        records = json.loads((output.parent / "selected_clips.json").read_text(encoding="utf-8"))
+        self.assertEqual(len(records), 1)
+
     def test_official_shorts_music_mode_holds_api_upload_jobs(self) -> None:
         self.make_manifest(
             "youtube_shorts_mode",

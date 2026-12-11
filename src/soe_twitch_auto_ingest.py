@@ -1132,6 +1132,27 @@ def scheduler() -> None:
         due_at = None
 
 
+def _unlink_with_lock_retry(path: Path, *, attempts: int = 7) -> None:
+    """Remove a generated file, retrying short Windows media-player locks."""
+    for attempt in range(attempts):
+        try:
+            path.unlink()
+            return
+        except FileNotFoundError:
+            return
+        except OSError as exc:
+            sharing_violation = getattr(exc, "winerror", None) in {32, 33}
+            retryable = isinstance(exc, PermissionError) or sharing_violation
+            if not retryable or attempt == attempts - 1:
+                if sharing_violation or (os.name == "nt" and isinstance(exc, PermissionError)):
+                    raise PermissionError(
+                        f"{path.name} is still open in another app. Close the SOE preview, "
+                        "any media player, or File Explorer preview pane, then try Delete again."
+                    ) from exc
+                raise
+            time.sleep(min(0.18 * (attempt + 1), 0.7))
+
+
 def delete_output_clip(clip_id: str) -> dict[str, Any] | None:
     """Delete only the selected rendered export and its generated sidecars."""
     clip = find_output_clip(clip_id)
@@ -1145,28 +1166,40 @@ def delete_output_clip(clip_id: str) -> dict[str, Any] | None:
         raise ValueError("The selected output is outside the SOE clips directory.")
     if not output_path.is_file():
         return None
-    deleted_names = []
+
+    # Unlink the main MP4 before touching related files. A locked video must
+    # never leave behind a half-deleted export with missing captions/metadata.
+    _unlink_with_lock_retry(output_path)
+    deleted_names = [output_path.name]
     sidecars = [
         Path(clip["captions_file"]) if clip.get("captions_file") else None,
+        output_path.with_suffix(".srt"),
         output_path.with_suffix(".render.json"),
         output_path.with_suffix(".publish.json"),
         output_path.with_suffix(".ass"),
         output_path.with_name(output_path.stem.replace("SOE_clip_", "clip_") + ".ass"),
     ]
+    seen_sidecars: set[Path] = set()
     for sidecar in sidecars:
         if not sidecar:
             continue
         try:
             resolved = sidecar.resolve()
             resolved.relative_to(clips_root)
-            if resolved.is_file() and resolved != output_path:
-                resolved.unlink()
-                deleted_names.append(resolved.name)
+            if resolved == output_path or resolved in seen_sidecars:
+                continue
+            seen_sidecars.add(resolved)
+            if resolved.is_file():
+                try:
+                    _unlink_with_lock_retry(resolved)
+                    deleted_names.append(resolved.name)
+                except OSError:
+                    # The MP4 is gone; a secondary locked sidecar can be cleaned later.
+                    continue
         except (OSError, ValueError):
             continue
-    output_path.unlink()
-    deleted_names.insert(0, output_path.name)
-    # Remove only the pending job associated with this exported clip.
+
+    # Remove only the pending upload job associated with this clip.
     for job in UPLOAD_QUEUE_DIR.glob("*.json") if UPLOAD_QUEUE_DIR.exists() else []:
         try:
             data = json.loads(job.read_text(encoding="utf-8"))
@@ -1188,7 +1221,6 @@ def delete_output_clip(clip_id: str) -> dict[str, Any] | None:
         if len(kept) != len(records):
             manifest.write_text(json.dumps(kept, indent=2, ensure_ascii=False), encoding="utf-8")
     return {"clip_id": clip_id, "deleted": deleted_names}
-
 
 def find_output_clip(clip_id: str) -> dict[str, Any] | None:
     """Find a rendered output under the configured clips folder."""
