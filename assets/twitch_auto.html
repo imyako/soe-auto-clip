@@ -96,6 +96,14 @@ footer{max-width:1280px;margin:18px auto;padding:0 24px 34px;font-size:11px;colo
  <div class="status" id="outputs">Checking finished clips…</div>
 </section>
 <section class="panel wide">
+ <section class="panel wide">
+  <h2>8 · Updates and rollback</h2>
+  <div class="muted">Windows checks GitHub for verified updates when SOE launches. Pause automatic updates before installing an older release so SOE stays on that version while you test a rollback. macOS packages are updated manually.</div>
+  <label style="display:block;margin:14px 0 8px;font-size:13px"><input id="autoUpdateEnabled" type="checkbox" checked> Automatically install verified Windows updates at launch</label>
+  <div class="actionrow"><button class="primary" onclick="saveUpdateSettings()">Save update preference</button><a href="https://github.com/imyako/soe-auto-clip/releases" target="_blank" rel="noopener">View all previous releases ↗</a></div>
+  <div class="status" id="updateInfo">Loading update preference…</div>
+  <div class="small">Rollback: pause automatic updates here, open all releases, download the earlier SOE-Setup.exe, install it, and keep updates paused until you are ready to move forward again.</div>
+ </section>
  <h2>7 · GTA 6 AI learning</h2>
  <div class="muted">SOE learns from your keep/reject reviews and, after enough linked uploads have mature seven-day reports, from actual YouTube audience performance. Analytics stay local. Missing metrics are never filled in as zero.</div>
  <div class="status" id="learningStatus">Loading GTA learning profile…</div>
@@ -335,6 +343,21 @@ async function syncLearningAnalytics(){
  }catch(e){el("learningStatus").textContent="YouTube Analytics sync failed: "+e.message}
  finally{button.disabled=false;button.textContent="Sync YouTube Analytics"}
 }
+async function loadUpdateSettings(){
+ try{
+  const r=await fetch("/api/update-settings",{cache:"no-store"});const d=await r.json();if(!r.ok)throw new Error(d.error||"Could not read update settings");
+  el("autoUpdateEnabled").checked=d.enabled!==false;
+  el("updateInfo").textContent=d.enabled===false?"Automatic updates are paused. Older Windows releases can be installed without an immediate upgrade.":"Automatic updates are enabled for Windows.";
+ }catch(e){el("updateInfo").textContent="Could not load update preference: "+e.message}
+}
+async function saveUpdateSettings(){
+ const enabled=el("autoUpdateEnabled").checked;
+ try{
+  const r=await fetch("/api/update-settings",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({enabled})});
+  const d=await r.json();if(!r.ok)throw new Error(d.error||"Could not save update preference");
+  el("updateInfo").textContent=d.message||"Update preference saved.";
+ }catch(e){el("updateInfo").textContent="Could not save update preference: "+e.message}
+}
 async function loadLearning(){
  try{
   const r=await fetch("/api/learning",{cache:"no-store"});const d=await r.json();
@@ -347,5 +370,5 @@ async function loadLearning(){
   el("learningStatus").textContent="Learning scope: GTA only\nMode: local preference + audience-performance learning\nCreator reviews: "+(d.feedback_count||0)+"\n"+analyticsLine+"\n"+audienceState+"\n"+(tags||"No creator feedback yet. Review finished clips to teach SOE your preferences.\n")+(d.last_updated?"\nLast learned: "+new Date(d.last_updated).toLocaleString():"")+(a.last_sync?"\nLast analytics sync: "+new Date(a.last_sync).toLocaleString():"");
  }catch(e){el("learningStatus").textContent="Learning profile unavailable: "+e.message}
 }
-loadAutomationSettings();loadUploadSettings();loadMusicSettings();loadMusicTrends();loadLearning();refreshStatus();setInterval(refreshStatus,5000);
+loadAutomationSettings();loadUploadSettings();loadMusicSettings();loadMusicTrends();loadUpdateSettings();loadLearning();refreshStatus();setInterval(refreshStatus,5000);
 </script></body></html>
