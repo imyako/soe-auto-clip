@@ -1,13 +1,16 @@
 from __future__ import annotations
 
 import json
+import os
 import sys
+import tempfile
 import threading
 import unittest
 from http.server import ThreadingHTTPServer
 from pathlib import Path
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
+from unittest.mock import patch
 
 REPOSITORY_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPOSITORY_ROOT / "src"))
@@ -61,6 +64,21 @@ class DashboardApiSmokeTests(unittest.TestCase):
         self.assertIn('initWorkspaceNavigation();', html)
         self.assertIn('aspect-ratio:9/16', html)
         self.assertIn('width:min(100%,42vh,365px)', html)
+
+    def test_source_dashboard_does_not_use_a_stale_user_data_copy(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            (root / "twitch_auto.html").write_text(
+                "<!doctype html><title>STALE DASHBOARD</title>", encoding="utf-8"
+            )
+            with patch.object(soe_server, "ROOT", root), patch.dict(
+                os.environ, {"SOE_DASHBOARD_FILE": ""}
+            ):
+                with urlopen(self.base_url + "/", timeout=5) as response:
+                    html = response.read().decode("utf-8")
+        self.assertIn("Public clip sources", html)
+        self.assertIn("Twitch · Public source ready", html)
+        self.assertNotIn("STALE DASHBOARD", html)
 
     def test_health_endpoint_reports_runtime_contract(self) -> None:
         status, payload = self.get_json("/api/health")
