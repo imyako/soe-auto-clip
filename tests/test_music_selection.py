@@ -27,6 +27,34 @@ class MusicSelectionTests(unittest.TestCase):
             with patch.object(factory, "MUSIC_ROOT", Path(folder)):
                 self.assertIsNone(factory.choose_music_track())
 
+
+    def test_local_mode_falls_back_to_original_instrumental_when_folder_is_empty(self) -> None:
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            prefs = root / "preferences.json"
+            prefs.write_text('{"music_mode":"local","music_volume":0.22}', encoding="utf-8")
+            generated = root / "fallback.wav"
+            with (
+                patch.object(factory, "PREFERENCES_FILE", prefs),
+                patch.object(factory, "MUSIC_ROOT", root / "music"),
+                patch.object(factory, "choose_music_track", return_value=None),
+                patch.object(factory, "generate_original_soundtrack", return_value=(generated, "phonk")) as make_music,
+            ):
+                track, style, source = factory.resolve_music_bed(30, root, ["high_energy"], "GTA moment", "local")
+                self.assertEqual((track, style, source), (generated, "phonk", "generated_fallback"))
+                make_music.assert_called_once()
+
+    def test_shorts_library_does_not_embed_or_generate_music(self) -> None:
+        with tempfile.TemporaryDirectory() as folder:
+            with patch.object(factory, "configured_music_volume", return_value=0.22), patch.object(
+                factory, "generate_original_soundtrack"
+            ) as make_music:
+                self.assertEqual(
+                    factory.resolve_music_bed(30, Path(folder), [], "", "shorts_library"),
+                    (None, None, "shorts_library"),
+                )
+                make_music.assert_not_called()
+
     def test_volume_zero_disables_music_selection(self) -> None:
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)

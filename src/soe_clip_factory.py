@@ -11,7 +11,7 @@ import time
 import tempfile
 import urllib.error
 import urllib.request
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any
 
@@ -21,7 +21,7 @@ WHISPER_MODEL = "small"
 DEFAULT_CLIP_SECONDS = 45
 DEFAULT_CLIP_COUNT = 3
 from soe_paths import CLIPS_ROOT, ROOT, TOOLS_ROOT
-from soe_core import scan_media_files
+from soe_core import probe_media, run_ffmpeg_command, scan_media_files, score_candidates
 
 OUTPUT_ROOT = CLIPS_ROOT
 MUSIC_ROOT = ROOT / "music"
@@ -65,34 +65,62 @@ class Candidate:
     transcript: str
     style_tags: list[str]
     audio_score: float
+    score_breakdown: dict[str, float] = field(default_factory=dict)
 
+
+
+def resolve_music_bed(
+    duration: float,
+    output_dir: Path,
+    style_tags: list[str] | None,
+    transcript: str,
+    mode: str | None = None,
+) -> tuple[Path | None, str | None, str]:
+    """Resolve embedded music; an empty local folder falls back to an original bed."""
+    selected_mode = mode or configured_music_mode()
+    if selected_mode == "shorts_library":
+        return None, None, "shorts_library"
+    if configured_music_volume() <= 0:
+        return None, None, "disabled"
+    if selected_mode == "local":
+        local_track = choose_music_track()
+        if local_track:
+            return local_track, None, "local"
+        print("No local licensed music was found. Generating an original soundtrack instead.")
+        track, style = generate_original_soundtrack(
+            duration, output_dir / "SOE_original_fallback.wav", style_tags, transcript
+        )
+        return track, style, "generated_fallback"
+    track, style = generate_original_soundtrack(
+        duration, output_dir / "SOE_original_soundtrack.wav", style_tags, transcript
+    )
+    return track, style, "generated_original"
 
 def run_checked(args: list[str], cwd: Path | None = None) -> subprocess.CompletedProcess:
-    options = {"creationflags": getattr(subprocess, "CREATE_NO_WINDOW", 0)} if os.name == "nt" else {}
-    return subprocess.run(
-        args, cwd=str(cwd) if cwd else None,
-        capture_output=True, text=True, encoding="utf-8", errors="replace",
-        check=True, **options
-    )
+    result = run_ffmpeg_command(args, cwd)
+    if result.returncode:
+        raise subprocess.CalledProcessError(
+            result.returncode, args, output=result.stdout, stderr=result.stderr
+        )
+    return result
 
 
 def ffprobe_duration(video: Path) -> float:
-    result = run_checked([
-        "ffprobe", "-v", "error", "-show_entries", "format=duration",
-        "-of", "default=noprint_wrappers=1:nokey=1", str(video)
-    ])
-    return float(result.stdout.strip())
-
+    """Read duration through the Rust core; Python FFprobe is the fallback."""
+    details = probe_media(video)
+    try:
+        return float(details.get("format", {}).get("duration"))
+    except (AttributeError, TypeError, ValueError) as exc:
+        raise RuntimeError(f"SOE could not read media duration for {video.name}: {exc}") from exc
 
 
 def has_audio_stream(video: Path) -> bool:
-    result = run_checked([
-        "ffprobe", "-v", "error", "-select_streams", "a:0",
-        "-show_entries", "stream=index", "-of", "csv=p=0", str(video)
-    ])
-    return bool(result.stdout.strip())
-
-
+    """Inspect audio through Rust; the shared bridge falls back to Python FFprobe."""
+    details = probe_media(video)
+    return any(
+        isinstance(stream, dict) and stream.get("codec_type") == "audio"
+        for stream in details.get("streams", [])
+    )
 def configured_music_mode() -> str:
     """shorts_library keeps the exported clip ready for YouTube's official sound picker."""
     try:
@@ -107,9 +135,9 @@ def configured_music_volume() -> float:
     """Read the local music-bed level; zero disables soundtrack mixing."""
     try:
         preferences = json.loads(PREFERENCES_FILE.read_text(encoding="utf-8"))
-        volume = float(preferences.get("music_volume", 0.14))
+        volume = float(preferences.get("music_volume", 0.22))
     except (OSError, json.JSONDecodeError, AttributeError, TypeError, ValueError):
-        volume = 0.14
+        volume = 0.22
     return max(0.0, min(0.5, volume))
 
 
@@ -417,61 +445,14 @@ def scene_boundaries(video: Path) -> list[float]:
 
 
 def score_transcript(text: str, duration: float, scene_changes: int) -> tuple[float, str]:
-    lower = re.sub(r"\s+", " ", text.lower()).strip()
-    words = re.findall(r"\b[\w']+\b", lower)
-    count = len(words)
-    if not lower or count < 12:
-        return 0.0, "Too little dialogue"
-
-    rate = count / max(duration, 1) * 60.0
-    score = 35.0
-    reasons: list[str] = []
-
-    hook_hits = [term for term in HOOK_TERMS if term in lower]
-    payoff_hits = [term for term in PAYOFF_TERMS if term in lower]
-    questions = lower.count("?")
-    exclamations = lower.count("!")
-    second_person = sum(1 for w in words if w in {"you", "your", "you're", "youre"})
-    repeated = len(set(words)) / max(count, 1)
-
-    if hook_hits:
-        score += min(20, 7 + 3 * (len(hook_hits) - 1))
-        reasons.append("strong hook language")
-    if payoff_hits:
-        score += min(12, 5 + 2 * (len(payoff_hits) - 1))
-        reasons.append("story/payoff language")
-    if questions:
-        score += min(8, questions * 3)
-        reasons.append("curiosity/questions")
-    if exclamations:
-        score += min(5, exclamations * 1.5)
-        reasons.append("high-energy phrasing")
-    if second_person >= 3:
-        score += 4
-        reasons.append("direct audience address")
-    if 85 <= rate <= 190:
-        score += 12
-        reasons.append("lively speech pace")
-    elif 60 <= rate < 85 or 190 < rate <= 220:
-        score += 6
-    elif rate < 45:
-        score -= 8
-    if count >= 55:
-        score += 5
-    if count > 150:
-        score -= 5
-    if repeated > 0.88:
-        score -= 5
-    if lower.startswith(FILLER_OPENERS):
-        score -= 5
-    if scene_changes:
-        score += min(6, scene_changes * 1.2)
-        reasons.append("visual scene changes")
-
-    score = max(0.0, min(100.0, score))
-    return score, ", ".join(reasons) if reasons else "dialogue density and pacing"
-
-
+    """Use the native Rust scorer, falling back to the equivalent Python scorer."""
+    result = score_candidates([{
+        "id": 1,
+        "transcript": text,
+        "duration": duration,
+        "scene_changes": scene_changes,
+    }])[0]
+    return float(result["score"]), str(result["reason"])
 
 def infer_style_tags(text: str, duration: float, scene_changes: int) -> list[str]:
     lower = text.lower()
@@ -581,15 +562,43 @@ def make_candidates(
     if duration - clip_seconds not in start_times:
         start_times.append(int(duration - clip_seconds))
 
-    candidates: list[Candidate] = []
-    for start in start_times:
+    windows: list[dict[str, Any]] = []
+    scoring_inputs: list[dict[str, Any]] = []
+    for window_id, start in enumerate(start_times, 1):
         end = min(duration, start + clip_seconds)
-        spoken = [s for s in segments if s.end > start and s.start < end]
-        transcript = " ".join(s.text for s in spoken).strip()
-        cuts = sum(1 for t in scene_times if start < t < end)
+        spoken = [segment for segment in segments if segment.end > start and segment.start < end]
+        transcript = " ".join(segment.text for segment in spoken).strip()
+        cuts = sum(1 for timestamp in scene_times if start < timestamp < end)
         audio_score = score_audio_window(audio_profile or {}, start, end)
+        windows.append({
+            "id": window_id,
+            "start": float(start),
+            "end": float(end),
+            "transcript": transcript,
+            "scene_changes": cuts,
+            "audio_score": audio_score,
+        })
         if transcript:
-            score, reason = score_transcript(transcript, end - start, cuts)
+            scoring_inputs.append({
+                "id": window_id,
+                "transcript": transcript,
+                "duration": end - start,
+                "scene_changes": cuts,
+            })
+
+    # One native call scores every spoken window; the core performs the batch.
+    score_rows = score_candidates(scoring_inputs)
+    scores_by_id = {int(row.get("id", -1)): row for row in score_rows}
+
+    candidates: list[Candidate] = []
+    for window in windows:
+        transcript = str(window["transcript"])
+        cuts = int(window["scene_changes"])
+        audio_score = float(window["audio_score"])
+        if transcript:
+            scored = scores_by_id.get(int(window["id"]), {})
+            score = float(scored.get("score", 0.0))
+            reason = str(scored.get("reason", "native transcript scoring unavailable"))
         else:
             # Gameplay-only windows can still qualify through audio peaks and scene changes.
             score = 18.0 if (audio_score >= 7 or cuts >= 4) else 0.0
@@ -601,18 +610,18 @@ def make_candidates(
             continue
         candidates.append(Candidate(
             index=len(candidates) + 1,
-            start=float(start),
-            end=float(end),
+            start=float(window["start"]),
+            end=float(window["end"]),
             heuristic_score=round(score, 1),
             ai_score=None,
             final_score=round(score, 1),
             reason=reason,
             transcript=transcript,
-            style_tags=infer_style_tags(transcript, end - start, cuts),
+            style_tags=infer_style_tags(transcript, float(window["end"]) - float(window["start"]), cuts),
             audio_score=audio_score
         ))
 
-    candidates.sort(key=lambda c: c.heuristic_score, reverse=True)
+    candidates.sort(key=lambda candidate: candidate.heuristic_score, reverse=True)
     # Keep AI review bounded even for multi-hour streams.
     return candidates[:120]
 
@@ -628,14 +637,21 @@ def ask_ollama_to_rank(candidates: list[Candidate]) -> None:
     if not compact:
         return
     prompt = (
-        "You are an editor selecting self-contained short-form video moments. "
-        "Evaluate each transcript for: immediate hook, understandable context, "
-        "clear payoff or interesting moment, emotional energy, and whether it can "
-        "stand alone without misleading edits. Do not claim you can predict virality. "
-        "Give a relative editorial-potential score from 0 to 100. Penalize clips that "
-        "start mid-thought or lack a payoff. Return JSON only as "
-        '{"rankings":[{"id":1,"score":80,"reason":"short reason"}]}. '
-        "Candidates:\n" + json.dumps(compact, ensure_ascii=False)
+        "You are SOE's short-form editorial judge. Rank complete moments, not catchy phrases. "
+        "You receive transcript text, a rule-based initial score, style tags, and a numeric "
+        "audio-energy score only. You do NOT receive video frames or actual audio; never claim "
+        "to see a visual event or hear a specific sound. Score only supported evidence. "
+        "Use this 100-point rubric: hook clarity 0-16, context 0-12, build/tension 0-12, "
+        "payoff 0-18, emotional value 0-10, standalone clarity 0-10, pacing 0-8, "
+        "integrity/no misleading edit 0-8, evidence strength 0-6. Penalize filler openings, "
+        "missing context, repeated setup, unresolved promises, weak endings, and unsupported "
+        "claims. 'Wait for it' earns no hook credit unless the moment delivers. Preserve the "
+        "full payoff; do not optimize for shock alone. Return JSON only: "
+        "{\"rankings\":[{\"id\":1,\"score\":80,\"breakdown\":{\"hook\":13,\"context\":10,"
+        "\"build\":9,\"payoff\":15,\"emotion\":8,\"standalone\":8,\"pacing\":7,"
+        "\"integrity\":7,\"evidence\":3},\"reason\":\"brief evidence-based reason\"}]}. "
+        "Breakdown values must stay within their stated limits and add to the score. "
+        "Never promise viral views. Candidates:\n" + json.dumps(compact, ensure_ascii=False)
     )
     body = json.dumps({
         "model": OLLAMA_MODEL,
@@ -657,8 +673,29 @@ def ask_ollama_to_rank(candidates: list[Candidate]) -> None:
         for item in parsed.get("rankings", []):
             candidate = by_id.get(int(item.get("id", -1)))
             if candidate:
-                ai_score = max(0.0, min(100.0, float(item.get("score", 0))))
+                rubric_limits = {
+                    "hook": 16, "context": 12, "build": 12, "payoff": 18,
+                    "emotion": 10, "standalone": 10, "pacing": 8,
+                    "integrity": 8, "evidence": 6,
+                }
+                raw_breakdown = item.get("breakdown")
+                breakdown: dict[str, float] = {}
+                if isinstance(raw_breakdown, dict):
+                    for key, limit in rubric_limits.items():
+                        try:
+                            breakdown[key] = round(max(0.0, min(float(limit), float(raw_breakdown.get(key, 0)))), 1)
+                        except (TypeError, ValueError):
+                            breakdown[key] = 0.0
+                complete_breakdown = isinstance(raw_breakdown, dict) and all(
+                    key in raw_breakdown for key in rubric_limits
+                )
+                if not complete_breakdown:
+                    # An incomplete model response is not a valid calibrated score.
+                    # Keep the deterministic score instead of guessing missing dimensions.
+                    continue
+                ai_score = sum(breakdown.values())
                 candidate.ai_score = round(ai_score, 1)
+                candidate.score_breakdown = breakdown
                 candidate.final_score = round(
                     candidate.heuristic_score * 0.45 + ai_score * 0.55, 1
                 )
@@ -869,32 +906,31 @@ def export_clip(video: Path, clip: Candidate, words: list[dict[str, Any]], index
     clip_duration = max(0.1, clip.end - clip.start)
     music_mode = configured_music_mode()
     music_volume = configured_music_volume()
-    music_track = choose_music_track() if music_mode == "local" else None
-    music_style = None
-    if music_mode == "original" and music_volume > 0:
-        music_track, music_style = generate_original_soundtrack(
-            clip_duration, out_dir / "SOE_original_soundtrack.wav",
-            clip.style_tags, clip.transcript
-        )
-        print(f"SOE generated an original {music_style} soundtrack for this clip.")
-    elif music_mode == "shorts_library":
+    try:
+        source_has_audio = has_audio_stream(video)
+    except Exception:
+        source_has_audio = False
+    music_track, music_style, music_source = resolve_music_bed(
+        clip_duration, out_dir, clip.style_tags, clip.transcript, music_mode
+    )
+    if music_source in {"generated_original", "generated_fallback"}:
+        print(f"SOE embedded an original {music_style} soundtrack ({music_source}).")
+    elif music_source == "local" and music_track:
+        print(f"Adding your licensed local music track: {music_track.name}")
+    elif music_source == "shorts_library":
         print("Shorts library mode: leaving the final song choice to YouTube's official Shorts audio picker.")
     audio_map = "0:a?"
     if music_track:
-        if music_style is None:
-            print(f"Adding your local music track: {music_track.name}")
         fade_length = min(1.0, clip_duration / 2)
         fade_out_start = max(0.0, clip_duration - fade_length)
-        try:
-            source_has_audio = has_audio_stream(video)
-        except Exception:
-            source_has_audio = False
         if source_has_audio:
             audio_filter = (
-                "[0:a]volume=1.0[game];"
+                "[0:a]volume=0.90,asplit=2[game][game_sc];"
                 f"[1:a]volume={music_volume:.3f},afade=t=in:st=0:d=0.8,"
                 f"afade=t=out:st={fade_out_start:.3f}:d={fade_length:.3f}[music];"
-                "[game][music]amix=inputs=2:duration=longest:dropout_transition=1,"
+                "[music][game_sc]sidechaincompress=threshold=0.025:ratio=4:"
+                "attack=20:release=320:makeup=1[ducked_music];"
+                "[game][ducked_music]amix=inputs=2:duration=first:dropout_transition=1,"
                 "alimiter=limit=0.95[aout]"
             )
         else:
@@ -940,6 +976,31 @@ def export_clip(video: Path, clip: Candidate, words: list[dict[str, Any]], index
         fallback[fallback.index("p5")] = "veryfast"
         fallback[fallback.index("21")] = "20"
         run_checked(fallback, cwd=out_dir)
+    # Validate the output after rendering, not just the FFmpeg exit code.
+    media_details = probe_media(output_path)
+    streams = media_details.get("streams", [])
+    if not any(isinstance(stream, dict) and stream.get("codec_type") == "video" for stream in streams):
+        raise RuntimeError(f"Rendered clip failed media validation (no video stream): {output_path.name}")
+    output_has_audio = any(
+        isinstance(stream, dict) and stream.get("codec_type") == "audio"
+        for stream in streams
+    )
+    if (music_track is not None or source_has_audio) and not output_has_audio:
+        raise RuntimeError(f"Rendered clip lost its expected audio stream: {output_path.name}")
+    music_report = {
+        "mode": music_mode,
+        "source": music_source,
+        "embedded": bool(music_track),
+        "track_name": music_track.name if music_track else None,
+        "style": music_style,
+        "volume": music_volume,
+        "output_audio": output_has_audio,
+        "source_audio_preserved": source_has_audio,
+    }
+    output_path.with_suffix(".render.json").write_text(
+        json.dumps({"music": music_report, "validated": True}, indent=2),
+        encoding="utf-8"
+    )
     return output_path
 
 
@@ -948,12 +1009,12 @@ def write_report(candidates: list[Candidate], path: Path) -> None:
         writer = csv.writer(handle)
         writer.writerow([
             "rank", "start_seconds", "end_seconds", "editorial_potential",
-            "heuristic_score", "local_ai_score", "audio_event_score", "reason", "transcript"
+            "heuristic_score", "local_ai_score", "audio_event_score", "ai_score_breakdown", "reason", "transcript"
         ])
         for rank, c in enumerate(candidates, 1):
             writer.writerow([
                 rank, round(c.start, 2), round(c.end, 2), c.final_score,
-                c.heuristic_score, c.ai_score, c.audio_score, c.reason, c.transcript
+                c.heuristic_score, c.ai_score, c.audio_score, json.dumps(c.score_breakdown, ensure_ascii=False), c.reason, c.transcript
             ])
 
 
@@ -1036,6 +1097,12 @@ def process_twitch_clip(video: Path, broadcaster_name: str, clip_id: str,
                 "editorial_potential_score": candidate.final_score,
                 "heuristic_score": candidate.heuristic_score,
                 "audio_event_score": candidate.audio_score,
+                "ai_score": candidate.ai_score,
+                "score_breakdown": candidate.score_breakdown,
+                "music": (
+                    json.loads(output_path.with_suffix(".render.json").read_text(encoding="utf-8")).get("music", {})
+                    if output_path.with_suffix(".render.json").is_file() else {}
+                ),
                 "reason": candidate.reason,
                 "transcript": candidate.transcript,
                 "style_tags": candidate.style_tags,
@@ -1160,6 +1227,12 @@ def process_video(video: Path, clip_seconds: int = DEFAULT_CLIP_SECONDS,
                     "editorial_potential_score": clip.final_score,
                     "heuristic_score": clip.heuristic_score,
                     "audio_event_score": clip.audio_score,
+                    "ai_score": clip.ai_score,
+                    "score_breakdown": clip.score_breakdown,
+                    "music": (
+                        json.loads(path.with_suffix(".render.json").read_text(encoding="utf-8")).get("music", {})
+                        if path.with_suffix(".render.json").is_file() else {}
+                    ),
                     "reason": clip.reason,
                     "transcript": clip.transcript,
                     "style_tags": clip.style_tags,

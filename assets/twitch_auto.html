@@ -14,7 +14,10 @@ button{border:1px solid #40536d;background:linear-gradient(180deg,#25364c,#1b293
 .steps{display:grid;gap:7px;margin-top:12px}.step{font-size:12px;color:#c4d1e0;padding:9px 10px;background:#0b131e;border-radius:9px;border:1px solid #202d40}
 .clip-preview{display:block;width:100%;max-height:520px;aspect-ratio:9/16;object-fit:contain;background:#05080d;border:1px solid #26394c;border-radius:12px;margin:10px 0}.wide{grid-column:1/-1}.small{font-size:11px;color:#8194ab;margin-top:10px;line-height:1.55}
 footer{max-width:1280px;margin:18px auto;padding:0 24px 34px;font-size:11px;color:#8497ad;line-height:1.65}.automation-controls{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin:0 0 12px}.automation-controls .actionrow{margin:0}.automation-meta{font-size:11px;color:var(--muted)}.hero{padding:25px 27px;border:1px solid #29445a;border-radius:21px;background:linear-gradient(105deg,#152b3bdf,#111c2bcb 62%,#102b29b8);box-shadow:0 18px 48px #0003}.hero h1{font-size:clamp(26px,3vw,35px);letter-spacing:-.03em}.hero p{max-width:700px;line-height:1.6}.status{border-color:#2b3f56;background:linear-gradient(145deg,#0c1724,#0a121d)}
-@media(max-width:760px){.grid{grid-template-columns:1fr}.wide{grid-column:auto}.hero{align-items:flex-start;flex-direction:column;padding:21px}.hero .actionrow{width:100%}header{padding:0 14px}main{margin:20px auto;padding:0 13px}.panel{padding:17px}.cards{grid-template-columns:1fr}footer{padding:0 14px 28px}}
+
+.oauth-guide{display:grid;gap:8px;margin:13px 0}.oauth-guide .oauth-step{display:grid;grid-template-columns:26px 1fr;gap:10px;align-items:start;padding:10px 11px;border:1px solid #26384c;background:#0a1420;border-radius:11px;font-size:12px;line-height:1.5;color:#c8d6e5}.oauth-step .step-number{width:23px;height:23px;border-radius:50%;display:grid;place-items:center;background:#17382f;color:#91efd1;font-weight:800}.oauth-guide a{color:#a8c8ff}.oauth-drop{margin-top:12px;padding:20px;border:1px dashed #527c86;border-radius:14px;background:linear-gradient(135deg,#0e252b,#0a1721);text-align:center;cursor:pointer;transition:border-color .2s,background .2s}.oauth-drop.drag-over{border-color:#83efd1;background:#12332f}.oauth-drop strong{display:block;font-size:13px;margin-bottom:5px}.oauth-drop span{font-size:11px;color:var(--muted)}.oauth-drop:focus-visible{outline:2px solid var(--mint);outline-offset:3px}
+.studio-workspace{display:grid;grid-template-columns:minmax(0,1.7fr) minmax(260px,.8fr);gap:14px;margin-top:14px}.studio-viewer{min-height:420px;background:#05090f;border:1px solid #2a3d52;border-radius:15px;display:grid;place-items:center;overflow:hidden;position:relative}.studio-player{display:block;width:100%;height:min(68vh,650px);object-fit:contain;background:#05090f}.studio-player:not(.is-loaded){display:none}.studio-empty{padding:30px;text-align:center;color:#8297ae;font-size:13px;line-height:1.6}.studio-timeline{margin-top:11px;padding:12px 14px;background:#0a1420;border:1px solid #25364b;border-radius:12px}.studio-timeline-head{display:flex;align-items:center;justify-content:space-between;gap:10px;font-size:10px;letter-spacing:.12em;color:#9eb1c7;font-weight:800}.studio-timeline input[type=range]{width:100%;margin:9px 0 2px;padding:0;accent-color:#7ae3c7}.studio-inspector{padding:17px;border:1px solid #2b4058;border-radius:15px;background:linear-gradient(160deg,#101e2d,#0a1420);min-width:0}.studio-inspector h3{margin:0 0 13px;font-size:12px;letter-spacing:.12em;color:#a9bed2}.inspector-title{font-size:16px;font-weight:800;line-height:1.35;overflow-wrap:anywhere}.inspector-meta{margin-top:8px;font-size:11px;line-height:1.6;color:#91a7bd;white-space:pre-wrap}.inspector-block{margin-top:15px;padding-top:13px;border-top:1px solid #27384b}.inspector-label{font-size:10px;letter-spacing:.1em;text-transform:uppercase;color:#829ab0;font-weight:800;margin-bottom:6px}.inspector-value{font-size:12px;line-height:1.55;color:#d3dfeb;overflow-wrap:anywhere}.studio-clip-rail{display:grid;grid-template-columns:repeat(auto-fill,minmax(185px,1fr));gap:10px;margin-top:14px}.studio-clip-card{border:1px solid #283a50;background:#0b1521;border-radius:12px;overflow:hidden}.studio-clip-card.selected{border-color:#7ae3c7;box-shadow:0 0 0 1px #7ae3c733}.studio-clip-card button{width:100%;height:100%;min-height:82px;text-align:left;border:0;border-radius:0;background:transparent;padding:12px;display:flex;flex-direction:column;gap:7px}.studio-clip-card button:hover:not(:disabled){transform:none;background:#142334;border-color:transparent}.studio-clip-card strong{font-size:12px;line-height:1.35;overflow-wrap:anywhere}.studio-clip-card span{font-size:10px;line-height:1.4;color:#91a6bc}.studio-library-heading{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-top:19px}.studio-library-heading strong{font-size:12px;letter-spacing:.08em;color:#b8c8d9}
+@media(max-width:760px){.grid{grid-template-columns:1fr}.studio-workspace{grid-template-columns:1fr}.studio-viewer{min-height:330px}.studio-player{height:min(58vh,520px)}.studio-clip-rail{grid-template-columns:repeat(2,minmax(0,1fr))}.wide{grid-column:auto}.hero{align-items:flex-start;flex-direction:column;padding:21px}.hero .actionrow{width:100%}header{padding:0 14px}main{margin:20px auto;padding:0 13px}.panel{padding:17px}.cards{grid-template-columns:1fr}footer{padding:0 14px 28px}}
 </style></head><body>
 <header><div class="brand"><img class="logo" src="/brand.svg" alt="SOE Auto-Clip logo"><div>SOE <span style="color:#7ae3c7">MULTI-SOURCE AUTO-CLIPPER · v0.8</span><div class="sub">DISCOVER · DOWNLOAD · ANALYZE · EDIT LOCALLY</div></div></div><span id="conn" class="badge">Not connected</span></header>
 <main>
@@ -46,7 +49,8 @@ footer{max-width:1280px;margin:18px auto;padding:0 24px 34px;font-size:11px;colo
   </div>
  </div>
  <div class="status" id="status">Checking SOE…</div>
- <div class="actionrow"><button onclick="refreshStatus()">Refresh status</button><button onclick="openClipsFolder()">Open Videos\\clips</button><span class="muted">Live status shows what SOE is currently doing.</span></div>
+ <div class="actionrow"><button onclick="refreshStatus()">Refresh status</button><button onclick="openClipsFolder()">Open Videos\\clips</button><span class="muted">Live status shows what SOE is currently doing.</span></div> <div class="status" id="setupHealth" style="margin-top:12px">Checking Mac app setup…</div>
+ <div class="actionrow"><button onclick="refreshHealth()">Check SOE setup</button><span class="muted">Checks the bundled tools; no manual installation should be needed.</span></div>
  <div class="small">SOE starts scouting automatically when the app opens, then repeats on this schedule. The scan checks YouTube first and Twitch when connected. Pause only affects future scheduled scans; an active export is allowed to finish.</div>
 </section>
 <section class="panel">
@@ -59,13 +63,22 @@ footer{max-width:1280px;margin:18px auto;padding:0 24px 34px;font-size:11px;colo
   <option value="unlisted">Unlisted — anyone with the link</option>
   <option value="public">Public — publish to your channel</option>
  </select>
- <div class="actionrow"><button class="primary" onclick="saveUploadSettings()">Save publishing settings</button><button id="connectYoutubeQuick" onclick="connectYoutube(this)">Connect YouTube</button></div>
+ <div class="actionrow"><button class="primary" onclick="saveUploadSettings()">Save publishing settings</button><button id="connectYoutubeQuick" onclick="connectYoutube(this)" disabled>Connect saved Google account</button></div>
  <div class="status" id="uploadInfo">Waiting for YouTube upload status…</div>
- <div class="small">One-time Google setup: <a href="https://console.cloud.google.com/apis/credentials" target="_blank" rel="noopener">1. Get Google OAuth JSON ↗</a>, choose or create a project, enable <b>YouTube Data API v3</b>, create an OAuth Client ID with type <b>Desktop app</b>, and download the JSON file. Then use the file picker below to import it directly into SOE; SOE stores it locally and opens Google sign-in. You do not need to rename or manually copy it into the SOE folder. Never share the file or your review_data folder.</div>
- <label for="googleOAuthFile" class="muted">Select downloaded Google OAuth JSON file</label>
- <input id="googleOAuthFile" type="file" accept=".json,application/json">
- <div class="actionrow"><button class="primary" id="connectYoutube" onclick="connectYoutube(this)">Import file &amp; connect Google</button></div>
- <div class="small" id="oauthFileInfo">Your Google client file stays on this PC; SOE sends it only to its local app.</div>
+
+ <div class="oauth-guide">
+  <div class="oauth-step"><span class="step-number">1</span><div><b>Create or select a Google Cloud project.</b> Enable <b>YouTube Data API v3</b> in the API Library. <a href="https://console.cloud.google.com/apis/library/youtube.googleapis.com" target="_blank" rel="noopener">Open YouTube Data API v3 ↗</a></div></div>
+  <div class="oauth-step"><span class="step-number">2</span><div><b>Configure Google Auth Platform.</b> For an External app in Testing, add your Google account under Audience → Test users. <a href="https://console.cloud.google.com/auth/audience" target="_blank" rel="noopener">Open Audience settings ↗</a></div></div>
+  <div class="oauth-step"><span class="step-number">3</span><div><b>Create the correct client.</b> Open Clients → Create client → choose <b>Desktop app</b> → Create → Download JSON. Do not choose Web application. <a href="https://console.cloud.google.com/auth/clients" target="_blank" rel="noopener">Open OAuth Clients ↗</a></div></div>
+  <div class="oauth-step"><span class="step-number">4</span><div><b>Import that JSON below.</b> SOE checks the file locally, saves it in your SOE user-data folder, and starts Google sign-in. You never need to rename it or move it into the install folder.</div></div>
+ </div>
+ <div id="oauthDrop" class="oauth-drop" role="button" tabindex="0" aria-label="Choose or drop Google OAuth Desktop JSON file">
+  <strong>Drop your Google OAuth JSON here</strong><span>or click to browse · Desktop app JSON · max 64 KB</span>
+ </div>
+ <input id="googleOAuthFile" type="file" accept=".json,application/json" hidden>
+ <div class="status" id="oauthFileInfo" aria-live="polite">No Google client file selected yet. Your JSON stays on this device and is sent only to SOE's local service.</div>
+ <div class="actionrow"><button class="primary" id="connectYoutube" onclick="connectYoutube(this)" disabled>Validate, import &amp; connect Google</button></div>
+ <div class="small">Google may show an unverified-app warning while your OAuth project is in Testing. Continue only with the project and account you created. Do not share your JSON or your SOE review_data folder.</div>
 </section>
 <section class="panel">
  <h2>4 · Music for Shorts</h2>
@@ -77,8 +90,8 @@ footer{max-width:1280px;margin:18px auto;padding:0 24px 34px;font-size:11px;colo
   <option value="original" selected>Generate original music automatically (default)</option>
  </select>
  <label for="musicVolume" class="muted">Local/original music level</label>
- <input id="musicVolume" type="range" min="0" max="50" step="1" value="14" oninput="updateMusicVolumeLabel()">
- <div class="actionrow"><span class="badge" id="musicVolumeLabel">14%</span><button class="primary" onclick="saveMusicSettings()">Save music settings</button><button onclick="loadMusicTrends(true)">Refresh trending songs</button></div>
+ <input id="musicVolume" type="range" min="0" max="50" step="1" value="22" oninput="updateMusicVolumeLabel()">
+ <div class="actionrow"><span class="badge" id="musicVolumeLabel">22%</span><button class="primary" onclick="saveMusicSettings()">Save music settings</button><button onclick="openMusicFolder()">Open music folder</button><button onclick="loadMusicTrends(true)">Refresh trending songs</button></div>
  <div class="status" id="musicInfo">Checking music settings…</div>
  <div class="actionrow" style="margin-top:10px"><label class="muted" for="musicCountry">Market</label><select id="musicCountry"><option value="US">United States</option><option value="GB">United Kingdom</option><option value="CA">Canada</option><option value="AU">Australia</option><option value="IN">India</option></select><label class="muted" for="musicPeriod">Chart</label><select id="musicPeriod"><option value="daily">Daily</option><option value="weekly">Weekly</option></select><a id="musicChartLink" href="https://chartex.com/charts/youtube-shorts/daily/united-states" target="_blank" rel="noopener">Open chart ↗</a></div>
  <div class="cards" id="musicPicks"></div>
@@ -91,9 +104,32 @@ footer{max-width:1280px;margin:18px auto;padding:0 24px 34px;font-size:11px;colo
  <div class="cards" id="clips"></div>
 </section>
 <section class="panel wide">
- <h2>6 · Finished edits</h2>
- <div class="muted">Finished edits are saved in your system media library: <b id="outputFolder">Loading output folder…</b>. SOE shows each exported file path below. Select Play to preview a rendered edit right here.</div><div class="actionrow"><button onclick="openClipsFolder()">Open clips folder</button></div>
- <div class="status" id="outputs">Checking finished clips…</div>
+ <h2>6 · SOE Editor Studio</h2>
+ <div class="muted">Choose an export from the clip library, preview it in the persistent player, scrub the full clip, and inspect the AI reason, score, and soundtrack record. The player stays mounted while SOE refreshes status in the background.</div>
+ <div class="actionrow"><button onclick="openClipsFolder()">Open clips folder</button><button onclick="loadOutputs(true)">Refresh clip library</button><span class="muted" id="outputFolder">Loading output folder…</span></div>
+ <div class="studio-workspace">
+  <div>
+   <div class="studio-viewer">
+    <video id="studioPlayer" class="studio-player" controls playsinline preload="metadata"></video>
+    <div id="studioEmptyViewer" class="studio-empty">Select a finished edit from the library below.<br>SOE keeps this preview open while the dashboard refreshes.</div>
+   </div>
+   <div class="studio-timeline">
+    <div class="studio-timeline-head"><span>PREVIEW TIMELINE</span><span id="studioTime">00:00 / 00:00</span></div>
+    <input id="studioSeek" type="range" min="0" max="100" step="0.1" value="0" aria-label="Seek within selected clip" oninput="seekStudio(this.value)">
+   </div>
+  </div>
+  <aside class="studio-inspector">
+   <h3>CLIP INSPECTOR</h3>
+   <div id="studioClipTitle" class="inspector-title">No clip selected</div>
+   <div id="studioClipMeta" class="inspector-meta">Choose a clip to see its source, duration, and editorial score.</div>
+   <div class="inspector-block"><div class="inspector-label">AI editorial reasoning</div><div id="studioClipReason" class="inspector-value">Waiting for a clip selection.</div></div>
+   <div class="inspector-block"><div class="inspector-label">AI scorecard</div><div id="studioClipBreakdown" class="inspector-value">Dimension scores appear when available.</div></div>
+   <div class="inspector-block"><div class="inspector-label">Soundtrack &amp; audio QA</div><div id="studioClipMusic" class="inspector-value">Music diagnostics appear with new exports.</div></div>
+   <div class="actionrow" id="studioClipActions"></div>
+  </aside>
+ </div>
+ <div class="studio-library-heading"><strong>FINISHED CLIP LIBRARY</strong><span class="muted">Select any clip to load it in the player.</span></div>
+ <div id="outputs" class="studio-clip-rail"><div class="status">Checking finished clips…</div></div>
 </section>
 <section class="panel wide">
  <h2>7 · GTA 6 AI learning</h2>
@@ -115,28 +151,75 @@ footer{max-width:1280px;margin:18px auto;padding:0 24px 34px;font-size:11px;colo
 <footer><div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:8px"><strong style="color:#dce9f5;letter-spacing:.04em">SOE <span style="color:#7ae3c7">BY YAKO</span></strong><span>Made by YaKo · <a href="https://github.com/imyako/soe-auto-clip" target="_blank" rel="noopener noreferrer" style="color:#9bbcff;text-decoration:none">GitHub ↗</a></span></div>SOE's discovery score is a relative heuristic, not a promise of viral views. It does not use login cookies or bypass private, age-gated, DRM-protected, or sign-in-only videos. Use sources you are allowed to download and process; review applicable rights before publishing.</footer>
 <script>
 const el=id=>document.getElementById(id);
+const outputRecords=new Map();
+let lastOutputsSignature=null;
+let selectedOutputId=null;
+let validatedOAuthFile=null;
+let validatedOAuthJson="";
 function esc(v){return String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]))}
 function compact(n){if(n==null)return "—";n=Number(n);return n>1e6?(n/1e6).toFixed(1)+"M":n>1000?(n/1000).toFixed(1)+"K":String(n)}
+async function inspectGoogleOAuthFile(file){
+ const info=el("oauthFileInfo");const importButton=el("connectYoutube");
+ validatedOAuthFile=null;validatedOAuthJson="";importButton.disabled=true;
+ try{
+  if(!file)throw new Error("Choose the downloaded Google OAuth Desktop JSON file.");
+  if(file.size<=0||file.size>64000)throw new Error("The file must be non-empty and smaller than 64 KB.");
+  const raw=await file.text();const data=JSON.parse(raw);const app=data&&data.installed;
+  if(!app||typeof app!=="object")throw new Error("This is not a Desktop app OAuth file. Choose application type Desktop app, not Web application.");
+  for(const key of ["client_id","client_secret","auth_uri","token_uri"]){
+   if(typeof app[key]!=="string"||!app[key].trim())throw new Error("The Desktop app JSON is missing "+key+". Download the complete client JSON again.");
+  }
+  if(!app.client_id.endsWith(".apps.googleusercontent.com"))throw new Error("The client ID does not look like a Google OAuth client ID.");
+  if(app.auth_uri!=="https://accounts.google.com/o/oauth2/auth"||app.token_uri!=="https://oauth2.googleapis.com/token")throw new Error("The OAuth endpoints do not match Google's official endpoints.");
+  validatedOAuthFile=file;validatedOAuthJson=raw;importButton.disabled=false;
+  info.textContent="✓ "+file.name+" passed local Desktop OAuth checks ("+Math.ceil(file.size/1024)+" KB). Ready to import into SOE.";
+  return true;
+ }catch(error){info.textContent="File check failed: "+error.message;return false}
+}
 async function connectYoutube(trigger){
  const button=trigger||el("connectYoutube");const originalLabel=button.textContent;button.disabled=true;button.textContent="Importing & connecting…";
  try{
   const file=el("googleOAuthFile").files?.[0];
   let r,d;
   if(file){
-   if(file.size>64000)throw new Error("Google OAuth JSON must be smaller than 64 KB.");
-   const clientJson=await file.text();
-   r=await fetch("/api/youtube/oauth-client",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({client_json:clientJson})});
+   if(validatedOAuthFile!==file||!validatedOAuthJson){if(!await inspectGoogleOAuthFile(file))throw new Error("Fix the selected JSON file before connecting.");}
+   r=await fetch("/api/youtube/oauth-client",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({client_json:validatedOAuthJson})});
    d=await r.json();if(!r.ok)throw new Error(d.error||"Could not save Google OAuth file");
-   el("oauthFileInfo").textContent="Google OAuth Desktop file saved locally. Starting Google sign-in…";
+   el("oauthFileInfo").textContent="✓ "+file.name+" imported into SOE's local user-data folder. Starting Google sign-in…";
+   el("connectYoutubeQuick").disabled=false;
   }else{
    r=await fetch("/api/youtube/connect",{method:"POST",headers:{"Content-Type":"application/json"},body:"{}"});
-   d=await r.json();if(!r.ok)throw new Error(d.error||"Choose the OAuth JSON file first.");
-   el("oauthFileInfo").textContent="Using the saved Google OAuth file.";
+   d=await r.json();if(!r.ok)throw new Error(d.error||"Import a Desktop app JSON file first.");
+   el("oauthFileInfo").textContent="Using the Google OAuth file already saved locally. Starting Google sign-in…";
   }
   el("uploadInfo").textContent=d.message||"Google sign-in requested. Your browser should open shortly.";
  }catch(e){el("uploadInfo").textContent=e.message}
- finally{button.disabled=false;button.textContent=originalLabel}
+ finally{
+  button.textContent=originalLabel;
+  if(button.id==="connectYoutube")button.disabled=!validatedOAuthFile||!validatedOAuthJson;
+  else button.disabled=false;
+ }
 }
+async function loadGoogleOAuthStatus(){
+ try{
+  const r=await fetch("/api/youtube/oauth-client",{cache:"no-store"});const d=await r.json();
+  el("connectYoutubeQuick").disabled=!d.configured;
+  if(d.configured)el("oauthFileInfo").textContent="✓ A Google OAuth Desktop client is already saved locally. You can reconnect without importing the file again.";
+ }catch(e){el("oauthFileInfo").textContent="Could not check the saved Google OAuth file: "+e.message}
+}
+function setupOAuthDrop(){
+ const drop=el("oauthDrop"),fileInput=el("googleOAuthFile");
+ drop.addEventListener("click",()=>fileInput.click());
+ drop.addEventListener("keydown",event=>{if(event.key==="Enter"||event.key===" "){event.preventDefault();fileInput.click();}});
+ fileInput.addEventListener("change",()=>inspectGoogleOAuthFile(fileInput.files?.[0]));
+ for(const eventName of ["dragenter","dragover"])drop.addEventListener(eventName,event=>{event.preventDefault();drop.classList.add("drag-over");});
+ for(const eventName of ["dragleave","drop"])drop.addEventListener(eventName,event=>{event.preventDefault();drop.classList.remove("drag-over");});
+ drop.addEventListener("drop",event=>{
+  const file=event.dataTransfer?.files?.[0];if(!file)return;
+  const transfer=new DataTransfer();transfer.items.add(file);fileInput.files=transfer.files;inspectGoogleOAuthFile(file);
+ });
+}
+
 let autoScanEnabled = true;
 function renderAutomation(data){
  autoScanEnabled = data.enabled !== false;
@@ -212,7 +295,7 @@ async function loadMusicSettings(){
   const r=await fetch("/api/music/settings",{cache:"no-store"});const d=await r.json();
   el("musicMode").value=d.mode||"original";
   updateUploadModeControls();
-  el("musicVolume").value=Math.round(Number(d.volume??0.14)*100);updateMusicVolumeLabel();
+  el("musicVolume").value=Math.round(Number(d.volume??0.22)*100);updateMusicVolumeLabel();
   el("musicInfo").textContent=d.mode==="shorts_library"
    ?"Shorts Audio Picker mode: SOE will not bake a song into the clip. "+(d.track_count||0)+" optional local track(s) found."
    :(d.mode==="local"?(d.track_count||0)+" local track(s) available.":"Original instrumentals will be generated automatically.");
@@ -267,6 +350,20 @@ async function cancelScan(){
  catch(e){el("status").textContent="Could not cancel: "+e.message}
  finally{el("cancel").textContent="Cancel scan";await refreshStatus()}
 }
+async function refreshHealth(){
+ try{
+  const r=await fetch("/api/health",{cache:"no-store"});const d=await r.json();if(!r.ok)throw new Error(d.error||"Setup check failed");
+  const tools=d.tools||{};
+  const row=(name,key)=>{const item=tools[key]||{};return (item.ready?"✓ ":"✕ ")+name+": "+(item.ready?"ready":"missing")+(item.path?" · "+item.path:"");};
+  const missing=Object.keys(tools).filter(key=>!tools[key]?.ready);
+  el("setupHealth").textContent=(d.packaged?"SOE packaged app":"SOE development run")+" · "+d.platform+"\n"+
+   row("YouTube discovery (yt-dlp)","yt_dlp")+"\n"+row("Video encoder (FFmpeg)","ffmpeg")+"\n"+
+   row("Media validator (FFprobe)","ffprobe")+"\n"+
+   "Native engine: "+(d.core?.backend||"unknown")+(d.core?.version?" v"+d.core.version:"")+"\n"+
+   "SOE data: "+d.data_dir+"\n"+(missing.length?"\nMissing bundled tools: "+missing.join(", ")+". Re-download the matching Mac build.":"\nBundled tools are present. No separate dependency installer is required.")+
+   "\n"+(d.first_run_note||"")+"\nDiagnostics: "+(d.log_file||"SOE logs");
+ }catch(e){el("setupHealth").textContent="Could not run SOE setup check: "+e.message}
+}
 async function refreshStatus(){
  try{
   const s=await(await fetch("/api/status",{cache:"no-store"})).json();
@@ -287,27 +384,86 @@ async function loadClips(){
   el("clips").innerHTML=(d.clips||[]).slice(0,24).map(c=>`<div class="clip"><h3>${esc(c.title||"GTA 6 video")}</h3><div class="meta">${esc(c.platform||"Source")} · ${esc(c.creator||c.broadcaster_name||"Creator")} · ${compact(c.views??c.view_count)} views · ${Math.round(Number(c.duration||0))}s<br>Trend signal: ${c.trend_score??"—"}/100</div><div style="margin-top:8px"><a href="${esc(c.url)}" target="_blank">Watch source ↗</a></div></div>`).join("")||'<div class="status">No GTA discoveries yet. Start a scan.</div>';
  }catch(e){}
 }
+async function openMusicFolder(){
+ try{const r=await fetch("/api/open-music-folder",{method:"POST",headers:{"Content-Type":"application/json"},body:"{}"});const d=await r.json();if(!r.ok)throw new Error(d.error||"Could not open music folder");el("musicInfo").textContent="Music folder: "+d.path+" · Use only tracks you own or are licensed to use. If it is empty, Local mode now falls back to SOE-generated original music."}
+ catch(e){el("musicInfo").textContent=e.message}
+}
 async function openClipsFolder(){
  try{const r=await fetch("/api/open-clips-folder",{method:"POST",headers:{"Content-Type":"application/json"},body:"{}"});const d=await r.json();if(!r.ok)throw new Error(d.error||"Could not open folder")}
  catch(e){el("outputs").textContent=e.message}
 }
-async function loadOutputs(){
+function formatStudioTime(value){
+ const seconds=Math.max(0,Number(value)||0);const minutes=Math.floor(seconds/60);const remainder=Math.floor(seconds%60);
+ return String(minutes).padStart(2,"0")+":"+String(remainder).padStart(2,"0");
+}
+function updateStudioTimeline(){
+ const player=el("studioPlayer");const duration=Number(player.duration)||0;const current=Number(player.currentTime)||0;
+ el("studioSeek").value=duration?Math.min(100,current/duration*100):0;
+ el("studioTime").textContent=formatStudioTime(current)+" / "+formatStudioTime(duration);
+}
+function seekStudio(percent){
+ const player=el("studioPlayer");if(Number.isFinite(player.duration)&&player.duration>0)player.currentTime=player.duration*(Number(percent)/100);
+}
+function selectOutput(encodedClipId){
+ const clipId=decodeURIComponent(String(encodedClipId||""));const clip=outputRecords.get(clipId);if(!clip)return;
+ selectedOutputId=clipId;
+ const player=el("studioPlayer");const source=clip.video_url||("/media/"+encodeURIComponent(clipId));
+ if(player.dataset.clipId!==clipId){player.pause();player.src=source;player.dataset.clipId=clipId;player.classList.add("is-loaded");player.load();}
+ el("studioEmptyViewer").hidden=true;
+ el("studioClipTitle").textContent=clip.name||"Finished edit";
+ const sourceInfo=clip.source?.title?clip.source.title+" · ":"";
+ el("studioClipMeta").textContent=sourceInfo+(clip.source?.platform||"Local source")+" · "+(clip.duration?Math.round(clip.duration)+" sec · ":"")+"Editorial score "+(clip.score??"—")+"/100"+(clip.path?"\n"+clip.path:"");
+ el("studioClipReason").textContent=clip.reason||"No editorial explanation was saved for this export.";
+ const breakdown=clip.score_breakdown||{};
+ const scoreLabels={hook:"Hook",context:"Context",build:"Build",payoff:"Payoff",emotion:"Emotion",standalone:"Standalone",pacing:"Pacing",integrity:"Integrity",evidence:"Evidence"};
+ const scoreParts=Object.keys(scoreLabels).filter(key=>breakdown[key]!==undefined).map(key=>scoreLabels[key]+" "+Number(breakdown[key]).toFixed(1));
+ el("studioClipBreakdown").textContent=scoreParts.length?scoreParts.join(" · "):"No AI dimension breakdown was saved; this clip used the deterministic editorial score.";
+ const music=clip.music||{};
+ let musicText="Music details are unavailable for this older export.";
+ if(music.embedded){
+  const kind=music.source==="generated_fallback"?"Original instrumental fallback (no local track was found)":music.source==="generated_original"?"Original instrumental generated by SOE":("Local track: "+(music.track_name||"licensed audio"));
+  musicText=kind+" · "+(music.style||"music")+" · "+Math.round((Number(music.volume)||0)*100)+"% level · Audio stream verified.";
+ }else if(music.source==="shorts_library"||music.mode==="shorts_library"){
+  musicText="No song was embedded. Add your licensed song in YouTube's official Shorts Audio Picker.";
+ }else if(music.source==="disabled"){
+  musicText="Music was disabled in preferences for this export.";
+ }else if(music.output_audio===false){
+  musicText="No output audio stream was detected. This export needs review.";
+ }
+ el("studioClipMusic").textContent=musicText;
+ const tags=encodeURIComponent(JSON.stringify(clip.style_tags||[]));const encoded=encodeURIComponent(clipId);
+ const safeId=clipId.replace(/[^A-Za-z0-9_-]/g,"");
+ const manual=el("musicMode").value==="shorts_library"
+  ? '<div class="actionrow" style="margin-top:9px"><input id="ytlink_'+safeId+'" type="text" placeholder="Published YouTube URL or video ID" aria-label="YouTube video URL or ID" style="flex:1;min-width:160px;margin:0"><button onclick="linkYoutubeVideo(\''+encoded+'\')">Link published Short</button></div>'
+  : "";
+ el("studioClipActions").innerHTML='<button onclick="clipFeedback(\'keep\',\''+tags+'\',\''+encoded+'\')">Keep this style</button><button onclick="clipFeedback(\'reject\',\''+tags+'\',\''+encoded+'\')">Reject this style</button>'+manual;
+ document.querySelectorAll(".studio-clip-card").forEach(card=>card.classList.toggle("selected",card.dataset.outputId===encodeURIComponent(clipId)));
+ updateStudioTimeline();
+}
+async function loadOutputs(force=false){
  try{
   const r=await fetch("/api/outputs",{cache:"no-store"});const d=await r.json();
   if(d.output_dir)el("outputFolder").textContent=d.output_dir;
-  const clips=(d.clips||[]);
-  el("outputs").innerHTML=clips.length?clips.slice(0,30).map(c=>{
-   const tags=encodeURIComponent(JSON.stringify(c.style_tags||[]));
-   const clipId=encodeURIComponent(String(c.clip_id||""));
-   const inputId="ytlink_"+String(c.clip_id||"").replace(/[^A-Za-z0-9_-]/g,"");
-   const manualShortsLink=el("musicMode").value==="shorts_library"
-    ?`<div class="actionrow" style="margin-top:8px"><input id="${esc(inputId)}" type="text" placeholder="Published YouTube URL or video ID" aria-label="YouTube video URL or ID" style="flex:1;min-width:190px;margin:0"><button onclick="linkYoutubeVideo('${clipId}')">Link published Short</button></div>`
-    :"";
-   const preview=c.clip_id? '<video class="clip-preview" controls preload="metadata" playsinline src="/media/'+encodeURIComponent(c.clip_id)+'"></video>':"";
-   return `<div class="clip" style="margin:8px 0"><b>${esc(c.name)}</b>${preview}<div class="meta">${esc(c.source?.platform||"source")} · score ${esc(c.score??"—")}/100 · tags: ${esc((c.style_tags||[]).join(", ")||"none")}<br><span style="color:#91a6bb">${esc(c.path||"")}</span></div><div class="actionrow"><button onclick="clipFeedback('keep','${tags}','${clipId}')">Keep this style</button><button onclick="clipFeedback('reject','${tags}','${clipId}')">Not this style</button></div>${manualShortsLink}</div>`;
-  }).join(""):"No processed outputs yet. Your GTA 6 edits will appear here as soon as SOE exports them.";
+  const clips=(d.clips||[]).slice(0,30);
+  const signature=clips.map(c=>[c.clip_id,c.size_bytes,c.modified_ns,c.score,JSON.stringify(c.music||{})].join(":")).join("|");
+  outputRecords.clear();for(const clip of clips)if(clip.clip_id)outputRecords.set(String(clip.clip_id),clip);
+  if(signature===lastOutputsSignature&&!force)return;
+  lastOutputsSignature=signature;
+  el("outputs").innerHTML=clips.length?clips.map(c=>{
+   const id=encodeURIComponent(String(c.clip_id||""));
+   const music=c.music?.embedded?(c.music.source==="generated_fallback"?"♫ Original fallback":"♫ Music embedded"):c.music?.source==="shorts_library"?"♫ Shorts picker":"♫ Music info pending";
+   return '<div class="studio-clip-card" data-output-id="'+esc(id)+'"><button onclick="selectOutput(\''+id+'\')"><strong>'+esc(c.name||"Finished clip")+'</strong><span>Score '+esc(c.score??"—")+'/100 · '+esc(music)+'</span><span>'+esc(c.source?.platform||"Local source")+' · '+Math.round(Number(c.duration)||0)+' sec</span></button></div>';
+  }).join(""):'<div class="status">No processed outputs yet. Your next SOE edits will appear here.</div>';
+  if(selectedOutputId&&outputRecords.has(selectedOutputId))selectOutput(encodeURIComponent(selectedOutputId));
+  else if(clips.length&&clips[0].clip_id)selectOutput(encodeURIComponent(String(clips[0].clip_id)));
+  else{
+   selectedOutputId=null;const player=el("studioPlayer");player.pause();player.removeAttribute("src");delete player.dataset.clipId;player.classList.remove("is-loaded");player.load();
+   el("studioEmptyViewer").hidden=false;el("studioClipTitle").textContent="No clip selected";el("studioClipMeta").textContent="SOE has not exported a clip yet.";el("studioClipReason").textContent="";el("studioClipBreakdown").textContent="";el("studioClipMusic").textContent="";el("studioClipActions").innerHTML="";
+   updateStudioTimeline();
+  }
  }catch(e){el("outputs").textContent="Could not read finished clips from the local backend. Check the clips folder path above."}
 }
+
 async function clipFeedback(choice,encodedTags,encodedClipId){
  try{
   const tags=JSON.parse(decodeURIComponent(encodedTags));
@@ -371,5 +527,5 @@ async function loadLearning(){
   el("learningStatus").textContent="Learning scope: GTA 6 only\nMode: local preference + audience-performance learning\nCreator reviews: "+(d.feedback_count||0)+"\n"+analyticsLine+"\n"+audienceState+"\n"+(tags||"No creator feedback yet. Review finished clips to teach SOE your preferences.\n")+(d.last_updated?"\nLast learned: "+new Date(d.last_updated).toLocaleString():"")+(a.last_sync?"\nLast analytics sync: "+new Date(a.last_sync).toLocaleString():"");
  }catch(e){el("learningStatus").textContent="Learning profile unavailable: "+e.message}
 }
-loadAutomationSettings();loadUploadSettings();loadMusicSettings();loadMusicTrends();loadUpdateSettings();loadLearning();refreshStatus();setInterval(refreshStatus,5000);
+setupOAuthDrop();refreshHealth();loadGoogleOAuthStatus();el("studioPlayer").addEventListener("timeupdate",updateStudioTimeline);el("studioPlayer").addEventListener("loadedmetadata",updateStudioTimeline);loadAutomationSettings();loadUploadSettings();loadMusicSettings();loadMusicTrends();loadUpdateSettings();loadLearning();refreshStatus();setInterval(refreshStatus,5000);
 </script></body></html>

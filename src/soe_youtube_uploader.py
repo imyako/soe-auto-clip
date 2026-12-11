@@ -88,8 +88,8 @@ def youtube_credentials():
     if not creds or not creds.valid:
         if not CLIENT_FILE.exists():
             raise RuntimeError(
-                "Missing youtube_client_secret.json. Create a Google OAuth Desktop app "
-                "and place its downloaded JSON file beside this script."
+                "No Google OAuth Desktop client is saved. Import the downloaded JSON "
+                "in SOE's YouTube publishing panel, then connect your channel."
             )
         flow = InstalledAppFlow.from_client_secrets_file(str(CLIENT_FILE), SCOPES)
         # Explicit consent is needed when the app adds the read-only scope.
@@ -230,7 +230,7 @@ def upload_queue_worker(status_callback=None, connect_event=None) -> None:
                 time.sleep(5)
             continue
         if not CLIENT_FILE.is_file() and not TOKEN_FILE.is_file():
-            report("Waiting for youtube_client_secret.json beside START_SOE.bat before connecting your channel.")
+            report("Waiting for a Google OAuth Desktop JSON import in SOE. Use the YouTube publishing setup panel to add it.")
             if connect_event:
                 connect_event.wait(15)
             else:
