@@ -1,0 +1,144 @@
+name: Publish the tested SOE a3f293d preview
+
+on:
+  push:
+    branches: [preview-publish/soe-test-a3f293d]
+
+permissions:
+  actions: read
+  contents: write
+
+concurrency:
+  group: soe-publish-tested-preview-a3f293d
+  cancel-in-progress: false
+
+jobs:
+  publish-tested-preview:
+    if: ${{ github.repository == 'imyako/soe-auto-clip' && github.ref == 'refs/heads/preview-publish/soe-test-a3f293d' && !github.event.deleted }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 22
+    env:
+      GH_TOKEN: ${{ github.token }}
+      REPO: imyako/soe-auto-clip
+      SOURCE_SHA: a3f293d28306a7bc18bf99f896695fdaf7d347c0
+      SOURCE_RUN: "48898668357"
+      SOURCE_ATTEMPT: "1"
+      PREVIEW_TAG: soe-preview-a3f293d
+    steps:
+      - name: Verify and publish the exact runner artifacts
+        shell: bash
+        run: |
+          set -euo pipefail
+          stage="$(mktemp -d)"
+          trap 'rm -rf -- "$stage"' EXIT
+          cd "$stage"
+
+          for tick in $(seq 1 42); do
+            gh api "repos/$REPO/actions/runs/$SOURCE_RUN" > run.json
+            jq -e --arg sha "$SOURCE_SHA" --arg repo "$REPO" '
+              .head_sha == $sha and .repository.full_name == $repo
+              and .head_repository.full_name == $repo
+            ' run.json >/dev/null
+            if jq -e '.status == "completed"' run.json >/dev/null; then
+              break
+            fi
+            echo "Waiting for the exact preview build to finish ($tick/42)."
+            sleep 20
+          done
+          jq -e --arg sha "$SOURCE_SHA" --arg repo "$REPO" --arg run "$SOURCE_RUN" --arg attempt "$SOURCE_ATTEMPT" '
+            (.id | tostring) == $run and (.run_attempt | tostring) == $attempt
+            and .status == "completed" and .conclusion == "success"
+            and .name == "SOE desktop preview packages" and .event == "push"
+            and .head_branch == "preview/soe-test" and .head_sha == $sha
+            and .repository.full_name == $repo and .head_repository.full_name == $repo
+          ' run.json >/dev/null
+
+          # Refuse any existing release or tag; never clobber on a retried run.
+          require_absent() {
+            local response
+            if response="$(gh api --include "$1" 2>&1)"; then
+              echo "Refusing to replace an existing GitHub object: $1" >&2
+              return 1
+            fi
+            if ! grep -qE '^HTTP/[^ ]+[[:space:]]+404([[:space:]]|$)' <<< "$response"; then
+              printf '%s\n' "$response" >&2
+              return 1
+            fi
+          }
+          gh api --paginate "repos/$REPO/releases?per_page=100" --jq '.[].tag_name' > release-tags.txt
+          if grep -Fxq "$PREVIEW_TAG" release-tags.txt; then
+            echo "Refusing to replace an existing draft, prerelease or release for $PREVIEW_TAG." >&2
+            exit 1
+          fi
+          require_absent "repos/$REPO/releases/tags/$PREVIEW_TAG"
+          require_absent "repos/$REPO/git/ref/tags/$PREVIEW_TAG"
+
+          gh run download "$SOURCE_RUN" --repo "$REPO" \
+            --name "SOE-Preview-Windows-x64-$SOURCE_RUN-$SOURCE_ATTEMPT" --dir windows
+          gh run download "$SOURCE_RUN" --repo "$REPO" \
+            --name "SOE-Preview-macOS-arm64-$SOURCE_RUN-$SOURCE_ATTEMPT" --dir macos
+
+          # Treat the package files only as bytes. Never execute or unzip them.
+          python3 - <<'PY'
+          import hashlib
+          import os
+          import re
+          from pathlib import Path
+
+          expected = dict(commit=os.environ["SOURCE_SHA"], run=os.environ["SOURCE_RUN"],
+                          attempt=os.environ["SOURCE_ATTEMPT"])
+          for directory, name in [
+              (Path("windows"), "SOE-Preview-Setup.exe"),
+              (Path("macos"), "SOE-Preview-macOS-arm64.zip"),
+          ]:
+              checksum_name = name + ".sha256"
+              files = {entry.name: entry for entry in directory.iterdir()}
+              if files.keys() != {name, checksum_name, "SOE-Preview-build.txt"}:
+                  raise SystemExit(f"Unexpected files in {directory}: {sorted(files)}")
+              if any(entry.is_symlink() or not entry.is_file() for entry in files.values()):
+                  raise SystemExit(f"Unexpected file type in {directory}")
+              proof = files["SOE-Preview-build.txt"].read_text(encoding="utf-8-sig").splitlines()
+              if len(proof) != len(expected) or dict(line.split("=", 1) for line in proof) != expected:
+                  raise SystemExit(f"Build provenance mismatch in {directory}")
+              checksum = files[checksum_name].read_text(encoding="utf-8-sig").strip()
+              match = re.fullmatch(r"([0-9a-fA-F]{64})  " + re.escape(name), checksum)
+              if match is None:
+                  raise SystemExit(f"Malformed SHA-256 sidecar for {name}")
+              with files[name].open("rb") as package:
+                  actual = hashlib.file_digest(package, "sha256").hexdigest()
+              if actual != match[1].lower():
+                  raise SystemExit(f"SHA-256 mismatch for {name}")
+              print(f"Verified {name}: {actual}")
+          PY
+
+          cat > notes.md <<NOTES
+          Test build only. The stable release is unchanged. Both downloads are
+          the exact Windows and Apple Silicon packages from the
+          [successful desktop preview run](https://github.com/$REPO/actions/runs/$SOURCE_RUN)
+          for commit \`$SOURCE_SHA\`. Verify each installer against its SHA-256 file.
+
+          Close stable SOE before opening the preview. The preview keeps its
+          settings and exports separate. Review the [preview setup guide](https://github.com/$REPO/blob/$SOURCE_SHA/docs/PREVIEW_BUILD.md).
+          NOTES
+
+          gh release create "$PREVIEW_TAG" \
+            windows/SOE-Preview-Setup.exe windows/SOE-Preview-Setup.exe.sha256 \
+            macos/SOE-Preview-macOS-arm64.zip macos/SOE-Preview-macOS-arm64.zip.sha256 \
+            --repo "$REPO" --target "$SOURCE_SHA" --draft --prerelease --latest=false \
+            --title "SOE Dashboard preview a3f293d" --notes-file notes.md
+
+          gh release view "$PREVIEW_TAG" --repo "$REPO" \
+            --json isDraft,isPrerelease,targetCommitish,assets | \
+            jq -e --arg sha "$SOURCE_SHA" '
+              .isDraft and .isPrerelease and .targetCommitish == $sha and
+              ([.assets[].name] | sort) ==
+                ["SOE-Preview-Setup.exe", "SOE-Preview-Setup.exe.sha256",
+                 "SOE-Preview-macOS-arm64.zip", "SOE-Preview-macOS-arm64.zip.sha256"]
+            ' >/dev/null
+
+          gh release edit "$PREVIEW_TAG" --repo "$REPO" --prerelease --latest=false --draft=false
+          gh api "repos/$REPO/releases/tags/$PREVIEW_TAG" | jq -e --arg sha "$SOURCE_SHA" '
+            .prerelease and (.draft | not) and .target_commitish == $sha
+            and (.assets | length) == 4
+          ' >/dev/null
+          printf 'Published tested prerelease: https://github.com/%s/releases/tag/%s\n' "$REPO" "$PREVIEW_TAG" >> "$GITHUB_STEP_SUMMARY"
