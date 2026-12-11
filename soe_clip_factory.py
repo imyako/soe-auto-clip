@@ -109,6 +109,165 @@ def choose_music_track() -> Path | None:
     return random.choice(tracks) if tracks else None
 
 
+def infer_music_style(style_tags: list[str] | None, transcript: str = "") -> str:
+    """Choose an original soundtrack arrangement from the clip's mood and pacing."""
+    tags = {str(tag).lower() for tag in (style_tags or [])}
+    text = (transcript or "").lower()
+    if "suspense" in tags or "story" in tags or any(
+        word in text for word in ("wait for it", "what happens next", "mystery", "suspense")
+    ):
+        return "cinematic"
+    if "funny" in tags or "fail" in tags or any(
+        word in text for word in ("bruh", "lmao", "haha", "that was funny")
+    ):
+        return "bouncy"
+    if "rage" in tags or "gta_style" in tags or "high_energy" in tags:
+        return "phonk"
+    if "clutch" in tags or "reaction" in tags or "surprise" in tags or "pacing" in tags:
+        return "trap"
+    return "phonk"
+
+
+def generate_original_soundtrack(
+    duration: float,
+    output_path: Path,
+    style_tags: list[str] | None = None,
+    transcript: str = ""
+) -> tuple[Path, str]:
+    """Synthesize a fresh, non-sampled instrumental; no download or music key required."""
+    import wave
+    import numpy as np
+
+    duration = max(4.0, min(float(duration), 180.0))
+    style = infer_music_style(style_tags, transcript)
+    sample_rate = 22050
+    total = int(duration * sample_rate)
+    time_axis = np.arange(total, dtype=np.float32) / sample_rate
+    audio = np.zeros(total, dtype=np.float32)
+    rng = np.random.default_rng()
+
+    bpm = {"phonk": 136, "trap": 142, "bouncy": 124, "cinematic": 104}[style]
+    beat = 60.0 / bpm
+    beat_samples = int(beat * sample_rate)
+    bar_samples = beat_samples * 4
+    root_hz = 55.0
+    progression = [
+        (0, (0, 3, 7)), (5, (0, 4, 7)),
+        (3, (0, 4, 7)), (7, (0, 4, 7))
+    ]
+    chord_seconds = beat * 4
+    chord_samples = max(1, int(chord_seconds * sample_rate))
+
+    # Warm pad chords provide a musical bed without using any source recording.
+    for bar_index, offset in enumerate(range(0, total, chord_samples)):
+        chord_root, intervals = progression[bar_index % len(progression)]
+        end = min(total, offset + chord_samples)
+        local_t = time_axis[offset:end] - (offset / sample_rate)
+        fade = np.minimum(1.0, local_t / 0.35) * np.minimum(
+            1.0, np.maximum(0.0, (duration - local_t - offset / sample_rate) / 0.35)
+        )
+        chord = np.zeros(end - offset, dtype=np.float32)
+        for interval in intervals:
+            freq = root_hz * (2.0 ** ((chord_root + interval) / 12.0))
+            chord += (
+                np.sin(2 * np.pi * freq * local_t)
+                + 0.28 * np.sin(2 * np.pi * (freq * 2.003) * local_t)
+            ).astype(np.float32)
+        audio[offset:end] += chord * fade * (0.055 if style != "cinematic" else 0.075)
+
+    # Plucked pentatonic notes are generated from a new random sequence every time.
+    pentatonic = (0, 3, 5, 7, 10, 12, 15, 17, 19)
+    subdivision = beat / 2 if style != "cinematic" else beat
+    step_count = int(duration / subdivision) + 1
+    for step in range(step_count):
+        if style == "cinematic" and step % 2:
+            continue
+        if style in {"phonk", "trap"} and rng.random() < 0.14:
+            continue
+        note = int(rng.choice(pentatonic))
+        if style == "bouncy":
+            note += 12
+        freq = root_hz * 2.0 * (2.0 ** (note / 12.0))
+        start = int(step * subdivision * sample_rate)
+        length = min(int(sample_rate * (0.22 if style != "cinematic" else 0.7)), total - start)
+        if length <= 0:
+            continue
+        local_t = np.arange(length, dtype=np.float32) / sample_rate
+        env = np.exp(-local_t * (13.0 if style != "cinematic" else 5.0))
+        pluck = (
+            np.sin(2 * np.pi * freq * local_t)
+            + 0.22 * np.sin(2 * np.pi * freq * 2.01 * local_t)
+            + 0.08 * np.sin(2 * np.pi * freq * 3.0 * local_t)
+        )
+        audio[start:start + length] += pluck.astype(np.float32) * env * (
+            0.10 if style in {"phonk", "trap"} else 0.075
+        )
+
+    # Four-on-the-floor or half-time drums are individually synthesized.
+    beat_count = int(duration / beat) + 1
+    for index in range(beat_count):
+        start = index * beat_samples
+        if start >= total:
+            break
+        position = index % 4
+        if style == "cinematic":
+            kick_here = position in (0, 2)
+            snare_here = position == 2
+        elif style == "bouncy":
+            kick_here = position in (0, 2)
+            snare_here = position in (1, 3)
+        else:
+            kick_here = position in (0, 2) or (style == "trap" and position == 3 and rng.random() < 0.25)
+            snare_here = position in (1, 3)
+
+        if kick_here:
+            length = min(int(sample_rate * 0.23), total - start)
+            tt = np.arange(length, dtype=np.float32) / sample_rate
+            phase = 2 * np.pi * (42.0 * tt + 34.0 * (1.0 - np.exp(-tt * 22.0)) / 22.0)
+            kick = np.sin(phase) * np.exp(-tt * 17.0)
+            audio[start:start + length] += kick.astype(np.float32) * 0.22
+
+        if snare_here:
+            snare_start = min(total, start + int(beat * 0.02 * sample_rate))
+            length = min(int(sample_rate * 0.16), total - snare_start)
+            tt = np.arange(length, dtype=np.float32) / sample_rate
+            noise = rng.standard_normal(length).astype(np.float32)
+            noise[1:] = noise[1:] - noise[:-1] * 0.72
+            snare = noise * np.exp(-tt * 23.0)
+            tone = np.sin(2 * np.pi * 185.0 * tt) * np.exp(-tt * 24.0)
+            audio[snare_start:snare_start + length] += (
+                snare * 0.07 + tone.astype(np.float32) * 0.055
+            )
+
+        # Light eighth-note hats add movement; rolls are style dependent.
+        hat_start = start
+        hat_len = min(int(sample_rate * 0.045), total - hat_start)
+        if hat_len > 0 and (style != "cinematic" or position in (1, 3)):
+            tt = np.arange(hat_len, dtype=np.float32) / sample_rate
+            noise = rng.standard_normal(hat_len).astype(np.float32)
+            noise[1:] = noise[1:] - noise[:-1] * 0.88
+            hat = noise * np.exp(-tt * 90.0)
+            audio[hat_start:hat_start + hat_len] += hat * (
+                0.024 if style != "cinematic" else 0.012
+            )
+
+    # Very soft sidechain-style ducking leaves space for dialogue and game audio.
+    audio *= 0.72
+    peak = float(np.max(np.abs(audio))) if audio.size else 0.0
+    if peak > 0:
+        audio *= min(1.0, 0.82 / peak)
+    audio = np.clip(audio, -0.98, 0.98)
+    pcm = (audio * 32767.0).astype("<i2")
+
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+    with wave.open(str(output_path), "wb") as target:
+        target.setnchannels(1)
+        target.setsampwidth(2)
+        target.setframerate(sample_rate)
+        target.writeframes(pcm.tobytes())
+    return output_path, style
+
+
 
 def extract_audio(video: Path, audio_path: Path) -> None:
     run_checked([
@@ -550,9 +709,17 @@ def export_clip(video: Path, clip: Candidate, words: list[dict[str, Any]], index
     clip_duration = max(0.1, clip.end - clip.start)
     music_volume = configured_music_volume()
     music_track = choose_music_track()
+    music_style = None
+    if music_volume > 0 and music_track is None:
+        music_track, music_style = generate_original_soundtrack(
+            clip_duration, out_dir / "SOE_original_soundtrack.wav",
+            clip.style_tags, clip.transcript
+        )
+        print(f"SOE generated an original {music_style} soundtrack for this clip.")
     audio_map = "0:a?"
     if music_track:
-        print(f"Adding licensed local music bed: {music_track.name}")
+        if music_style is None:
+            print(f"Adding your local music track: {music_track.name}")
         fade_length = min(1.0, clip_duration / 2)
         fade_out_start = max(0.0, clip_duration - fade_length)
         try:
