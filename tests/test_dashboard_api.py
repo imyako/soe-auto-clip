@@ -135,6 +135,29 @@ class DashboardApiSmokeTests(unittest.TestCase):
         with patch("soe_twitch_auto_ingest.shutil.which", return_value="/usr/bin/ollama"):
             self.assertEqual(soe_server.ollama_binary_path(), "/usr/bin/ollama")
 
+    def test_visual_ai_setup_uses_ollama_pull_model_request_field(self) -> None:
+        class FakeResponse:
+            def __enter__(self):
+                return self
+            def __exit__(self, *_args):
+                return None
+            def readline(self):
+                if getattr(self, "_sent", False):
+                    return b""
+                self._sent = True
+                return b'{"status":"success"}\\n'
+
+        with patch.object(soe_server, "ollama_api_tags", return_value={"models": []}), patch.object(
+            soe_server.urllib.request, "urlopen", return_value=FakeResponse()
+        ) as open_url, patch.object(soe_server, "inspect_visual_ai", return_value={"ready": True}):
+            soe_server.run_visual_ai_setup()
+        request = open_url.call_args.args[0]
+        payload = json.loads(request.data.decode("utf-8"))
+        self.assertEqual(payload["model"], "qwen3.5:9b")
+        self.assertTrue(payload["stream"])
+        self.assertNotIn("name", payload)
+        self.assertEqual(soe_server.visual_ai_setup_snapshot()["status"], "ready")
+
     def test_visual_ai_setup_api_returns_current_state_without_duplicate_worker(self) -> None:
         previous = soe_server.visual_ai_setup_snapshot()
         try:
