@@ -20,7 +20,7 @@
 ## Data boundaries
 
 - Runtime user data is stored under `review_data/`, `downloads/`, `clips/`, `music/`, `upload_queue/`, and related local folders.
-- OAuth credentials and tokens remain local. Never add them to Git.
+- YouTube OAuth credentials and tokens remain local. Public Twitch clip discovery/download does not store Twitch account tokens or require account-level clip permissions. Never add credentials to Git.
 - SOE is a Python-led application. For selected deterministic, performance-sensitive media tasks—indexing, FFprobe-backed inspection, PCM16 WAV profiling, transcript-window scoring, and overlap-aware candidate preparation—the Python bridge prefers the native Rust helper and keeps compatible Python/FFprobe fallbacks for unsupported or failed cases.
 - Faster-Whisper, local Ollama, OAuth, and platform APIs remain Python integration boundaries for now. FFmpeg/FFprobe remain the optimized media decode/encode tools invoked by SOE Core or its compatibility adapter; they are not reimplemented in Rust.
 - FFmpeg remains responsible for audio/video decoding and clip rendering; Rust SOE Core launches FFmpeg and returns its exit status and diagnostics. Python executes FFmpeg directly only when the native core is unavailable or fails to launch.
