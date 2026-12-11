@@ -1,0 +1,56 @@
+from __future__ import annotations
+
+import sys
+import unittest
+from pathlib import Path
+from unittest.mock import Mock, patch
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "src"))
+
+import soe_core
+
+
+class ScanCancellationTests(unittest.TestCase):
+    def tearDown(self) -> None:
+        soe_core.configure_process_control()
+
+    def test_safe_boundary_raises_when_scan_is_cancelled(self) -> None:
+        soe_core.configure_process_control(cancel_checker=lambda: True)
+        with self.assertRaisesRegex(InterruptedError, "Scan cancelled by user"):
+            soe_core.check_process_cancelled()
+
+    def test_observed_tool_process_is_terminated_when_cancelled(self) -> None:
+        process = Mock()
+        process.poll.return_value = None
+        process.returncode = -9
+        process.communicate.return_value = ("", "")
+
+        soe_core.configure_process_control(cancel_checker=lambda: True)
+        with patch("soe_core.subprocess.Popen", return_value=process), patch(
+            "soe_core._stop_command_tree"
+        ) as stop_tree:
+            with self.assertRaisesRegex(InterruptedError, "Scan cancelled by user"):
+                soe_core._run_observed_command(["fake-media-tool"], timeout=5)
+
+        stop_tree.assert_called_once_with(process)
+        process.communicate.assert_called_once()
+
+    def test_observed_tool_process_respects_timeout(self) -> None:
+        process = Mock()
+        process.poll.return_value = None
+        process.returncode = -9
+        process.communicate.return_value = ("", "")
+
+        soe_core.configure_process_control(cancel_checker=lambda: False)
+        with patch("soe_core.subprocess.Popen", return_value=process), patch(
+            "soe_core.time.monotonic", side_effect=[100.0, 106.0]
+        ), patch("soe_core._stop_command_tree") as stop_tree:
+            with self.assertRaises(soe_core.subprocess.TimeoutExpired):
+                soe_core._run_observed_command(["fake-media-tool"], timeout=5)
+
+        stop_tree.assert_called_once_with(process)
+
+
+if __name__ == "__main__":
+    unittest.main()
