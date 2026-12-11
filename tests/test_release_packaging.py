@@ -55,6 +55,11 @@ class ReleasePackagingTests(unittest.TestCase):
         self.assertNotIn("www.gyan.dev/ffmpeg/builds", workflow)
 
 
+    def test_live_stream_module_is_included_in_windows_and_macos_packages(self) -> None:
+        workflow = (ROOT / ".github" / "workflows" / "release.yml").read_text(encoding="utf-8")
+        self.assertEqual(workflow.count("--hidden-import soe_live_stream"), 2)
+        self.assertIn("from soe_live_stream import LiveStreamError, LiveTwitchSession, normalize_twitch_channel", (ROOT / "src" / "soe_twitch_auto_ingest.py").read_text(encoding="utf-8"))
+
     def test_windows_release_invokes_shared_bundled_youtube_smoke(self) -> None:
         workflow = (ROOT / ".github" / "workflows" / "release.yml").read_text(encoding="utf-8")
         smoke = (ROOT / "scripts" / "youtube_discovery_smoke.py").read_text(encoding="utf-8")
