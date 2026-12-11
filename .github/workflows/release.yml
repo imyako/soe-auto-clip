@@ -235,6 +235,7 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           python -m pip install -r requirements.txt pyinstaller pillow
+          mkdir -p dist
           ICON_ROOT="$RUNNER_TEMP/soe-icons"
           npm install --prefix "$ICON_ROOT" --no-save sharp
           node scripts/render_brand_icon.cjs assets/soe-mark.svg dist/soe-mark.png "$ICON_ROOT/node_modules/sharp"
