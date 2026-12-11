@@ -6,7 +6,7 @@ Windows users should install SOE from the [latest GitHub Release](https://github
 
 ## Source development
 
-Requirements: Windows 10/11, Python 3.11+, stable Rust toolchain (rustup/cargo), Git, and internet access. FFmpeg and FFprobe are bundled in the Windows installer; source developers may install them separately and make sure they are on `PATH`.
+Requirements: Windows 10/11 or macOS, Python 3.11+, stable Rust toolchain (rustup/cargo), Git, Deno 2.3 or newer, and internet access. The `yt-dlp[default]` requirement includes yt-dlp's EJS challenge-solving scripts; Deno supplies the JavaScript runtime used for current YouTube discovery. Install Deno from [the official Deno installation guide](https://docs.deno.com/runtime/getting_started/installation/) and make sure it is on `PATH`. FFmpeg and FFprobe are bundled in desktop releases; source developers may install them separately and make sure they are on `PATH`.
 
 Install dependencies and run the application:
 
@@ -35,7 +35,7 @@ The GitHub Actions release workflow builds:
 - `SOE-Updater.exe`: checks for and installs the latest checksum-verified release.
 - `SOE-Setup.exe`: the one-file Windows installer, including the Rust core, FFmpeg, FFprobe and yt-dlp.
 
-The workflow compiles the Rust core with Cargo, embeds it inside the one-file SOE.exe with PyInstaller, and uses Inno Setup on a Windows runner. A successful CI run builds a release and removes superseded automated `soe-build-*` and `soe-manual-*` releases while preserving semantic-version releases.
+The workflow compiles the Rust core with Cargo, embeds it inside the one-file SOE.exe with PyInstaller, and builds Apple Silicon and Intel macOS app bundles. Desktop releases bundle yt-dlp and a pinned, SHA-256-verified Deno runtime. A successful complete Windows/macOS build removes superseded automated build releases while preserving semantic-version releases.
 
 ## Runtime data and credentials
 
