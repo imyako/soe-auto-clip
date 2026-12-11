@@ -11,7 +11,7 @@ from html.parser import HTMLParser
 from pathlib import Path
 from typing import Any
 
-ROOT = Path(__file__).resolve().parent
+from soe_paths import ROOT
 CACHE_FILE = ROOT / "review_data" / "shorts_music_chart.json"
 CHART_BASE = "https://chartex.com/charts/youtube-shorts"
 COUNTRIES = {
