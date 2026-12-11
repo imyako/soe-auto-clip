@@ -1,0 +1,54 @@
+name: Bug report
+description: Report a reproducible problem with SOE.
+title: "[Bug]: "
+labels: ["bug", "needs-triage"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Please remove personal information, access tokens, OAuth files, and private media from anything you share.
+  - type: input
+    id: version
+    attributes:
+      label: SOE version or commit
+      placeholder: Latest release, tag, or commit SHA
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: Windows and Python versions
+      placeholder: Windows 11, Python 3.11
+    validations:
+      required: true
+  - type: textarea
+    id: summary
+    attributes:
+      label: What happened?
+      description: Include the exact error message when available.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Start SOE
+        2. Open ...
+        3. Click ...
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What did you expect to happen?
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Relevant redacted logs
+      description: Never include tokens, client secrets, private URLs, or personal data.
+      render: text
+    validations:
+      required: false
