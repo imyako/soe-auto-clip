@@ -331,7 +331,7 @@ fn run() -> Result<(), String> {
         "usage: soe-core --version | scan-files <directory> <extension...> | probe-media <file> | audio-profile <wav> | score-candidates (JSON on stdin) | run-ffmpeg (JSON on stdin)".to_string())?;
 
     if command == OsStr::new("--version") {
-        println!("{{\"engine\":\"SOE Core\",\"version\":\"0.3.0\"}}");
+        println!("{{\"engine\":\"SOE Core\",\"version\":\"0.4.0\"}}");
         return Ok(());
     }
     if command == OsStr::new("probe-media") {
