@@ -2,6 +2,11 @@
 setlocal
 title SOE Auto-Clip Installer
 set "INSTALLER=%TEMP%\SOE_INSTALL_%RANDOM%.ps1"
+if exist "%~dp0soe_twitch_auto_ingest.py" (
+  set "SOE_INSTALL_DIR=%~dp0"
+) else (
+  set "SOE_INSTALL_DIR=%LOCALAPPDATA%\Programs\SOE"
+)
 
 echo.
 echo  ==========================================
