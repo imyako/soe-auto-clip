@@ -131,6 +131,33 @@ class DashboardApiSmokeTests(unittest.TestCase):
         self.assertTrue(result["ready"])
         self.assertTrue(result["model_installed"])
 
+    def test_visual_ai_setup_startup_finds_installed_ollama(self) -> None:
+        with patch("soe_twitch_auto_ingest.shutil.which", return_value="/usr/bin/ollama"):
+            self.assertEqual(soe_server.ollama_binary_path(), "/usr/bin/ollama")
+
+    def test_visual_ai_setup_api_returns_current_state_without_duplicate_worker(self) -> None:
+        previous = soe_server.visual_ai_setup_snapshot()
+        try:
+            soe_server.set_visual_ai_setup_state(
+                status="downloading", progress=32, message="Downloading layer…"
+            )
+            request = Request(
+                self.base_url + "/api/visual-ai/setup",
+                data=b"{}",
+                headers={"Content-Type": "application/json"},
+                method="POST",
+            )
+            with patch.object(soe_server, "inspect_visual_ai", return_value={"ready": False}), patch.object(
+                soe_server, "queue_visual_ai_setup", return_value=False
+            ):
+                with urlopen(request, timeout=3) as response:
+                    payload = json.loads(response.read().decode("utf-8"))
+                    self.assertEqual(response.status, 202)
+            self.assertEqual(payload["setup"]["status"], "downloading")
+            self.assertEqual(payload["setup"]["progress"], 32)
+        finally:
+            soe_server.set_visual_ai_setup_state(**previous)
+
     def test_learning_endpoint_exposes_versioned_snapshot_metadata(self) -> None:
         status, payload = self.get_json("/api/learning")
         self.assertEqual(status, 200)
