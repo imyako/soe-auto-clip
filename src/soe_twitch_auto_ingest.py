@@ -95,21 +95,30 @@ def raise_if_cancelled() -> None:
 
 
 def stop_process_tree(proc: subprocess.Popen) -> None:
-    """Force-stop one media subprocess and its descendants."""
+    """Stop the full media-process tree without blocking for a long taskkill timeout."""
     if proc.poll() is not None:
         return
-    try:
-        if os.name == "nt":
-            subprocess.run(
+    if os.name == "nt":
+        try:
+            subprocess.Popen(
                 ["taskkill", "/PID", str(proc.pid), "/T", "/F"],
-                capture_output=True, timeout=4, check=False,
+                stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
             )
-        else:
-            os.killpg(proc.pid, signal.SIGTERM)
-            try:
-                proc.wait(timeout=1)
-            except subprocess.TimeoutExpired:
-                os.killpg(proc.pid, signal.SIGKILL)
+        except OSError:
+            pass
+        try:
+            proc.kill()
+        except Exception:
+            pass
+        return
+    try:
+        os.killpg(proc.pid, signal.SIGTERM)
+        try:
+            proc.wait(timeout=0.5)
+        except subprocess.TimeoutExpired:
+            os.killpg(proc.pid, signal.SIGKILL)
     except Exception:
         try:
             proc.kill()
