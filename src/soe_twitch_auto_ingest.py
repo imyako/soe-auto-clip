@@ -25,7 +25,7 @@ from soe_automation import (
     save_automation_settings,
 )
 
-from soe_paths import ROOT, SOURCE_ROOT, TOOLS_ROOT
+from soe_paths import CLIPS_ROOT, ROOT, SOURCE_ROOT, TOOLS_ROOT
 from soe_core import engine_status, scan_media_files
 REVIEW_DIR = ROOT / "review_data"
 SETTINGS_FILE = REVIEW_DIR / "twitch_settings.json"
@@ -573,8 +573,8 @@ def read_editor_failure(item: dict[str, Any], video: Path) -> str:
     external_id = str(item.get("external_id") or video.stem)
     safe = lambda value: re.sub(r"[^A-Za-z0-9_-]+", "_", value).strip("_") or "source"
     candidates = [
-        ROOT / "clips" / f"YouTube_{safe(creator)}_{safe(external_id)}" / "processing_error.txt",
-        ROOT / "clips" / video.stem / "processing_error.txt",
+        CLIPS_ROOT / f"YouTube_{safe(creator)}_{safe(external_id)}" / "processing_error.txt",
+        CLIPS_ROOT / video.stem / "processing_error.txt",
     ]
     for path in candidates:
         try:
@@ -606,7 +606,7 @@ def enqueue_processed_outputs(platform: str, external_id: str, source_url: str,
     if configured_shorts_music_mode() == "shorts_library":
         set_state(youtube_upload_status="Finished clip ready for the official Shorts Audio Picker. Choose a trending song in YouTube before publishing.")
         return 0
-    clips_root = ROOT / "clips"
+    clips_root = CLIPS_ROOT
     if not clips_root.exists():
         return 0
     UPLOAD_QUEUE_DIR.mkdir(parents=True, exist_ok=True)
@@ -887,7 +887,7 @@ def scheduler() -> None:
 
 def find_output_clip(clip_id: str) -> dict[str, Any] | None:
     """Find a locally rendered SOE output by its stable clip identifier."""
-    clips_root = ROOT / "clips"
+    clips_root = CLIPS_ROOT
     if not clips_root.exists():
         return None
     for manifest in clips_root.rglob("selected_clips.json"):
@@ -1038,7 +1038,7 @@ class Handler(BaseHTTPRequestHandler):
             return
         if parsed.path == "/api/outputs":
             outputs: list[dict[str, Any]] = []
-            clips_root = ROOT / "clips"
+            clips_root = CLIPS_ROOT
             if clips_root.exists():
                 for manifest in clips_root.rglob("selected_clips.json"):
                     try:
@@ -1049,7 +1049,7 @@ class Handler(BaseHTTPRequestHandler):
                         if not isinstance(record, dict):
                             continue
                         raw_path = Path(str(record.get("file") or manifest.parent.name)).expanduser()
-                        output_path = raw_path if raw_path.is_absolute() else ROOT / raw_path
+                        output_path = raw_path if raw_path.is_absolute() else manifest.parent / raw_path
                         clip_id = str(record.get("clip_id") or hashlib.sha256(
                             str(output_path.resolve()).encode("utf-8")
                         ).hexdigest()[:24])
@@ -1369,6 +1369,7 @@ class Handler(BaseHTTPRequestHandler):
 def main() -> None:
     REVIEW_DIR.mkdir(parents=True, exist_ok=True)
     INBOX.mkdir(parents=True, exist_ok=True)
+    CLIPS_ROOT.mkdir(parents=True, exist_ok=True)
     CANCEL_FILE.unlink(missing_ok=True)
     automation = load_automation_settings(AUTOMATION_SETTINGS_FILE)
     set_state(
@@ -1376,27 +1377,34 @@ def main() -> None:
         auto_scan_interval_hours=automation["interval_hours"],
         next_auto_scan_at=None,
     )
-    print("\nSOE GTA AUTO-CLIPPER")
+    print("\nSOE AUTO-CLIP · YaKo")
     core = engine_status()
     print(f"SOE Core: {core['backend']}" + (f" · v{core['version']}" if core.get("version") else ""))
-    print(f"Open: http://127.0.0.1:{PORT}")
-    print("The app automatically searches YouTube for GTA videos and downloads selected publicly accessible results.")
-    print("Twitch is optional and only downloads clips available to your connected broadcaster/editor account.")
-    print(
-        "Automatic scouting: "
-        + ("ON" if automation["enabled"] else "PAUSED")
-        + f" · every {automation['interval_hours']} hour(s)"
-    )
+    print(f"Finished edits: {CLIPS_ROOT}")
     server = ThreadingHTTPServer(("127.0.0.1", PORT), Handler)
-    threading.Timer(1.0, lambda: webbrowser.open(f"http://127.0.0.1:{PORT}", new=2)).start()
+    server_thread = threading.Thread(target=server.serve_forever, daemon=True, name="SOE-local-api")
+    server_thread.start()
     threading.Thread(target=scheduler, daemon=True).start()
     threading.Thread(target=youtube_upload_worker_main, daemon=True, name="SOE-YouTube-upload").start()
     threading.Thread(target=youtube_analytics_worker_main, daemon=True, name="SOE-YouTube-analytics").start()
     try:
-        server.serve_forever()
-    except KeyboardInterrupt:
-        print("\nStopping SOE GTA Auto-Clipper.")
+        # Render the dashboard inside a native Windows WebView2 window instead
+        # of sending the user to a normal browser tab.
+        import webview
+        webview.create_window(
+            "SOE · YaKo",
+            f"http://127.0.0.1:{PORT}",
+            width=1480,
+            height=940,
+            min_size=(1080, 720),
+            background_color="#0b1018",
+        )
+        webview.start(gui="edgechromium", debug=False)
+    except Exception as exc:
+        print(f"SOE desktop window could not start: {exc}")
+        raise
     finally:
+        server.shutdown()
         server.server_close()
 
 
