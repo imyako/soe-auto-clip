@@ -20,6 +20,7 @@ WHISPER_MODEL = "small"
 DEFAULT_CLIP_SECONDS = 45
 DEFAULT_CLIP_COUNT = 3
 from soe_paths import ROOT, TOOLS_ROOT
+from soe_core import scan_media_files
 
 OUTPUT_ROOT = ROOT / "clips"
 MUSIC_ROOT = ROOT / "music"
@@ -1106,11 +1107,7 @@ def run_inbox_watch(clip_seconds: int, clip_count: int) -> int:
 
     while True:
         try:
-            files = sorted(
-                [p for p in INBOX_ROOT.iterdir()
-                 if p.is_file() and p.suffix.lower() in SUPPORTED_VIDEO],
-                key=lambda p: p.stat().st_mtime
-            )
+            files = scan_media_files(INBOX_ROOT, SUPPORTED_VIDEO)
             for video in files:
                 try:
                     fingerprint = source_fingerprint(video)

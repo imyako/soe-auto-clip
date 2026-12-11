@@ -28,6 +28,8 @@ jobs:
         with:
           python-version: "3.11"
 
+      - uses: dtolnay/rust-toolchain@stable
+
       - name: Skip stale main builds
         if: ${{ github.event_name == 'workflow_run' }}
         shell: pwsh
@@ -41,6 +43,13 @@ jobs:
             "Skipped stale build $validated; main has advanced to $head." >> $env:GITHUB_STEP_SUMMARY
           }
 
+      - name: Build native SOE Core engine
+        if: ${{ env.SKIP_RELEASE != 'true' }}
+        shell: pwsh
+        run: |
+          cargo build --release --manifest-path rust/soe-core/Cargo.toml
+          if ($LASTEXITCODE -ne 0) { throw "Rust SOE Core build failed." }
+
       - name: Install SOE runtime and packager dependencies
         if: ${{ env.SKIP_RELEASE != 'true' }}
         shell: pwsh
@@ -52,7 +61,7 @@ jobs:
         if: ${{ env.SKIP_RELEASE != 'true' }}
         shell: pwsh
         run: |
-          python -m PyInstaller --noconfirm --clean --onefile --windowed --name SOE --paths src --add-data "assets/twitch_auto.html;assets" --collect-all faster_whisper --collect-all ctranslate2 --collect-all tokenizers --collect-all huggingface_hub --collect-all googleapiclient --collect-all google_auth_oauthlib --collect-all google.auth --collect-all google.oauth2 --hidden-import soe_twitch_auto_ingest --hidden-import soe_clip_factory --hidden-import soe_learning --hidden-import soe_youtube_analytics --hidden-import soe_youtube_uploader --hidden-import soe_music_trends --hidden-import soe_automation --hidden-import soe_paths src/soe_app.py
+          python -m PyInstaller --noconfirm --clean --onefile --windowed --name SOE --paths src --add-binary "rust/soe-core/target/release/soe-core.exe;." --add-data "assets/twitch_auto.html;assets" --collect-all faster_whisper --collect-all ctranslate2 --collect-all tokenizers --collect-all huggingface_hub --collect-all googleapiclient --collect-all google_auth_oauthlib --collect-all google.auth --collect-all google.oauth2 --hidden-import soe_core --hidden-import soe_twitch_auto_ingest --hidden-import soe_clip_factory --hidden-import soe_learning --hidden-import soe_youtube_analytics --hidden-import soe_youtube_uploader --hidden-import soe_music_trends --hidden-import soe_automation --hidden-import soe_paths src/soe_app.py
           if ($LASTEXITCODE -ne 0) { throw "PyInstaller failed to build SOE.exe." }
           python -m PyInstaller --noconfirm --clean --onefile --windowed --name SOE-Updater src/soe_bootstrap.py
           if ($LASTEXITCODE -ne 0) { throw "PyInstaller failed to build SOE-Updater.exe." }

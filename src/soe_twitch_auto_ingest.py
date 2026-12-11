@@ -26,6 +26,7 @@ from soe_automation import (
 )
 
 from soe_paths import ROOT, SOURCE_ROOT, TOOLS_ROOT
+from soe_core import engine_status, scan_media_files
 REVIEW_DIR = ROOT / "review_data"
 SETTINGS_FILE = REVIEW_DIR / "twitch_settings.json"
 AUTH_FILE = REVIEW_DIR / "twitch_auth.json"
@@ -78,6 +79,7 @@ STATE: dict[str, Any] = {
     "auto_scan_enabled": True,
     "auto_scan_interval_hours": 6,
     "next_auto_scan_at": None,
+    "core_engine": engine_status(),
 }
 
 
@@ -1003,10 +1005,7 @@ class Handler(BaseHTTPRequestHandler):
             volume = max(0.0, min(0.5, volume))
             music_root = ROOT / "music"
             extensions = {".mp3", ".wav", ".m4a", ".aac", ".flac", ".ogg"}
-            track_count = sum(
-                1 for item in music_root.iterdir()
-                if item.is_file() and item.suffix.lower() in extensions
-            ) if music_root.exists() else 0
+            track_count = len(scan_media_files(music_root, extensions))
             mode = str(preferences.get("music_mode", "original"))
             if mode not in {"shorts_library", "local", "original"}:
                 mode = "original"
@@ -1378,6 +1377,8 @@ def main() -> None:
         next_auto_scan_at=None,
     )
     print("\nSOE GTA AUTO-CLIPPER")
+    core = engine_status()
+    print(f"SOE Core: {core['backend']}" + (f" · v{core['version']}" if core.get("version") else ""))
     print(f"Open: http://127.0.0.1:{PORT}")
     print("The app automatically searches YouTube for GTA videos and downloads selected publicly accessible results.")
     print("Twitch is optional and only downloads clips available to your connected broadcaster/editor account.")

@@ -1,0 +1,16 @@
+[package]
+name = "soe-core"
+version = "0.1.0"
+edition = "2021"
+description = "Native local media indexing engine for SOE Auto-Clip"
+license = "UNLICENSED"
+
+[[bin]]
+name = "soe-core"
+path = "src/main.rs"
+
+[profile.release]
+lto = true
+codegen-units = 1
+strip = true
+panic = "abort"

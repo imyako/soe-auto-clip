@@ -9,6 +9,7 @@
 | `src/soe_learning.py` | Local GTA creator-review profile and bounded preference adjustments. |
 | `src/soe_youtube_analytics.py` | Verifies linked SOE outputs, stores per-video daily analytics windows, and calculates cohort-backed ranking adjustments. |
 | `src/soe_paths.py` | Shared source/install path resolution for source runs and the packaged Windows application. |
+| `rust/soe-core` + `src/soe_core.py` | Native Rust file indexing and Python bridge. The bridge automatically falls back to Python if the executable is unavailable or fails. |
 | `src/soe_app.py` | Native Windows app entry point; configures writable user-data locations and launches the local dashboard backend. |
 | `src/soe_bootstrap.py` | Verifies release installer checksums and applies updates before launching SOE. |
 | `src/soe_music_trends.py` | Shorts chart retrieval, caching, song metadata, clip-style recommendations. |
@@ -20,6 +21,8 @@
 
 - Runtime user data is stored under `review_data/`, `downloads/`, `clips/`, `music/`, `upload_queue/`, and related local folders.
 - OAuth credentials and tokens remain local. Never add them to Git.
+- The Rust core scans top-level media files and returns paths, sizes, and modification times. It does not decode, transcribe, rank, or render media.
+- FFmpeg remains responsible for audio/video decoding and clip rendering; Rust is an orchestration and filesystem layer, not a replacement for those optimized media tools.
 - Learning profile is stored in `review_data/clipping_learning.json`; SOE-to-YouTube output links and reporting windows are stored in `review_data/youtube_uploads.json`.
 - Creator reviews are keyed by stable output IDs so repeat clicks replace a vote rather than counting the same clip multiple times.
 - The Analytics pipeline only links videos that SOE uploaded or whose channel ownership was verified through the connected YouTube account. Reporting windows are the first full reporting day and first seven full reporting days after upload day; incomplete windows and missing metrics remain pending/missing.
@@ -29,14 +32,15 @@
 ## Runtime flow
 
 1. The dashboard sends a scan request to the local backend.
-2. The backend discovers and ranks eligible public sources.
-3. A bounded number of new sources are downloaded.
-4. The editor analyzes audio, transcript, and scene information to create candidate moments.
-5. Candidate ranking applies the base editorial rubric, creator preferences, and eligible GTA audience-performance adjustments.
-6. The editor selects non-overlapping candidates and renders vertical outputs with original instrumental music by default.
-7. Finished clips are queued for automatic, authorized upload when the selected music workflow permits it; new uploads default to Private.
-8. Successful uploads are automatically linked to their returned YouTube video IDs. For the optional official Shorts Audio Picker workflow, the user may link a manually published Short after SOE verifies that it belongs to the connected channel.
-9. SOE collects finalized reporting windows and only lets a mature cohort influence later candidate rankings. Creator feedback updates the local preference profile.
+2. The Python bridge uses the bundled Rust core for local media indexing when it is available; the Python scanner remains a safe fallback.
+3. The backend discovers and ranks eligible public sources.
+4. A bounded number of new sources are downloaded.
+5. The editor analyzes audio, transcript, and scene information to create candidate moments.
+6. Candidate ranking applies the base editorial rubric, creator preferences, and eligible GTA audience-performance adjustments.
+7. The editor selects non-overlapping candidates and renders vertical outputs with original instrumental music by default.
+8. Finished clips are queued for automatic, authorized upload when the selected music workflow permits it; new uploads default to Private.
+9. Successful uploads are automatically linked to their returned YouTube video IDs. For the optional official Shorts Audio Picker workflow, the user may link a manually published Short after SOE verifies that it belongs to the connected channel.
+10. SOE collects finalized reporting windows and only lets a mature cohort influence later candidate rankings. Creator feedback updates the local preference profile.
 
 ## Design principles
 

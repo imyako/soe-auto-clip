@@ -13,6 +13,7 @@ A Windows-first, local-first AI clipping workspace for gaming creators — start
 [![CI](https://github.com/imyako/soe-auto-clip/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/imyako/soe-auto-clip/actions/workflows/ci.yml)
 [![Latest Release](https://img.shields.io/github/v/release/imyako/soe-auto-clip?display_name=tag&label=stable%20build)](https://github.com/imyako/soe-auto-clip/releases/latest)
 [![Python](https://img.shields.io/badge/Python-3.11%2B-3776AB?logo=python&logoColor=white)](https://www.python.org/)
+[![Rust](https://img.shields.io/badge/Rust-native%20core-000000?logo=rust&logoColor=white)](https://www.rust-lang.org/)
 [![Platform](https://img.shields.io/badge/platform-Windows-0078D4?logo=windows&logoColor=white)](#windows-installation)
 
 [**Install SOE**](https://github.com/imyako/soe-auto-clip/releases/latest) · [**Latest Release**](https://github.com/imyako/soe-auto-clip/releases/latest) · [**Documentation**](docs/)
@@ -38,6 +39,7 @@ SOE is a local-first clip discovery and editing application. It scouts public GT
 | **GTA learning** | Combines creator feedback with verified per-video YouTube Analytics after a minimum sample threshold; adjustments stay local, bounded, and explainable. |
 | **Shorts music research** | Reads public YouTube Shorts chart data and recommends tracks by clip style. The licensed track is selected in YouTube's Shorts Audio Picker. |
 | **Publishing** | Supports user-authorized YouTube uploads through the official Data API when the selected music workflow permits it. |
+| **Native core** | Uses a bundled Rust engine for local media indexing, with a Python compatibility fallback. |
 | **Local dashboard** | Brings scouting status, outputs, music recommendations, publishing settings, and learning feedback together. |
 | **Safe updates** | Installs verified GitHub Releases while preserving user data and credentials. |
 
@@ -48,6 +50,12 @@ Public GTA sources
        │
        ▼
 Discovery & source ranking
+       │
+       ▼
+Rust Core ── local media indexing · file metadata
+       │
+       ▼
+Python orchestration + AI integrations
        │
        ▼
 Local analysis ── transcript · audio · scene changes
@@ -79,12 +87,13 @@ Audience-performance learning matches SOE output IDs to verified YouTube videos,
 
 You do not need to install Python or FFmpeg separately. SOE keeps settings, credentials, downloads, and rendered clips under your local application data so app updates do not overwrite them. The first transcription may download the selected Whisper model. A local Ollama installation is optional; SOE can continue without it.
 
-The repository's source/developer workflow remains available below for contributors who prefer to run the Python scripts directly.
+The Windows installer bundles the native SOE Core executable. The Python layer automatically falls back to its compatible scanner if the native engine is unavailable. FFmpeg still performs media decoding and rendering; Rust handles local file indexing and metadata scans.
 
 ### Developer run from a source checkout
 
 ```powershell
 py -3 -m pip install -r requirements.txt
+cargo build --release --manifest-path rust/soe-core/Cargo.toml
 $env:PYTHONPATH = (Join-Path $PWD "src")
 py -3 src/soe_app.py
 ```
@@ -121,6 +130,7 @@ soe-auto-clip/
 ├── assets/        # Dashboard and product branding
 ├── docs/          # Architecture, roadmap, development guide
 ├── installer/     # Windows installer recipe
+├── rust/soe-core/ # Native Rust media-indexing engine
 ├── src/           # SOE app, editor, automation and integrations
 ├── tests/         # Automated tests
 ├── README.md
@@ -137,7 +147,7 @@ py -3 -m pip install -r requirements.txt
 py -3 -m unittest discover -s tests -v
 ```
 
-GitHub Actions checks Python compilation, runs the test suite, validates dashboard JavaScript, verifies the Windows installer inputs, builds SOE.exe and SOE-Updater.exe, bundles FFmpeg/FFprobe/yt-dlp, and publishes a checksum-verified SOE-Setup.exe. Successful main-branch CI runs trigger a release; older stable releases are removed so the Releases page retains one current download.
+GitHub Actions tests the Rust core, checks Python compilation, runs the Python suite against the built native scanner, validates dashboard JavaScript, builds SOE.exe and SOE-Updater.exe, bundles the Rust core plus FFmpeg/FFprobe/yt-dlp, and publishes a checksum-verified SOE-Setup.exe. Successful main-branch CI runs trigger a release; older stable releases are removed so the Releases page retains one current download.
 
 The first Windows installer build still needs a real-machine smoke test: first launch, bundled FFmpeg DLL loading, model download, a permitted source download, successful rendering, OAuth sign-in, automatic upload, and the optional Shorts Audio Picker handoff.
 

@@ -15,6 +15,11 @@ jobs:
       - uses: actions/setup-python@v7
         with:
           python-version: "3.11"
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Test and build Rust core
+        run: |
+          cargo test --manifest-path rust/soe-core/Cargo.toml
+          cargo build --release --manifest-path rust/soe-core/Cargo.toml
       - name: Compile Python sources
         run: |
           python - <<'PY'
@@ -49,6 +54,9 @@ jobs:
       - uses: actions/setup-python@v7
         with:
           python-version: "3.11"
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Compile Rust core for Windows
+        run: cargo build --release --manifest-path rust/soe-core/Cargo.toml
       - name: Compile Windows runtime sources
         shell: pwsh
         run: |
