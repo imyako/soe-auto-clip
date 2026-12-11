@@ -305,6 +305,75 @@ class ReactionEditingTests(unittest.TestCase):
         self.assertNotIn("overlay=", filter_graph)
         self.assertIn("subtitles=clip_01.ass", filter_graph)
 
+    def test_twitch_short_clip_manifest_saves_exact_reaction_timeline_markers(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            video = root / "twitch_clip.mp4"
+            video.write_bytes(b"test source")
+            output_root = root / "clips"
+            output_file = output_root / "Twitch_creator_clip-456" / "SOE_clip_01.mp4"
+
+            def accept_visual_reaction(candidates, **_kwargs):
+                candidate = candidates[0]
+                candidate.visual_category = "creator_reaction"
+                candidate.visual_confidence = 0.95
+                candidate.visual_reason = "The creator visibly reacts in the corner camera."
+                candidate.final_score = 82.0
+
+            def write_export(*_args, **_kwargs):
+                output_file.parent.mkdir(parents=True, exist_ok=True)
+                output_file.write_bytes(b"finished test export")
+                return output_file
+
+            words = [
+                {"start": 4.1, "end": 4.3, "word": "No"},
+                {"start": 4.4, "end": 4.8, "word": "way!"},
+                {"start": 8.0, "end": 8.2, "word": "later"},
+            ]
+            reaction_context = {
+                "kind": "streamer_reaction",
+                "strong_reaction": True,
+                "score": 8.0,
+                "transcript": "No way! Oh my god!",
+                "signals": ["no way", "oh my god"],
+            }
+            facecam = {
+                "x": 24, "y": 36, "width": 320, "height": 240,
+                "face_hits": 12, "sample_count": 16, "confidence": 0.75,
+                "is_facecam": True, "placement": "persistent_corner_webcam",
+            }
+            with (
+                patch("soe_clip_factory.OUTPUT_ROOT", output_root),
+                patch("soe_clip_factory.check_process_cancelled"),
+                patch("soe_clip_factory.ffprobe_duration", return_value=25.0),
+                patch("soe_clip_factory.extract_audio"),
+                patch("soe_clip_factory.transcribe", return_value=(
+                    [SimpleNamespace(text="No way! Oh my god!")], words, "en"
+                )),
+                patch("soe_clip_factory.read_audio_energy_profile", return_value={}),
+                patch("soe_clip_factory.scene_boundaries", return_value=[]),
+                patch("soe_clip_factory.score_transcript", return_value=(70.0, "reaction")),
+                patch("soe_clip_factory.ask_ollama_to_rank", side_effect=accept_visual_reaction),
+                patch("soe_clip_factory.apply_review_preferences"),
+                patch("soe_clip_factory.export_clip", side_effect=write_export),
+                patch("soe_facecam.detect_facecam_region", return_value=facecam),
+            ):
+                result = process_twitch_clip(
+                    video,
+                    "creator",
+                    "clip-456",
+                    source_title="GTA VI streamer reaction",
+                    reaction_context=reaction_context,
+                )
+
+            self.assertTrue(result)
+            manifest = json.loads(
+                (output_root / "Twitch_creator_clip-456" / "selected_clips.json").read_text(encoding="utf-8")
+            )
+            self.assertEqual(manifest[0]["reaction_timeline"], [{
+                "start": 4.1, "end": 4.8, "phrase": "no way",
+            }])
+
     def test_twitch_clip_is_never_exported_without_a_verified_corner_facecam(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
