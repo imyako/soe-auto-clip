@@ -83,6 +83,7 @@ LIVE_REACTION_PHRASES = (
 REACTION_WORDS = {
     "wow", "whoa", "holy", "insane", "crazy", "clutch", "unbelievable",
     "ridiculous", "perfect", "beautiful", "no shot", "lets", "let's",
+    "bro", "bruh", "damn", "what", "no", "nah", "wait",
 }
 
 
@@ -100,9 +101,12 @@ def score_live_transcript(text: str) -> dict[str, Any]:
     score = len(matches) * 3.0
     signals = matches[:4]
 
-    reaction_word_hits = [word for word in REACTION_WORDS if word in tokens or word in normalized]
+    reaction_word_hits = [
+        word for word in REACTION_WORDS
+        if (word in tokens if " " not in word else word in normalized)
+    ]
     if reaction_word_hits and ("!" in original or "?" in original):
-        score += min(1.8, 0.9 * len(reaction_word_hits))
+        score += min(2.4, 1.2 * len(reaction_word_hits))
         signals.extend(reaction_word_hits[:2])
 
     exclamations = original.count("!")
@@ -111,8 +115,11 @@ def score_live_transcript(text: str) -> dict[str, Any]:
         signals.append("excited delivery")
     uppercase_words = re.findall(r"\b[A-Z]{2,}\b", original)
     if len(uppercase_words) >= 2:
-        score += 0.6
+        score += 0.8
         signals.append("emphatic speech")
+    elif uppercase_words and len(original.split()) <= 5 and reaction_word_hits:
+        score += 1.2
+        signals.append("emphatic short reaction")
 
     return {
         "score": round(min(score, 12.0), 2),
@@ -383,7 +390,7 @@ class LiveTwitchSession:
         self._speech_queue: queue.Queue[dict[str, Any] | None] = queue.Queue(maxsize=6)
         self._speech_thread: threading.Thread | None = None
         self._speech_pending = bytearray()
-        self._speech_chunk_seconds = 12
+        self._speech_chunk_seconds = 6
         self._transcript_events: deque[dict[str, Any]] = deque(maxlen=120)
         self._transcription_error = ""
         self._transcription_model = "base (CPU int8)"
@@ -691,6 +698,14 @@ class LiveTwitchSession:
                 for segment in segments:
                     text = str(segment.text or "").strip()
                     if not text:
+                        continue
+                    try:
+                        no_speech_probability = float(getattr(segment, "no_speech_prob", 0.0) or 0.0)
+                        average_log_probability = float(getattr(segment, "avg_logprob", 0.0) or 0.0)
+                    except (TypeError, ValueError):
+                        no_speech_probability = 0.0
+                        average_log_probability = 0.0
+                    if no_speech_probability > 0.65 or average_log_probability < -1.6:
                         continue
                     signal = score_live_transcript(text)
                     event = {
