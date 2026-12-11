@@ -33,6 +33,7 @@ YT_MAX_DOWNLOADS_PER_SCAN = 3
 YT_RESULTS_PER_QUERY = 10
 YT_MAX_SOURCE_SECONDS = 20 * 60
 YT_DOWNLOAD_ROOT = ROOT / "downloads" / "YouTube"
+UPLOAD_QUEUE_DIR = ROOT / "upload_queue"
 YT_ARCHIVE_FILE = REVIEW_DIR / "youtube_download_archive.json"
 YT_DISCOVERY_QUERIES = [
     "GTA 6 streamer funny moments highlights",
@@ -62,6 +63,7 @@ STATE: dict[str, Any] = {
     "errors": [],
     "cancel_requested": False,
     "updated_at": datetime.now(timezone.utc).isoformat(),
+    "youtube_upload_status": "Waiting for the first finished clip.",
 }
 
 
@@ -546,6 +548,88 @@ def load_youtube_archive() -> set[str]:
 def save_youtube_archive(ids: set[str]) -> None:
     save_json(YT_ARCHIVE_FILE, sorted(ids))
 
+
+def enqueue_processed_outputs(platform: str, external_id: str, source_url: str,
+                              source_title: str, creator: str = "") -> int:
+    """Create upload jobs for successful edits; the uploader still needs OAuth."""
+    clips_root = ROOT / "clips"
+    if not clips_root.exists():
+        return 0
+    UPLOAD_QUEUE_DIR.mkdir(parents=True, exist_ok=True)
+    queued = 0
+    for manifest in clips_root.rglob("selected_clips.json"):
+        try:
+            records = json.loads(manifest.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            continue
+        if not isinstance(records, list):
+            continue
+        for record in records:
+            if not isinstance(record, dict):
+                continue
+            nested = record.get("source") if isinstance(record.get("source"), dict) else {}
+            record_platform = str(record.get("source_platform") or nested.get("platform") or "")
+            record_id = str(record.get("source_id") or nested.get("video_id") or "")
+            record_url = str(record.get("source_url") or nested.get("url") or "")
+            if record_platform.lower() != platform.lower():
+                continue
+            if external_id and record_id != str(external_id):
+                if not source_url or record_url != source_url:
+                    continue
+            elif not external_id and source_url and record_url != source_url:
+                continue
+
+            output = Path(str(record.get("file") or "")).expanduser()
+            if not output.is_absolute():
+                output = ROOT / output
+            if not output.is_file():
+                continue
+            job_id = hashlib.sha256(str(output.resolve()).encode("utf-8")).hexdigest()[:24]
+            job = UPLOAD_QUEUE_DIR / f"{job_id}.json"
+            if any((UPLOAD_QUEUE_DIR / f"{job_id}{suffix}").exists()
+                   for suffix in (".uploaded.json", ".failed.json")) or job.exists():
+                continue
+
+            original_title = str(record.get("source_title") or nested.get("title") or source_title or output.stem)
+            title = (original_title[:90].rstrip() + " #Shorts")[:100]
+            source_link = source_url or record_url
+            description = (
+                f"{original_title}\n\n"
+                f"Source: {source_link or 'Source link unavailable'}\n"
+                "Edited with SOE. Confirm you have the rights and permissions needed "
+                "for all footage and audio before making this video public."
+            )[:5000]
+            payload = {
+                "file": str(output.resolve()),
+                "title": title,
+                "description": description,
+                "tags": ["gaming", "gta", "grand theft auto", "highlights", "shorts"],
+                "category_id": "20",
+                "source_platform": platform,
+                "source_url": source_link,
+                "creator": creator,
+                "_attempts": 0
+            }
+            temp = job.with_suffix(".tmp")
+            temp.write_text(json.dumps(payload, indent=2, ensure_ascii=False), encoding="utf-8")
+            temp.replace(job)
+            queued += 1
+    if queued:
+        set_state(youtube_upload_status=f"Queued {queued} finished clip(s) for YouTube auto-upload.")
+    return queued
+
+
+def youtube_upload_worker_main() -> None:
+    try:
+        from soe_youtube_uploader import upload_queue_worker
+        upload_queue_worker(
+            status_callback=lambda message: set_state(youtube_upload_status=message)
+        )
+    except Exception as exc:
+        set_state(youtube_upload_status=f"YouTube upload worker stopped: {str(exc)[:240]}")
+
+
+
 def scan_and_process() -> None:
     """Discover, download and edit sources with single-run and cancel protection."""
     global SCAN_RUNNING
@@ -578,8 +662,18 @@ def scan_and_process() -> None:
                 ok = process_youtube_item(item, video)
                 raise_if_cancelled()
                 if ok:
-                    processed += 1; archive.add(str(item["external_id"])); save_youtube_archive(archive)
-                else: errors.append(f"YouTube {item.get('external_id')}: editor did not create an output; source remains eligible for retry.")
+                    processed += 1
+                    archive.add(str(item["external_id"]))
+                    save_youtube_archive(archive)
+                    queued = enqueue_processed_outputs(
+                        "YouTube", str(item.get("external_id") or ""),
+                        str(item.get("url") or ""), str(item.get("title") or ""),
+                        str(item.get("creator") or "")
+                    )
+                    if queued:
+                        set_state(youtube_upload_status=f"Queued {queued} YouTube edit(s) for automatic upload.")
+                else:
+                    errors.append(f"YouTube {item.get('external_id')}: editor did not create an output; source remains eligible for retry.")
             except InterruptedError: raise
             except Exception as exc:
                 errors.append(f"YouTube {item.get('external_id')}: {str(exc)[:350]}")
@@ -608,8 +702,17 @@ def scan_and_process() -> None:
                         ok = process_twitch_clip(target, str(clip.get("broadcaster_name") or "Twitch"), clip_id,
                                                  str(clip.get("url") or ""), str(clip.get("title") or ""), source_platform="Twitch")
                         raise_if_cancelled()
-                        if ok: processed += 1
-                        else: errors.append(f"Twitch {clip_id}: editor did not create an output.")
+                        if ok:
+                            processed += 1
+                            queued = enqueue_processed_outputs(
+                                "Twitch", clip_id, str(clip.get("url") or ""),
+                                str(clip.get("title") or ""),
+                                str(clip.get("broadcaster_name") or "Twitch")
+                            )
+                            if queued:
+                                set_state(youtube_upload_status=f"Queued {queued} Twitch edit(s) for automatic YouTube upload.")
+                        else:
+                            errors.append(f"Twitch {clip_id}: editor did not create an output.")
                     except InterruptedError: raise
                     except Exception as exc: errors.append(f"Twitch {clip_id}: {str(exc)[:250]}")
             except InterruptedError: raise
@@ -669,6 +772,13 @@ class Handler(BaseHTTPRequestHandler):
             self.send_header("Content-Length", str(len(body)))
             self.end_headers()
             self.wfile.write(body)
+            return
+        if parsed.path == "/api/youtube/settings":
+            settings = load_json(REVIEW_DIR / "youtube_settings.json", {"auto_upload": True, "privacy": "private"})
+            privacy = settings.get("privacy")
+            if privacy not in {"private", "unlisted", "public"}:
+                privacy = "private"
+            self.send_json(200, {"auto_upload": bool(settings.get("auto_upload", True)), "privacy": privacy})
             return
         if parsed.path == "/api/status":
             auth = auth_data()
@@ -798,6 +908,18 @@ class Handler(BaseHTTPRequestHandler):
             })
             self.send_json(200, {"auth_url": "https://id.twitch.tv/oauth2/authorize?" + query})
             return
+        if path == "/api/youtube/settings":
+            privacy = str(data.get("privacy") or "private")
+            if privacy not in {"private", "unlisted", "public"}:
+                self.send_json(400, {"error": "Privacy must be private, unlisted, or public."})
+                return
+            settings = {"auto_upload": bool(data.get("auto_upload", True)), "privacy": privacy}
+            save_json(REVIEW_DIR / "youtube_settings.json", settings)
+            set_state(youtube_upload_status=(
+                f"Auto-upload {'enabled' if settings['auto_upload'] else 'paused'}; new uploads will be {privacy}."
+            ))
+            self.send_json(200, {"ok": True, **settings})
+            return
         if path == "/api/scan":
             if SCAN_MUTEX.locked():
                 self.send_json(409, {"ok": False, "message": "A scan is already running."})
@@ -839,6 +961,7 @@ def main() -> None:
     server = ThreadingHTTPServer(("127.0.0.1", PORT), Handler)
     threading.Timer(1.0, lambda: webbrowser.open(f"http://127.0.0.1:{PORT}", new=2)).start()
     threading.Thread(target=scheduler, daemon=True).start()
+    threading.Thread(target=youtube_upload_worker_main, daemon=True, name="SOE-YouTube-upload").start()
     try:
         server.serve_forever()
     except KeyboardInterrupt:
