@@ -12,7 +12,7 @@
 
 *Find the moment. Shape the story. Publish with confidence.*
 
-A local-first desktop workspace for discovering gaming-video moments, editing short-form clips, reviewing every export, and learning from creator feedback.
+SOE is a local-first AI video clipping and editing desktop app for Windows and Apple Silicon macOS. It helps creators discover gaming-video moments, analyze Twitch live streams, turn highlights into vertical short-form videos, add captions and music, review every export, and prepare YouTube publishing.
 
 [![CI](https://github.com/imyako/soe-auto-clip/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/imyako/soe-auto-clip/actions/workflows/ci.yml)
 [![Latest release](https://img.shields.io/github/v/release/imyako/soe-auto-clip?display_name=tag&label=latest%20release)](https://github.com/imyako/soe-auto-clip/releases/latest)
@@ -25,6 +25,10 @@ A local-first desktop workspace for discovering gaming-video moments, editing sh
 </div>
 
 ---
+
+## Search keywords
+
+SOE is an AI clip maker, automatic video clipper, Twitch clipper, livestream highlight detector, gaming video editor, vertical video editor, Shorts editor, and creator publishing workflow. It is built for creators who want to find stream highlights, make short-form clips, add captions, and prepare videos for YouTube from a Windows PC or Apple Silicon Mac.
 
 ## The studio
 
