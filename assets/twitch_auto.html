@@ -283,6 +283,109 @@ body[data-workspace-view="studio"] .hero-actions{gap:5px}
 .studio-swipe-still[hidden]{display:none}
 @media(prefers-reduced-motion:reduce){#studioSwipeCard{transform:none!important}.studio-swipe-stamp{transform:none;transition:none}}
 </style>
+<style id="soe-studio-polish">
+/* Keep the work surface stable while cards and evidence change. */
+body[data-workspace-view="studio"]{background:#101016}
+body[data-workspace-view="studio"] header{height:58px;padding-inline:19px;box-shadow:none;background:#101017;border-color:#2b2834}
+body[data-workspace-view="studio"] header .logo{width:31px;height:31px}
+body[data-workspace-view="studio"] .app-shell{min-height:calc(100vh - 58px)}
+body[data-workspace-view="studio"] .side-nav{top:58px;height:calc(100vh - 58px);padding-top:17px;border-color:#2b2834;background:#13111a}
+body[data-workspace-view="studio"] .nav-item{font-size:12px;min-height:40px}
+body[data-workspace-view="studio"] main.app-main{padding:10px clamp(12px,1.45vw,23px) 15px}
+body[data-workspace-view="studio"] .hero{margin:0 0 11px;padding:11px 14px;min-height:70px;border-radius:12px;background:#191620;border-color:#332d40;box-shadow:none}
+body[data-workspace-view="studio"] .hero-kicker{color:#c4adf3;letter-spacing:.14em}
+body[data-workspace-view="studio"] .hero h1{font-size:23px;line-height:1.05;margin-bottom:4px}
+body[data-workspace-view="studio"] .hero p{color:#c6becf;font-size:11px}
+body[data-workspace-view="studio"] .hero button{min-height:36px;padding-inline:12px}
+body[data-workspace-view="studio"] .hero .scan-state{font-size:9px;}
+#editorPanel{margin:0;min-width:0}
+.studio-workspace{margin:0;gap:10px;grid-template-columns:minmax(142px,.76fr) minmax(280px,2.18fr) minmax(230px,1.15fr)}
+.studio-library-rail,.studio-player-column,.studio-inspector{border:1px solid #373040;border-radius:13px;background:#18151e;padding:11px;box-shadow:none}
+.studio-library-rail{display:grid;grid-template-rows:auto auto auto minmax(0,1fr);min-width:0}
+.studio-library-heading{margin:0 0 7px;gap:6px}
+.studio-library-heading strong,.studio-player-header,.inspector-topline{font-size:10px;letter-spacing:.12em;color:#e0d3f0}
+.studio-library-heading #studioScanSummary{min-height:15px;overflow:hidden;max-width:100%;color:#c3b7d0;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
+.studio-library-tools{display:flex;gap:5px;margin-bottom:8px}
+.studio-library-tools button{padding:6px 8px;border-radius:7px;background:#201b29;border-color:#453850;font-size:10px;min-height:30px}
+.library-path{background:#14111a;color:#b4a8c0;margin-bottom:7px}
+.studio-clip-rail{min-height:0;max-height:none;align-content:start;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:#67527b transparent;padding:1px 2px 2px 1px}
+.studio-clip-card{border-color:#403449;background:#211a28;border-radius:9px}
+.studio-clip-card button{min-height:64px;padding:9px;gap:4px}
+.studio-clip-card span{color:#c2b4cd}
+.studio-clip-card button:hover:not(:disabled){background:#2d2038}
+.studio-player-column{display:grid;grid-template-rows:auto minmax(0,1fr) auto auto;min-height:0}
+.studio-player-header{margin:0 1px 8px}
+.preview-format{color:#c1b4cf;letter-spacing:.09em}
+.studio-review-deck{min-height:0;padding:1px;display:grid;grid-template-rows:minmax(0,1fr) auto;margin:0;border-radius:10px;overflow:clip}
+.studio-viewer{height:100%;min-height:0;border-radius:9px;background:radial-gradient(ellipse at 50% 40%,#221a32,#0d0a11 78%)}
+.studio-viewer::before{mask-image:radial-gradient(ellipse,#000b,#0000 90%)}
+.studio-player.is-loaded{min-height:0;touch-action:pan-y}
+.studio-swipe-grip{padding:5px 9px;min-height:33px;margin:6px 0 0;border-color:#49395b}
+.studio-transport{margin:6px 0 0}
+.studio-transport button{min-height:28px;padding:5px 10px}
+.studio-timeline{height:84px;min-height:84px;margin:6px 0 0;border:1px solid #43354f;border-radius:9px;background:#15101e;padding:7px 9px 5px;overflow:hidden}
+.studio-timeline-head{font-size:9px;letter-spacing:.095em;color:#d0c2e0}
+.studio-timeline input[type="range"]{margin:3px 0 4px;height:14px}
+.studio-timeline .reaction-timeline{gap:4px;min-width:0}
+.studio-timeline .reaction-track{height:6px;overflow:hidden}
+.studio-timeline .reaction-marker-list{display:flex;flex-wrap:nowrap;overflow-x:auto;scrollbar-width:thin;margin:0}
+.studio-timeline .reaction-marker-list button{padding:2px 6px;font-size:10px;white-space:nowrap;border-color:#554264}
+.studio-inspector{display:grid;grid-template-rows:auto minmax(0,1fr);min-height:0;overflow:hidden}
+.studio-inspector-review{min-height:0}
+.inspector-topline{margin:0 0 7px}
+.inspector-topline span:last-child{color:#c9b5e5;border:1px solid #514261;border-radius:5px;padding:3px 5px;font-size:8px}
+.inspector-title{font-size:17px;line-height:1.2;margin:0 0 3px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.inspector-meta{color:#c6bbd0;margin-top:3px;font-size:11px;line-height:1.35;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.inspector-scorecard{margin:8px 0 7px;padding:7px 8px;border-color:#514060;background:#21182c;color:#d4c3e5}
+.inspector-scorecard strong{color:#d3b3ff;font-size:17px}
+#studioClipActions{margin:0}
+.review-actions{gap:5px;margin-bottom:4px}
+.review-actions button{min-height:37px;font-size:11px;padding:6px 4px;box-shadow:none;transition:background .15s ease,border-color .15s ease,transform .15s ease}
+.review-actions button:active:not(:disabled){transform:scale(.96)}
+.review-actions .keep{background:color-mix(in srgb,var(--soe-accent) 50%,#241732);border-color:color-mix(in srgb,var(--soe-accent) 55%,#bc9be3)}
+.review-actions .delete{background:#241b29;color:#ffdde7}
+.review-hint{color:#c7bbd2}
+.studio-review-status{height:28px;margin:4px 0 3px;min-height:0;line-height:1.2;overflow:auto;scrollbar-width:thin}
+.studio-inspector-evidence{overflow:auto;min-height:0;padding-right:3px;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:#67527b transparent}
+.studio-inspector .inspector-block{padding-top:8px;margin-top:7px;border-color:#42364d}
+.studio-inspector .inspector-label{color:#dec9f2}
+.studio-inspector .inspector-value{font-size:11px;line-height:1.45;color:#d1c5da}
+.studio-inspector .inspector-block:first-child{margin-top:0}
+.studio-details{margin-top:9px;padding-top:9px}
+#studioClipActions :focus-visible,.studio-clip-card :focus-visible,.studio-timeline :focus-visible{outline:2px solid #e0caff;outline-offset:1px}
+@media(min-width:1030px) and (min-height:670px){
+ body[data-workspace-view="studio"] .app-shell{height:calc(100vh - 58px);height:calc(100dvh - 58px);min-height:0}
+ body[data-workspace-view="studio"] main.app-main{display:grid;grid-template-rows:auto minmax(0,1fr);min-height:0}
+ body[data-workspace-view="studio"] #workspaceGrid{height:100%;min-height:0;grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr)}
+ #editorPanel,.studio-workspace{height:100%;min-height:0;grid-template-rows:minmax(0,1fr)}
+ body[data-workspace-view="studio"] footer{display:none}
+}
+@media(min-width:1030px) and (max-height:669px){.studio-workspace{min-height:555px}.studio-viewer{height:clamp(265px,55vh,360px)}}
+@media(max-width:1029px){.studio-workspace{grid-template-columns:minmax(145px,.66fr) minmax(0,1.35fr)}.studio-viewer{height:clamp(320px,52vh,520px)}.studio-inspector{grid-column:1/-1}}
+@media(max-width:900px){
+ body[data-workspace-view="studio"] header{padding-inline:12px}
+ body[data-workspace-view="studio"] .side-nav{position:relative;top:auto;height:auto;padding-top:7px}
+ body[data-workspace-view="studio"] .nav-item{min-height:34px}
+}
+@media(max-width:680px){
+ body[data-workspace-view="studio"] header .sub,body[data-workspace-view="studio"] header>span{display:none}
+ body[data-workspace-view="studio"] .hero{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:6px;padding:8px 9px;min-height:0}
+ body[data-workspace-view="studio"] .hero-kicker,body[data-workspace-view="studio"] .hero p,body[data-workspace-view="studio"] .hero .scan-state{display:none}
+ body[data-workspace-view="studio"] .hero h1{font-size:17px;margin:0}
+ body[data-workspace-view="studio"] .hero .actionrow{gap:4px;flex-wrap:nowrap}
+ body[data-workspace-view="studio"] .hero button{min-height:33px;padding-inline:7px;font-size:10px;white-space:nowrap}
+ .studio-workspace{grid-template-columns:minmax(0,1fr);}
+ .studio-player-column{order:1}
+ .studio-inspector{order:2}
+ .studio-library-rail{order:3}
+ .studio-viewer{height:clamp(240px,42vh,410px)}
+ .studio-clip-rail{max-height:230px}
+ .review-actions button{min-height:42px}
+ body[data-workspace-view="studio"] main.app-main{padding-bottom:70px}
+ #studioClipActions .review-actions{position:fixed;z-index:10;bottom:calc(8px + env(safe-area-inset-bottom,0px));left:12px;right:12px;width:auto;margin:0;padding:5px;background:#17111ff2;border:1px solid #59496d;border-radius:12px;box-shadow:0 8px 28px #0009}
+ #studioClipActions .review-hint{display:none}
+}
+</style>
 </head><body>
 <header><div class="brand"><img class="logo" src="/brand.svg?v=20261211" alt="SOE Stream Optimization Engine logo"><div>SOE <span style="color:#b48aff">STREAM OPTIMIZATION ENGINE</span><div class="sub">RESEARCH · DISCOVER · EDIT · PUBLISH · LEARN</div></div></div><span id="conn" class="badge">Twitch · Public source ready</span></header>
 <div id="soeToast" class="soe-toast" role="status" aria-live="polite"></div>
@@ -430,17 +533,17 @@ body[data-workspace-view="studio"] .hero-actions{gap:5px}
 </section>
 <section class="panel wide" id="editorPanel" data-view="studio">
  <h2 class="sr-only">SOE Editor Studio</h2>
- <div class="studio-section-heading"><div><span>SOE EDITOR / REVIEW WORKSPACE</span><strong>Clip review</strong></div><div class="studio-heading-tools"><button type="button" onclick="openClipsFolder()">Open clips folder</button><button type="button" onclick="loadOutputs(true)">Refresh</button></div></div>
 <div class="studio-workspace">
  <aside class="studio-library-rail">
   <div class="studio-library-heading"><div><strong>CLIP LIBRARY</strong><span id="studioScanSummary">Finished exports · newest first</span></div><span class="library-count" id="libraryCount">—</span></div>
+  <div class="studio-library-tools"><button type="button" onclick="openClipsFolder()">Open folder</button><button type="button" onclick="loadOutputs(true)">Refresh</button></div>
   <div class="library-path" id="outputFolder" title="SOE output folder">Loading output folder…</div>
   <div id="outputs" class="studio-clip-rail" aria-label="Finished clips"><div class="status">Checking finished clips…</div></div>
  </aside>
  <div class="studio-player-column">
   <div class="studio-player-header"><span>PREVIEW MONITOR</span><span class="preview-format">9:16 · SHORT-FORM</span></div>
   <div class="studio-review-deck" id="studioReviewDeck">
-  <div class="studio-viewer" id="studioSwipeCard" aria-describedby="studioSwipeHelp">
+  <div class="studio-viewer" id="studioSwipeCard" tabindex="-1" aria-label="Selected export preview" aria-describedby="studioSwipeHelp">
    <video id="studioPlayer" class="studio-player" controls playsinline preload="metadata"></video>
    <div id="studioEmptyViewer" class="studio-empty"><span class="empty-mark" aria-hidden="true">▶</span><strong>No export selected</strong><span id="studioEmptyMessage">Run a scan or pick a finished clip from the library.</span></div>
    <img id="studioSwipeStill" class="studio-swipe-still" alt="" hidden>
@@ -464,12 +567,15 @@ body[data-workspace-view="studio"] .hero-actions{gap:5px}
   </div>
  </div>
  <aside class="studio-inspector">
-  <div class="inspector-topline"><span>CLIP INSPECTOR</span><span class="inspector-live-dot">●</span></div>
+  <div class="studio-inspector-review">
+  <div class="inspector-topline"><span>CLIP INSPECTOR</span><span>REVIEW</span></div>
   <div id="studioClipTitle" class="inspector-title">No clip selected</div>
   <div id="studioClipMeta" class="inspector-meta">Select a clip to see its source, length, and editorial score.</div>
   <div class="inspector-scorecard"><span>EDITORIAL SCORE</span><strong id="studioScore">—</strong></div>
   <div id="studioClipActions" class="actionrow"></div>
   <div id="studioReviewStatus" class="studio-review-status" role="status"></div>
+  </div>
+  <div class="studio-inspector-evidence" id="studioInspectorEvidence">
   <div class="inspector-block"><div class="inspector-label">Creator speech evidence</div><div id="studioReactionSpeech" class="inspector-value">Transcript evidence appears when a clip is selected.</div></div>
   <div class="inspector-block"><div class="inspector-label">Visual editorial check</div><div id="studioClipVisual" class="inspector-value">Creator-reaction verification and confidence appear with reviewed clips.</div></div>
   <div class="inspector-block"><div class="inspector-label">AI editorial reasoning</div><div id="studioClipReason" class="inspector-value">Waiting for a clip selection.</div></div>
@@ -479,6 +585,7 @@ body[data-workspace-view="studio"] .hero-actions{gap:5px}
   <div class="inspector-block"><div class="inspector-label">Technical export QA</div><div id="studioClipQa" class="inspector-value">Full export validation appears with new clips.</div></div>
   <div class="inspector-block"><div class="inspector-label">Publishing research &amp; metadata</div><div id="studioPublishPackage" class="publish-preview">Generate a title, description, tags, and hashtags from this clip's actual transcript.</div></div>
   </details>
+  </div>
  </aside>
 </div></section>
 <section class="panel wide" id="learningPanel" data-view="learn">
@@ -551,7 +658,7 @@ function confirmSOE(title,message,acceptLabel="Confirm",danger=false){
 }
 
 const outputRecords=new Map();
-let studioGesture=null,studioGestureClickUntil=0;
+let studioGesture=null,studioGestureClickUntil=0,studioCardAnimation=null;
 let lastOutputsSignature=null;
 let selectedOutputId=null;
 let studioScanState={};
@@ -1138,9 +1245,10 @@ function selectOutput(encodedClipId){
  const clipId=decodeURIComponent(String(encodedClipId||""));const clip=outputRecords.get(clipId);if(!clip)return;
  selectedOutputId=clipId;
  const player=el("studioPlayer");const source=clip.video_url||("/media/"+encodeURIComponent(clipId));
- if(player.dataset.clipId!==clipId){resetStudioCard();setStudioMediaError("");player.pause();player.src=source;player.dataset.clipId=clipId;player.classList.add("is-loaded");player.load();}
+ if(player.dataset.clipId!==clipId){resetStudioCard();el("studioInspectorEvidence").scrollTop=0;setStudioMediaError("");player.pause();player.src=source;player.dataset.clipId=clipId;player.classList.add("is-loaded");player.load();}
  el("studioEmptyViewer").hidden=true;
  el("studioClipTitle").textContent=clip.name||"Finished edit";
+ el("studioClipTitle").title=el("studioClipTitle").textContent;
  el("studioScore").textContent=clip.score==null?"—":clip.score+" / 100";
  const sourceInfo=clip.source?.title?clip.source.title+" · ":"";
  el("studioClipMeta").textContent=sourceInfo+(clip.source?.platform||"Local source")+" · "+(clip.duration?Math.round(clip.duration)+" sec · ":"")+"Editorial score "+(clip.score??"—")+"/100"+(clip.path?"\n"+clip.path:"");
@@ -1293,6 +1401,18 @@ function resetStudioCard(){
  deck.style.removeProperty("--studio-review-progress");delete deck.dataset.reviewDirection;delete deck.dataset.reviewReady;
  el("studioSwipeCue").textContent="Swipe to review";
 }
+function cancelStudioCardAnimation(){
+ studioCardAnimation?.cancel();studioCardAnimation=null;
+}
+async function animateStudioCard(frames,ms,easing){
+ const card=el("studioSwipeCard");
+ if(!card?.animate||studioGesturePreference())return;
+ cancelStudioCardAnimation();
+ const animation=card.animate(frames,{duration:ms,easing,fill:"both"});
+ studioCardAnimation=animation;
+ try{await animation.finished;}catch(e){}
+ finally{if(studioCardAnimation===animation){animation.cancel();studioCardAnimation=null;}}
+}
 async function animateStudioReview(direction){
  const card=el("studioSwipeCard"),deck=el("studioReviewDeck");
  if(!card?.animate||studioGesturePreference()){resetStudioCard();return;}
@@ -1302,14 +1422,26 @@ async function animateStudioReview(direction){
   deck.dataset.reviewDirection=direction;
   deck.style.setProperty("--studio-review-progress","1");
  }
- const span=Math.min(700,Math.max(230,card.clientWidth*.82));
- const end=direction==="keep"?"translateX("+span+"px) rotate(15deg)"
-  :direction==="reject"?"translateX(-"+span+"px) rotate(-15deg)"
-  :direction==="delete"?"translateY(28px) scale(.88)"
+ const span=Math.min(480,Math.max(185,card.clientWidth*.65));
+ const end=direction==="keep"?"translateX("+span+"px) rotate(12deg)"
+  :direction==="reject"?"translateX(-"+span+"px) rotate(-12deg)"
+  :direction==="delete"?"translateY(17px) scale(.93)"
   :"translateX(0) rotate(0)";
- const animation=card.animate([{transform:current,opacity:1},{transform:end,opacity:exiting?0:1}],
-  {duration:exiting?245:195,easing:exiting?"cubic-bezier(.2,.65,.35,1)":"cubic-bezier(.12,1.4,.48,1)",fill:"forwards"});
- try{await animation.finished;}catch(e){}finally{animation.cancel();resetStudioCard();}
+ await animateStudioCard([{transform:current,opacity:1},{transform:end,opacity:exiting?0:1}],
+  exiting?178:155,exiting?"cubic-bezier(.18,.65,.35,1)":"cubic-bezier(.16,1.26,.38,1)");
+ resetStudioCard();
+}
+function animateStudioEntry(direction){
+ const shift=direction==="keep"?-16:direction==="reject"?16:0;
+ return animateStudioCard([{transform:"translate("+shift+"px,5px) scale(.985)",opacity:.4},
+  {transform:"translate(0,0) scale(1)",opacity:1}],162,"cubic-bezier(.18,.75,.35,1)");
+}
+function studioActionsHadFocus(){
+ const active=document.activeElement;
+ return Boolean(active&&el("studioClipActions").contains(active));
+}
+function keepStudioKeyboardFocus(restore){
+ if(restore)el("studioSwipeCard").focus({preventScroll:true});
 }
 function finishStudioGesture(event,cancelled=false){
  const gesture=studioGesture;
@@ -1331,6 +1463,7 @@ function initStudioSwipe(){
    event.isPrimary===false||event.button!==0||event.target?.closest?.("button,input,a"))return;
   const card=el("studioSwipeCard");
   if(event.target===el("studioPlayer")&&event.clientY>card.getBoundingClientRect().bottom-72)return;
+  cancelStudioCardAnimation();
   studioGesture={pointerId:event.pointerId,x:event.clientX,y:event.clientY,clipId:selectedOutputId,
    threshold:studioSwipeThreshold(card.clientWidth),dragging:false};
  });
@@ -1369,12 +1502,15 @@ function captureStudioDeleteStill(){
 function clearStudioDeleteStill(){
  const still=el("studioSwipeStill");still.hidden=true;still.removeAttribute("src");
 }
-function advanceReview(){
+function advanceReview(direction,restoreFocus){
  const ids=Array.from(outputRecords.keys());
  if(!ids.length){showToast("There are no finished clips to review.");return}
  const index=ids.indexOf(selectedOutputId);
  const next=ids[(index+1+ids.length)%ids.length];
+ if(next===selectedOutputId)return;
+ keepStudioKeyboardFocus(restoreFocus);
  selectOutput(encodeURIComponent(next));
+ void animateStudioEntry(direction);
 }
 async function releaseStudioPreviewForDelete(){
  const player=el("studioPlayer");
@@ -1388,6 +1524,7 @@ async function releaseStudioPreviewForDelete(){
 async function deleteOutput(encodedClipId){
  const clip_id=decodeURIComponent(encodedClipId||"");
  if(studioReviewPending||clip_id!==selectedOutputId)return;
+ const restoreFocus=studioActionsHadFocus();
  setStudioReviewPending(true);
  try{
   if(!await confirmSOE("Delete finished export?","This removes the SOE export and its generated caption/metadata sidecars. Your original source video will remain untouched.","Delete export",true))return;
@@ -1397,14 +1534,16 @@ async function deleteOutput(encodedClipId){
   const r=await fetch("/api/outputs/delete",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({clip_id})});
   const d=await r.json();if(!r.ok)throw new Error(d.error||"Delete failed");
   if(clip_id===selectedOutputId)await animateStudioReview("delete");
-  selectedOutputId=null;el("studioScore").textContent="—";el("studioEmptyViewer").hidden=false;
+  keepStudioKeyboardFocus(restoreFocus);selectedOutputId=null;el("studioScore").textContent="—";el("studioEmptyViewer").hidden=false;
   el("studioClipTitle").textContent="No clip selected";el("studioClipMeta").textContent="";
   el("studioReactionTimeline").className="reaction-timeline-empty";el("studioReactionTimeline").textContent="Select a clip to inspect detected reaction moments.";
   el("studioReactionSpeech").textContent="Transcript evidence appears when a clip is selected.";
   el("studioClipVisual").textContent="";el("studioClipReason").textContent="";el("studioClipBreakdown").textContent="";el("studioClipMusic").textContent="";el("studioClipQa").textContent="";
   el("studioClipActions").innerHTML="";el("studioPublishPackage").textContent="";
   showToast(d.message||"Finished SOE export deleted.","success");
-  await loadOutputs(true);await loadPublishingQueue();
+  await loadOutputs(true);
+  if(selectedOutputId)void animateStudioEntry("delete");
+  await loadPublishingQueue();
  }catch(e){
   showToast("Could not delete the export: "+e.message,"error");
   if(outputRecords.has(clip_id))selectOutput(encodeURIComponent(clip_id));
@@ -1412,6 +1551,7 @@ async function deleteOutput(encodedClipId){
 }
 async function clipFeedback(choice,encodedTags,encodedClipId){
  if(studioReviewPending)return;
+ const restoreFocus=studioActionsHadFocus();
  setStudioReviewPending(true);el("studioReviewStatus").textContent="Saving "+choice+"…";
  try{
   const tags=JSON.parse(decodeURIComponent(encodedTags));
@@ -1423,7 +1563,7 @@ async function clipFeedback(choice,encodedTags,encodedClipId){
   el("studioReviewStatus").textContent=d.duplicate?"This clip’s review was already counted.":"Saved "+choice+" feedback.";
   if(clip_id===selectedOutputId){
    await animateStudioReview(choice);
-   if(clip_id===selectedOutputId)advanceReview();
+   if(clip_id===selectedOutputId)advanceReview(choice,restoreFocus);
   }
   void loadLearning();
  }catch(e){

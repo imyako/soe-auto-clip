@@ -661,10 +661,13 @@ def search_youtube_with_diagnostics(
     else:
         search_url = f"ytsearch{YT_RESULTS_PER_QUERY}:{query}"
         playlist_options = ["--no-playlist"]
+    # Search still expands metadata for every result: a flat playlist can
+    # omit the upload date or creator details needed by the eligibility gates.
+    # Only the later, selected download needs to fetch streaming manifests.
     command = yt_dlp_command() + youtube_runtime_args() + [
-        "--skip-download", "--dump-single-json",
+        "--skip-download", "--dump-single-json", "--ignore-no-formats-error",
         "--quiet", "--no-progress",
-        "--extractor-args", "youtube:approximate_date",
+        "--extractor-args", "youtube:approximate_date;skip=hls,dash",
         "--socket-timeout", "12", *playlist_options, search_url
     ]
     result = run_cancellable(command, timeout=35)

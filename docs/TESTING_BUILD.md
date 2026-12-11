@@ -59,6 +59,27 @@ not sign into a publishing provider or post media just to verify this flow.
 
 Upload-Post delivery cannot be live-tested until the owner connects an account and an API key. SOE does not ship shared credentials.
 
+## Scan and edit performance
+
+Use the same recently eligible source set and the same local sample videos before
+and after. Record the build and machine. Separate the first run (including model
+startup) from a warm repeat. Do not compare a new multi-hour source against an
+already-downloaded 20-second clip.
+
+- Discovery: record elapsed time to the first candidates, queries that ran, and
+  the number of unique eligible sources. Verify that freshness and missing-date
+  filters still behave the same.
+- Processing: record download, transcription, visual review, and export times
+  separately where they are available. Include time to the first playable export.
+- Cancellation: cancel once during discovery and again during processing, then
+  start another scan without restarting. Note the actual cancellation time and
+  whether independent Live Monitor work continued.
+- Quality: repeat the creator-reaction pair above. A faster run that misses the
+  genuine reaction or accepts gameplay dialogue without creator evidence fails.
+
+Label benchmark results by source and platform. Local process-count reductions
+are useful evidence but are not a measured Windows or macOS speedup.
+
 ## Report test results
 
 Include the OS and architecture, SOE build tag, scan diagnostics, live-monitor diagnostics, and the exact action that failed. Do not send OAuth JSON, API keys, tokens, or the full SOE review_data folder.
