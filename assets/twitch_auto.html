@@ -374,6 +374,7 @@ footer{color:#a79db8}
   <div class="inspector-scorecard"><span>EDITORIAL BREAKDOWN</span><strong>AI REVIEW</strong></div>
   <div id="studioClipActions" class="actionrow"></div>
   <div class="inspector-block"><div class="inspector-label">Reaction timeline</div><div id="studioReactionTimeline" class="reaction-timeline-empty">Select a clip to inspect detected reaction moments.</div></div>
+  <div class="inspector-block"><div class="inspector-label">Creator speech evidence</div><div id="studioReactionSpeech" class="inspector-value">Transcript evidence appears when a clip is selected.</div></div>
   <div class="inspector-block"><div class="inspector-label">Visual editorial check</div><div id="studioClipVisual" class="inspector-value">Creator-reaction verification and confidence appear with reviewed clips.</div></div>
   <div class="inspector-block"><div class="inspector-label">AI editorial reasoning</div><div id="studioClipReason" class="inspector-value">Waiting for a clip selection.</div></div>
   <div class="inspector-block"><div class="inspector-label">AI scorecard</div><div id="studioClipBreakdown" class="inspector-value">Dimension scores appear when available.</div></div>
@@ -886,6 +887,12 @@ function selectOutput(encodedClipId){
   const visualConfidence=Number(clip.visual_confidence)||0;
   const facecam=clip.facecam||{};
   const reactionMarkers=Array.isArray(clip.reaction_timeline)?clip.reaction_timeline:[];
+  const speech=String(clip.transcript||"").trim();
+  const speechEvidence=reactionMarkers.map(marker=>marker.phrase).filter(Boolean);
+  el("studioReactionSpeech").textContent=speechEvidence.length
+   ? "Matched reaction phrase(s): "+Array.from(new Set(speechEvidence)).join(", ")+
+     (speech?"\n\nTranscript context: "+speech.slice(0,520)+(speech.length>520?"…":""):"")
+   : speech?"No strong reaction phrase was timestamped. Transcript context: "+speech.slice(0,520)+(speech.length>520?"…":""):"No transcript evidence was saved for this clip.";
   const timeline=el("studioReactionTimeline");
   if(reactionMarkers.length&&Number(clip.duration)>0){
    timeline.className="reaction-timeline";
@@ -962,7 +969,7 @@ async function loadOutputs(force=false){
   else if(clips.length&&clips[0].clip_id)selectOutput(encodeURIComponent(String(clips[0].clip_id)));
   else{
    selectedOutputId=null;const player=el("studioPlayer");player.pause();player.removeAttribute("src");delete player.dataset.clipId;player.classList.remove("is-loaded");player.load();
-   el("studioEmptyViewer").hidden=false;el("studioClipTitle").textContent="No clip selected";el("studioClipMeta").textContent="SOE has not exported a clip yet.";el("studioReactionTimeline").className="reaction-timeline-empty";el("studioReactionTimeline").textContent="Select a clip to inspect detected reaction moments.";el("studioClipVisual").textContent="";el("studioClipReason").textContent="";el("studioClipBreakdown").textContent="";el("studioClipMusic").textContent="";el("studioClipQa").textContent="";el("studioClipActions").innerHTML="";
+   el("studioEmptyViewer").hidden=false;el("studioClipTitle").textContent="No clip selected";el("studioClipMeta").textContent="SOE has not exported a clip yet.";el("studioReactionTimeline").className="reaction-timeline-empty";el("studioReactionTimeline").textContent="Select a clip to inspect detected reaction moments.";el("studioReactionSpeech").textContent="Transcript evidence appears when a clip is selected.";el("studioClipVisual").textContent="";el("studioClipReason").textContent="";el("studioClipBreakdown").textContent="";el("studioClipMusic").textContent="";el("studioClipQa").textContent="";el("studioClipActions").innerHTML="";
    updateStudioTimeline();
   }
  }catch(e){el("outputs").textContent="Could not read finished clips from the local backend. Check the clips folder path above."}
@@ -1007,6 +1014,7 @@ async function deleteOutput(encodedClipId){
   selectedOutputId=null;el("studioEmptyViewer").hidden=false;
   el("studioClipTitle").textContent="No clip selected";el("studioClipMeta").textContent="";
   el("studioReactionTimeline").className="reaction-timeline-empty";el("studioReactionTimeline").textContent="Select a clip to inspect detected reaction moments.";
+  el("studioReactionSpeech").textContent="Transcript evidence appears when a clip is selected.";
   el("studioClipVisual").textContent="";el("studioClipReason").textContent="";el("studioClipBreakdown").textContent="";el("studioClipMusic").textContent="";el("studioClipQa").textContent="";
   el("studioClipActions").innerHTML="";el("studioPublishPackage").textContent="";
   showToast(d.message||"Finished SOE export deleted.","success");
