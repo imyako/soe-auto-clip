@@ -784,6 +784,18 @@ class Handler(BaseHTTPRequestHandler):
                 privacy = "private"
             self.send_json(200, {"auto_upload": bool(settings.get("auto_upload", True)), "privacy": privacy})
             return
+        if parsed.path == "/api/music/trends":
+            from soe_music_trends import get_chart
+            query = urllib.parse.parse_qs(parsed.query)
+            country = str(query.get("country", ["US"])[0]).upper()
+            period = str(query.get("period", ["daily"])[0]).lower()
+            force = query.get("refresh", ["0"])[0] == "1"
+            chart = get_chart(country=country, period=period, force=force)
+            self.send_json(200, chart)
+            return
+        if parsed.path == "/api/youtube/oauth-client":
+            self.send_json(200, {"configured": YOUTUBE_CLIENT_FILE.is_file()})
+            return
         if parsed.path == "/api/music/settings":
             preferences = load_json(REVIEW_DIR / "preferences.json", {})
             try:
@@ -797,7 +809,10 @@ class Handler(BaseHTTPRequestHandler):
                 1 for item in music_root.iterdir()
                 if item.is_file() and item.suffix.lower() in extensions
             ) if music_root.exists() else 0
-            self.send_json(200, {"volume": volume, "track_count": track_count})
+            mode = str(preferences.get("music_mode", "shorts_library"))
+            if mode not in {"shorts_library", "local", "original"}:
+                mode = "shorts_library"
+            self.send_json(200, {"volume": volume, "track_count": track_count, "mode": mode})
             return
         if parsed.path == "/api/status":
             auth = auth_data()
@@ -844,7 +859,9 @@ class Handler(BaseHTTPRequestHandler):
                                 "platform": record.get("source_platform", "Local"),
                                 "title": record.get("source_title", "")
                             },
-                            "folder": manifest.parent.name
+                            "folder": manifest.parent.name,
+                            "style_tags": record.get("style_tags") or [],
+                            "transcript": record.get("transcript") or ""
                         })
             outputs.sort(key=lambda x: Path(x.get("path") or "").stat().st_mtime if Path(x.get("path") or "").is_file() else 0, reverse=True)
             self.send_json(200, {"clips": outputs[:100]})
@@ -927,6 +944,21 @@ class Handler(BaseHTTPRequestHandler):
             })
             self.send_json(200, {"auth_url": "https://id.twitch.tv/oauth2/authorize?" + query})
             return
+        if path == "/api/youtube/oauth-client":
+            raw_client = data.get("client_json")
+            if not isinstance(raw_client, str):
+                self.send_json(400, {"error": "Choose your downloaded Google OAuth Desktop JSON file first."})
+                return
+            try:
+                from soe_youtube_uploader import save_oauth_client_json
+                save_oauth_client_json(raw_client, YOUTUBE_CLIENT_FILE)
+            except Exception as exc:
+                self.send_json(400, {"error": str(exc)[:300]})
+                return
+            YOUTUBE_CONNECT_REQUEST.set()
+            set_state(youtube_upload_status="Google OAuth client saved locally. Opening Google sign-in…")
+            self.send_json(200, {"ok": True, "configured": True, "message": "OAuth file saved locally. Google sign-in is starting."})
+            return
         if path == "/api/youtube/connect":
             if not YOUTUBE_CLIENT_FILE.is_file() and not YOUTUBE_TOKEN_FILE.is_file():
                 self.send_json(400, {
@@ -949,6 +981,24 @@ class Handler(BaseHTTPRequestHandler):
             ))
             self.send_json(200, {"ok": True, **settings})
             return
+        if path == "/api/music/recommendations":
+            from soe_music_trends import get_chart, recommend_songs
+            tags = data.get("style_tags") if isinstance(data.get("style_tags"), list) else []
+            transcript = str(data.get("transcript") or "")[:4000]
+            chart = get_chart(
+                country=str(data.get("country") or "US").upper(),
+                period=str(data.get("period") or "daily").lower(),
+                force=bool(data.get("refresh", False))
+            )
+            picks = recommend_songs(chart.get("songs", []), tags, transcript, limit=5)
+            self.send_json(200, {
+                "recommendations": picks,
+                "chart_url": chart.get("chart_url"),
+                "updated_at": chart.get("updated_at"),
+                "warning": chart.get("warning"),
+                "stale": bool(chart.get("stale")),
+            })
+            return
         if path == "/api/music/settings":
             try:
                 volume = float(data.get("volume", 0.14))
@@ -958,10 +1008,15 @@ class Handler(BaseHTTPRequestHandler):
             if not 0.0 <= volume <= 0.5:
                 self.send_json(400, {"error": "Music volume must be between 0 and 0.5."})
                 return
+            mode = str(data.get("mode") or "shorts_library")
+            if mode not in {"shorts_library", "local", "original"}:
+                self.send_json(400, {"error": "Choose Shorts audio library, local music, or original instrumental."})
+                return
             preferences = load_json(REVIEW_DIR / "preferences.json", {})
             preferences["music_volume"] = round(volume, 3)
+            preferences["music_mode"] = mode
             save_json(REVIEW_DIR / "preferences.json", preferences)
-            self.send_json(200, {"ok": True, "volume": round(volume, 3)})
+            self.send_json(200, {"ok": True, "volume": round(volume, 3), "mode": mode})
             return
         if path == "/api/scan":
             if SCAN_MUTEX.locked():
