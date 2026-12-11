@@ -35,11 +35,11 @@ The GitHub Actions release workflow builds:
 - `SOE-Updater.exe`: checks for and installs the latest checksum-verified release.
 - `SOE-Setup.exe`: the one-file Windows installer, including the Rust core, FFmpeg, FFprobe and yt-dlp.
 
-The workflow compiles the Rust core with Cargo, embeds it inside the one-file SOE.exe with PyInstaller, and builds Apple Silicon and Intel macOS app bundles. Desktop releases bundle yt-dlp and a pinned, SHA-256-verified Deno runtime. A successful complete Windows/macOS build removes superseded automated build releases while preserving semantic-version releases.
+The workflow compiles the Rust core with Cargo, embeds it inside the one-file SOE.exe with PyInstaller, and builds an Apple Silicon macOS app bundle. Intel Macs are not supported. Desktop releases bundle yt-dlp and a pinned, SHA-256-verified Deno runtime. A successful complete Windows/macOS build removes superseded automated build releases while preserving semantic-version releases.
 
 ## Runtime data and credentials
 
-SOE keeps editable settings, credentials, queues, downloads, and finished clips under `%LOCALAPPDATA%\\YaKo\\SOE`. Never commit `review_data/`, OAuth client JSON, OAuth tokens, private media, generated clips, or local music files.
+SOE keeps editable settings, credentials, queues, and downloads under `%LOCALAPPDATA%\\YaKo\\SOE`. Finished clips are exported separately; see the [architecture guide](ARCHITECTURE.md) for runtime paths. Never commit `review_data/`, OAuth client JSON, OAuth tokens, private media, generated clips, or local music files.
 
 ## Debugging
 

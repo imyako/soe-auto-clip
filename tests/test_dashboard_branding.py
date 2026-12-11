@@ -49,7 +49,7 @@ class DashboardBrandingTests(unittest.TestCase):
     def test_readme_uses_only_existing_static_brand_assets(self) -> None:
         readme = (ROOT / "README.md").read_text(encoding="utf-8")
         referenced = re.findall(r'src="(assets/[^"]+\.svg)"', readme)
-        self.assertGreaterEqual(len(referenced), 5)
+        self.assertEqual(referenced, ["assets/soe-mark.svg", "assets/soe-studio-preview.svg"])
         for relative in referenced:
             asset = ROOT / relative
             self.assertTrue(asset.is_file(), f"Missing README artwork: {relative}")
