@@ -20,7 +20,7 @@ class MusicSelectionTests(unittest.TestCase):
             prefs = Path(folder) / "preferences.json"
             prefs.write_text('{"music_mode": "download_popular_songs"}', encoding="utf-8")
             with patch.object(factory, "PREFERENCES_FILE", prefs):
-                self.assertEqual(factory.configured_music_mode(), "shorts_library")
+                self.assertEqual(factory.configured_music_mode(), "original")
 
     def test_no_tracks_returns_none(self) -> None:
         with tempfile.TemporaryDirectory() as folder:
