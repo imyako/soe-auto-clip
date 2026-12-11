@@ -1,4 +1,4 @@
-name: Build SOE desktop app (Windows + macOS)
+name: Build SOE desktop app (Windows + Apple Silicon macOS)
 
 on:
   push:
@@ -293,7 +293,7 @@ jobs:
           SOE — Stream Optimization Engine desktop builds
 
           Windows: download SOE-Setup.exe and run it. The installer includes SOE, FFmpeg, FFprobe, yt-dlp, and Deno.
-          macOS: download the matching Apple Silicon (arm64) or Intel (x64) ZIP, extract it, and move SOE.app to Applications. The app bundles yt-dlp and Deno for public YouTube discovery.
+          macOS: download the Apple Silicon (arm64) ZIP, extract it, and move SOE.app to Applications. Intel Macs are not supported. The app bundles yt-dlp and Deno for public YouTube discovery.
           This page is kept to the latest complete Windows/macOS stable build. SHA-256 checksum files accompany each package.
           '@
           $notesPath = Join-Path $env:RUNNER_TEMP "soe-release-notes.md"
@@ -317,8 +317,6 @@ jobs:
         include:
           - runner: macos-15
             arch: arm64
-          - runner: macos-15-intel
-            arch: x64
     runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@v7
@@ -393,17 +391,12 @@ jobs:
           # Pin Deno for reproducible YouTube challenge solving on both macOS architectures.
           DENO_VERSION="v2.9.9"
           DENO_ARCH="aarch64"
-          if [ "${{ matrix.arch }}" = "x64" ]; then DENO_ARCH="x86_64"; fi
           DENO_ASSET="deno-$DENO_ARCH-apple-darwin"
           DENO_ZIP="$RUNNER_TEMP/$DENO_ASSET.zip"
           DENO_URL="https://github.com/denoland/deno/releases/download/$DENO_VERSION/$DENO_ASSET.zip"
           curl --fail --location --retry 3 "$DENO_URL" --output "$DENO_ZIP"
-          # SHA-256 values are pinned from the official GitHub release asset metadata.
-          if [ "$DENO_ARCH" = "aarch64" ]; then
-            EXPECTED_DENO_HASH="09a92f9c78ae8f6215631156dd5585f038aa81f9e20d185d6f8a7dcfe925e17f"
-          else
-            EXPECTED_DENO_HASH="a9b39ef1fb1839eb3a5c37573f3967ce43be4ea0cc0592cacec7a924b2f9e6cb"
-          fi
+          # SHA-256 pinned from the official Apple Silicon release asset metadata.
+          EXPECTED_DENO_HASH="09a92f9c78ae8f6215631156dd5585f038aa81f9e20d185d6f8a7dcfe925e17f"
           ACTUAL_DENO_HASH="$(shasum -a 256 "$DENO_ZIP" | awk '{print $1}')"
           if [ "$EXPECTED_DENO_HASH" != "$ACTUAL_DENO_HASH" ]; then
             echo "Deno SHA-256 verification failed. Expected $EXPECTED_DENO_HASH; got $ACTUAL_DENO_HASH."
@@ -486,7 +479,7 @@ jobs:
             echo "current=false" >> "$GITHUB_OUTPUT"
             echo "Skipping release finalization for stale build $EVENT_SHA; main is $MAIN_SHA."
           fi
-      - name: Publish the complete Windows and macOS release
+      - name: Publish the complete Windows and Apple Silicon macOS release
         if: ${{ github.event_name != 'workflow_run' || steps.gate.outputs.current == 'true' }}
         env:
           GH_TOKEN: ${{ github.token }}
@@ -495,7 +488,7 @@ jobs:
         run: |
           set -euo pipefail
           assets="$(gh release view "$CURRENT_TAG" --repo "$REPOSITORY" --json assets --jq '[.assets[].name] | sort | join(",")')"
-          for required in "SOE-Setup.exe" "SOE-Setup.exe.sha256" "SOE-macOS-arm64.zip" "SOE-macOS-arm64.zip.sha256" "SOE-macOS-x64.zip" "SOE-macOS-x64.zip.sha256"; do
+          for required in "SOE-Setup.exe" "SOE-Setup.exe.sha256" "SOE-macOS-arm64.zip" "SOE-macOS-arm64.zip.sha256"; do
             if [[ ",$assets," != *",$required,"* ]]; then
               echo "Release $CURRENT_TAG is missing required asset: $required"
               exit 1
