@@ -387,6 +387,102 @@ fn read_json_stdin() -> Result<Value, String> {
 }
 
 
+fn audio_profile_wav(path: &Path) -> Result<Value, String> {
+    let bytes = fs::read(path)
+        .map_err(|error| format!("cannot read WAV {}: {error}", path.display()))?;
+    if bytes.len() < 12 || &bytes[0..4] != b"RIFF" || &bytes[8..12] != b"WAVE" {
+        return Err(format!("not a RIFF/WAVE file: {}", path.display()));
+    }
+
+    let mut offset = 12usize;
+    let mut format: Option<(u16, u16, u32, u16)> = None;
+    let mut pcm_data: Option<&[u8]> = None;
+    while offset + 8 <= bytes.len() {
+        let chunk_id = &bytes[offset..offset + 4];
+        let chunk_len = u32::from_le_bytes(bytes[offset + 4..offset + 8].try_into().unwrap()) as usize;
+        let chunk_start = offset + 8;
+        let chunk_end = chunk_start.checked_add(chunk_len)
+            .filter(|end| *end <= bytes.len())
+            .ok_or_else(|| format!("truncated WAV chunk in {}", path.display()))?;
+        if chunk_id == b"fmt " {
+            if chunk_len < 16 {
+                return Err("WAV format chunk is shorter than 16 bytes".to_string());
+            }
+            let format_tag = u16::from_le_bytes(bytes[chunk_start..chunk_start + 2].try_into().unwrap());
+            let channels = u16::from_le_bytes(bytes[chunk_start + 2..chunk_start + 4].try_into().unwrap());
+            let sample_rate = u32::from_le_bytes(bytes[chunk_start + 4..chunk_start + 8].try_into().unwrap());
+            let bits_per_sample = u16::from_le_bytes(bytes[chunk_start + 14..chunk_start + 16].try_into().unwrap());
+            format = Some((format_tag, channels, sample_rate, bits_per_sample));
+        } else if chunk_id == b"data" {
+            pcm_data = Some(&bytes[chunk_start..chunk_end]);
+        }
+        offset = chunk_end + (chunk_len & 1);
+    }
+
+    let (format_tag, channels, sample_rate, bits_per_sample) =
+        format.ok_or_else(|| "WAV is missing its format chunk".to_string())?;
+    if format_tag != 1 || bits_per_sample != 16 {
+        return Err(format!(
+            "audio-profile supports PCM 16-bit WAV only (format {format_tag}, {bits_per_sample} bits)"
+        ));
+    }
+    if channels == 0 || sample_rate == 0 {
+        return Err("WAV has invalid channel or sample-rate metadata".to_string());
+    }
+    let data = pcm_data.ok_or_else(|| "WAV is missing its audio data chunk".to_string())?;
+    let bytes_per_frame = channels as usize * 2;
+    let total_frames = data.len() / bytes_per_frame;
+    let frames_per_window = sample_rate as usize;
+    if total_frames == 0 || frames_per_window == 0 {
+        return Ok(json!({"rms": [], "peak": [], "p90": 0.0}));
+    }
+
+    let mut rms_values: Vec<f64> = Vec::new();
+    let mut peak_values: Vec<f64> = Vec::new();
+    let mut frame_start = 0usize;
+    while frame_start < total_frames {
+        let frame_end = (frame_start + frames_per_window).min(total_frames);
+        let mut square_sum = 0.0_f64;
+        let mut peak = 0_i32;
+        let mut sample_count = 0usize;
+        for frame_index in frame_start..frame_end {
+            let mut channel_sum = 0_i64;
+            for channel in 0..channels as usize {
+                let sample_offset = frame_index * bytes_per_frame + channel * 2;
+                let sample = i16::from_le_bytes([
+                    data[sample_offset],
+                    data[sample_offset + 1],
+                ]);
+                channel_sum += sample as i64;
+            }
+            // Match the previous NumPy path: average channels, then quantize to int16.
+            let mono_sample = (channel_sum as f64 / channels as f64) as i16;
+            let value = mono_sample as f64;
+            square_sum += value * value;
+            peak = peak.max((mono_sample as i32).abs());
+            sample_count += 1;
+        }
+        if sample_count > 0 {
+            rms_values.push((square_sum / sample_count as f64).sqrt());
+            peak_values.push(peak as f64);
+        }
+        frame_start = frame_end;
+    }
+
+    let mut sorted = rms_values.clone();
+    sorted.sort_by(|left, right| left.total_cmp(right));
+    let p90 = if sorted.is_empty() {
+        0.0
+    } else {
+        let position = 0.9 * (sorted.len() - 1) as f64;
+        let lower = position.floor() as usize;
+        let upper = position.ceil() as usize;
+        let fraction = position - lower as f64;
+        sorted[lower] * (1.0 - fraction) + sorted[upper] * fraction
+    };
+    Ok(json!({"rms": rms_values, "peak": peak_values, "p90": p90}))
+}
+
 fn run_ffmpeg(input: &Value) -> Result<Value, String> {
     let args = input.get("args").and_then(Value::as_array)
         .ok_or_else(|| "run-ffmpeg expects an args array".to_string())?;
@@ -415,7 +511,7 @@ fn run_ffmpeg(input: &Value) -> Result<Value, String> {
 fn run() -> Result<(), String> {
     let mut arguments = env::args_os().skip(1);
     let command = arguments.next().ok_or_else(||
-        "usage: soe-core --version | scan-files <directory> <extension...> | probe-media <file> | score-candidates (JSON on stdin) | build-candidate-windows (JSON on stdin) | run-ffmpeg (JSON on stdin)".to_string())?;
+        "usage: soe-core --version | scan-files <directory> <extension...> | probe-media <file> | audio-profile <wav> | score-candidates (JSON on stdin) | build-candidate-windows (JSON on stdin) | run-ffmpeg (JSON on stdin)".to_string())?;
 
     if command == OsStr::new("--version") {
         println!("{{\"engine\":\"SOE Core\",\"version\":\"0.3.0\"}}");
@@ -426,6 +522,13 @@ fn run() -> Result<(), String> {
             .ok_or_else(|| "probe-media requires a file path".to_string())?;
         let json = probe_media(&path)?;
         print!("{json}");
+        return Ok(());
+    }
+    if command == OsStr::new("audio-profile") {
+        let path = arguments.next().map(PathBuf::from)
+            .ok_or_else(|| "audio-profile requires a WAV file path".to_string())?;
+        let profile = audio_profile_wav(&path)?;
+        println!("{profile}");
         return Ok(());
     }
     if command == OsStr::new("score-candidates") {
@@ -447,7 +550,7 @@ fn run() -> Result<(), String> {
         return Ok(());
     }
     if command != OsStr::new("scan-files") {
-        return Err("unknown command; expected scan-files, probe-media, score-candidates, build-candidate-windows, run-ffmpeg, or --version".to_string());
+        return Err("unknown command; expected scan-files, probe-media, audio-profile, score-candidates, build-candidate-windows, run-ffmpeg, or --version".to_string());
     }
 
     let directory = arguments.next().map(PathBuf::from)
@@ -473,7 +576,7 @@ fn main() {
 
 #[cfg(test)]
 mod tests {
-    use super::{build_candidate_windows, probe_media, run_ffmpeg, scan_media_files, score_candidates};
+    use super::{audio_profile_wav, build_candidate_windows, probe_media, run_ffmpeg, scan_media_files, score_candidates};
     use std::fs;
     use std::path::PathBuf;
     use std::time::{SystemTime, UNIX_EPOCH};
@@ -562,6 +665,47 @@ mod tests {
             "audio_profile": {"rms": [], "p90": 0.0}
         });
         assert!(build_candidate_windows(&input).unwrap_err().contains("ordered by start time"));
+    }
+
+    #[test]
+    fn audio_profile_reads_pcm16_wav_in_one_second_windows() {
+        let root = temporary_directory();
+        let path = root.join("audio.wav");
+        let samples: [i16; 8] = [1000, 1000, 1000, 1000, 0, -2000, 0, 2000];
+        let data = samples.iter().flat_map(|sample| sample.to_le_bytes()).collect::<Vec<_>>();
+        let mut wav = Vec::new();
+        wav.extend_from_slice(b"RIFF");
+        let riff_size = 4 + 8 + 16 + 8 + data.len() as u32;
+        wav.extend_from_slice(&riff_size.to_le_bytes());
+        wav.extend_from_slice(b"WAVE");
+        wav.extend_from_slice(b"fmt ");
+        wav.extend_from_slice(&16u32.to_le_bytes());
+        wav.extend_from_slice(&1u16.to_le_bytes());
+        wav.extend_from_slice(&1u16.to_le_bytes());
+        wav.extend_from_slice(&4u32.to_le_bytes());
+        wav.extend_from_slice(&8u32.to_le_bytes());
+        wav.extend_from_slice(&2u16.to_le_bytes());
+        wav.extend_from_slice(&16u16.to_le_bytes());
+        wav.extend_from_slice(b"data");
+        wav.extend_from_slice(&(data.len() as u32).to_le_bytes());
+        wav.extend_from_slice(&data);
+        fs::write(&path, wav).unwrap();
+
+        let profile = audio_profile_wav(&path).unwrap();
+        assert_eq!(profile["rms"].as_array().unwrap().len(), 2);
+        assert!((profile["rms"][0].as_f64().unwrap() - 1000.0).abs() < 0.01);
+        assert_eq!(profile["peak"][1], 2000.0);
+        assert!(profile["p90"].as_f64().unwrap() > 1300.0);
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn audio_profile_rejects_non_wav_data() {
+        let root = temporary_directory();
+        let path = root.join("invalid.wav");
+        fs::write(&path, b"not a wave file").unwrap();
+        assert!(audio_profile_wav(&path).unwrap_err().contains("RIFF/WAVE"));
+        fs::remove_dir_all(root).unwrap();
     }
 
     #[test]
