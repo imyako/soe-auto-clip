@@ -32,6 +32,13 @@ class ReleasePackagingTests(unittest.TestCase):
         self.assertIn('cp "$DENO_EXTRACT/deno" "$APP_MACOS/tools/deno"', workflow)
         self.assertIn('chmod +x "$APP_MACOS/tools/yt-dlp" "$APP_MACOS/tools/deno"', workflow)
 
+    def test_macos_release_smoke_tests_bundled_youtube_search(self) -> None:
+        workflow = (ROOT / ".github" / "workflows" / "release.yml").read_text(encoding="utf-8")
+        self.assertIn('ytsearch3:GTA 6 gameplay', workflow)
+        self.assertIn('--js-runtimes "deno:$APP_MACOS/tools/deno"', workflow)
+        self.assertIn("metadata-only YouTube discovery smoke test", workflow)
+        self.assertIn("Bundled yt-dlp + Deno YouTube smoke test returned no search entries", workflow)
+
     def test_mac_setup_documents_manual_scan_and_diagnostics(self) -> None:
         setup = (ROOT / "docs" / "MACOS_SETUP.md").read_text(encoding="utf-8")
         self.assertIn("Opening SOE does not start a scan", setup)
