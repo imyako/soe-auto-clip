@@ -14,9 +14,12 @@ class ReleasePackagingTests(unittest.TestCase):
         self.assertIn("DENO_ARCH=\"aarch64\"", workflow)
         self.assertIn('deno-$DENO_ARCH-apple-darwin', workflow)
         self.assertIn("deno-x86_64-pc-windows-msvc", workflow)
-        self.assertIn("DENO_HASH", workflow)
-        self.assertIn("expectedDenoHash", workflow)
-        self.assertIn("test \"$EXPECTED_DENO_HASH\" = \"$ACTUAL_DENO_HASH\"", workflow)
+        self.assertIn('efdeb5d780faba02b4af2dddaaae6b360c188f97f0e43774df56e0240b7aeade', workflow)
+        self.assertIn('09a92f9c78ae8f6215631156dd5585f038aa81f9e20d185d6f8a7dcfe925e17f', workflow)
+        self.assertIn('a9b39ef1fb1839eb3a5c37573f3967ce43be4ea0cc0592cacec7a924b2f9e6cb', workflow)
+        self.assertIn('if ($expectedDenoHash -ne $actualDenoHash)', workflow)
+        self.assertIn('if [ "$EXPECTED_DENO_HASH" != "$ACTUAL_DENO_HASH" ]', workflow)
+        self.assertNotIn('.sha256sum', workflow)
 
     def test_installer_and_macos_bundle_include_deno(self) -> None:
         installer = (ROOT / "installer" / "SOE.iss").read_text(encoding="utf-8")
