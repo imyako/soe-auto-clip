@@ -1,0 +1,113 @@
+from __future__ import annotations
+
+import argparse
+import json
+import time
+from pathlib import Path
+from typing import Any
+
+ROOT = Path(__file__).resolve().parent
+REVIEW_DIR = ROOT / "review_data"
+QUEUE_DIR = ROOT / "upload_queue"
+TOKEN_FILE = REVIEW_DIR / "youtube_token.json"
+CLIENT_FILE = ROOT / "youtube_client_secret.json"
+SCOPES = ["https://www.googleapis.com/auth/youtube.upload"]
+
+
+def youtube_service():
+    try:
+        from google.auth.transport.requests import Request
+        from google.oauth2.credentials import Credentials
+        from google_auth_oauthlib.flow import InstalledAppFlow
+        from googleapiclient.discovery import build
+    except ImportError as exc:
+        raise RuntimeError(
+            "YouTube upload dependencies missing. Install requirements-youtube.txt."
+        ) from exc
+
+    REVIEW_DIR.mkdir(parents=True, exist_ok=True)
+    creds = None
+    if TOKEN_FILE.exists():
+        creds = Credentials.from_authorized_user_file(str(TOKEN_FILE), SCOPES)
+    if creds and creds.expired and creds.refresh_token:
+        creds.refresh(Request())
+    if not creds or not creds.valid:
+        if not CLIENT_FILE.exists():
+            raise RuntimeError(
+                "Missing youtube_client_secret.json. Create a Google OAuth Desktop app "
+                "and place its downloaded JSON file beside this script."
+            )
+        flow = InstalledAppFlow.from_client_secrets_file(str(CLIENT_FILE), SCOPES)
+        creds = flow.run_local_server(port=0, open_browser=True)
+        TOKEN_FILE.write_text(creds.to_json(), encoding="utf-8")
+    return build("youtube", "v3", credentials=creds)
+
+
+def upload_one(service, item: dict[str, Any], privacy: str) -> str:
+    from googleapiclient.http import MediaFileUpload
+
+    path = Path(str(item.get("file", ""))).expanduser()
+    if not path.is_file():
+        raise FileNotFoundError(f"Queued video not found: {path}")
+    title = str(item.get("title") or path.stem.replace("_", " "))[:100]
+    description = str(item.get("description") or (
+        "Edited gaming highlight. Music and source material should be used only "
+        "when you have the necessary rights and permissions."
+    ))[:5000]
+    body = {
+        "snippet": {
+            "title": title,
+            "description": description,
+            "tags": item.get("tags") or ["gaming", "shorts"],
+            "categoryId": str(item.get("category_id") or "20")
+        },
+        "status": {
+            "privacyStatus": privacy,
+            "selfDeclaredMadeForKids": False
+        }
+    }
+    media = MediaFileUpload(str(path), chunksize=-1, resumable=True)
+    request = service.videos().insert(part="snippet,status", body=body, media_body=media)
+    response = None
+    while response is None:
+        _status, response = request.next_chunk()
+        if _status:
+            print(f"Upload progress: {int(_status.progress() * 100)}%")
+    video_id = response["id"]
+    return f"https://www.youtube.com/watch?v={video_id}"
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description="SOE YouTube upload queue")
+    parser.add_argument("--watch", action="store_true", help="Keep watching upload_queue for new approved JSON jobs.")
+    parser.add_argument("--privacy", choices=["private", "unlisted", "public"], default="private")
+    parser.add_argument("--once", action="store_true", help="Upload queued jobs once and exit.")
+    args = parser.parse_args()
+
+    QUEUE_DIR.mkdir(parents=True, exist_ok=True)
+    print(f"SOE YouTube uploader | privacy={args.privacy}")
+    print("Only files with a matching .json job in upload_queue are uploaded.")
+    print("First run opens Google sign-in and requests YouTube upload permission.")
+    done: set[str] = set()
+    while True:
+        service = youtube_service()
+        jobs = sorted(QUEUE_DIR.glob("*.json"))
+        for job in jobs:
+            if str(job.resolve()) in done:
+                continue
+            try:
+                item = json.loads(job.read_text(encoding="utf-8"))
+                url = upload_one(service, item, args.privacy)
+                job.rename(job.with_suffix(".uploaded.json"))
+                print(f"Uploaded: {url}")
+            except Exception as exc:
+                print(f"Upload failed for {job.name}: {exc}")
+                done.add(str(job.resolve()))
+        if args.once or not args.watch:
+            break
+        time.sleep(10)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
