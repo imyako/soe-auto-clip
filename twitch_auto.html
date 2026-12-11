@@ -208,6 +208,7 @@ async function loadMusicSettings(){
   el("musicInfo").textContent=d.mode==="shorts_library"
    ?"Shorts Audio Picker mode: SOE will not bake a song into the clip. "+(d.track_count||0)+" optional local track(s) found."
    :(d.mode==="local"?(d.track_count||0)+" local track(s) available.":"Original instrumentals will be generated automatically.");
+  await loadOutputs();
  }catch(e){el("musicInfo").textContent="Could not load music settings: "+e.message}
 }
 async function saveMusicSettings(){
@@ -286,7 +287,10 @@ async function loadOutputs(){
    const tags=encodeURIComponent(JSON.stringify(c.style_tags||[]));
    const clipId=encodeURIComponent(String(c.clip_id||""));
    const inputId="ytlink_"+String(c.clip_id||"").replace(/[^A-Za-z0-9_-]/g,"");
-   return `<div class="clip" style="margin:8px 0"><b>${esc(c.name)}</b><div class="meta">${esc(c.source?.platform||"source")} · score ${esc(c.score??"—")}/100 · tags: ${esc((c.style_tags||[]).join(", ")||"none")}</div><div class="actionrow"><button onclick="clipFeedback('keep','${tags}','${clipId}')">Keep this style</button><button onclick="clipFeedback('reject','${tags}','${clipId}')">Not this style</button></div><div class="actionrow" style="margin-top:8px"><input id="${esc(inputId)}" type="text" placeholder="Paste your published YouTube URL or video ID" aria-label="YouTube video URL or ID" style="flex:1;min-width:190px;margin:0"><button onclick="linkYoutubeVideo('${clipId}')">Link YouTube video</button></div></div>`;
+   const manualShortsLink=el("musicMode").value==="shorts_library"
+    ?`<div class="actionrow" style="margin-top:8px"><input id="${esc(inputId)}" type="text" placeholder="Published YouTube URL or video ID" aria-label="YouTube video URL or ID" style="flex:1;min-width:190px;margin:0"><button onclick="linkYoutubeVideo('${clipId}')">Link published Short</button></div>`
+    :"";
+   return `<div class="clip" style="margin:8px 0"><b>${esc(c.name)}</b><div class="meta">${esc(c.source?.platform||"source")} · score ${esc(c.score??"—")}/100 · tags: ${esc((c.style_tags||[]).join(", ")||"none")}</div><div class="actionrow"><button onclick="clipFeedback('keep','${tags}','${clipId}')">Keep this style</button><button onclick="clipFeedback('reject','${tags}','${clipId}')">Not this style</button></div>${manualShortsLink}</div>`;
   }).join(""):"No processed outputs yet. SOE writes edited videos to the clips folder.";
  }catch(e){el("outputs").textContent="Could not read finished clips from the local backend. The edited files remain in the clips folder."}
 }
