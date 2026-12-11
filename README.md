@@ -116,7 +116,7 @@ macOS packages are currently unsigned/not notarized with a Developer ID. The fir
 
 ## Rolling back a Windows release
 
-Previous GitHub releases are retained rather than deleted. Before installing an older version, open SOE → **Updates and rollback**, turn off automatic Windows updates, and save the setting. Then open [all releases](https://github.com/imyako/soe-auto-clip/releases), download the earlier `SOE-Setup.exe`, and install it. Keep automatic updates paused while using that version; turn them back on when ready to upgrade.
+Previous GitHub releases are retained rather than deleted. Before installing an older version, open SOE → **Updates and rollback**, turn off automatic Windows updates, and save the setting. Then open [all releases](https://github.com/imyako/soe-auto-clip/releases), download the earlier `SOE-Setup.exe`, and install it. Launch it with **SOE Auto-Clip (No update check)** from the Start Menu; this opens `SOE.exe` directly instead of running the version-checking launcher. The normal shortcut resumes the update check when you are ready to upgrade.
 
 ## Dashboard setup
 
