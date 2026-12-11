@@ -222,6 +222,41 @@ class UploadQueueTests(unittest.TestCase):
                 messages
             )
 
+    def test_saved_client_and_pending_jobs_do_not_open_google_until_connect_clicked(self) -> None:
+        class StopWorker(Exception):
+            pass
+
+        class IdleEvent:
+            def is_set(self) -> bool:
+                return False
+            def clear(self) -> None:
+                return None
+            def wait(self, timeout: float | None = None) -> bool:
+                raise StopWorker()
+
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            queue = root / "upload_queue"
+            queue.mkdir()
+            (queue / "one.json").write_text(json.dumps({
+                "clip_id": "clip-12345678", "file": str(root / "finished.mp4"), "title": "Test clip",
+            }), encoding="utf-8")
+            client_file = root / "youtube_client_secret.json"
+            client_file.write_text("saved desktop client", encoding="utf-8")
+            token_file = root / "youtube_token.json"
+            messages: list[str] = []
+            with (
+                patch.object(uploader, "QUEUE_DIR", queue),
+                patch.object(uploader, "CLIENT_FILE", client_file),
+                patch.object(uploader, "TOKEN_FILE", token_file),
+                patch.object(uploader, "load_upload_settings", return_value={"auto_upload": True, "privacy": "private", "music_mode": "original"}),
+                patch.object(uploader, "youtube_service") as service,
+            ):
+                with self.assertRaises(StopWorker):
+                    uploader.upload_queue_worker(messages.append, connect_event=IdleEvent())
+            service.assert_not_called()
+            self.assertTrue(any("click Connect saved Google account" in message for message in messages))
+
     def test_google_oauth_desktop_json_validation(self) -> None:
         valid = {
             "installed": {

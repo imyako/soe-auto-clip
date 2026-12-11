@@ -47,6 +47,11 @@ class DashboardApiSmokeTests(unittest.TestCase):
         self.assertIn('id="scan"', html)
         self.assertIn('id="testYoutube"', html)
         self.assertIn("Scanning starts only when you press Scan", html)
+        self.assertIn('data-view-button="studio"', html)
+        self.assertIn('data-view-button="discover"', html)
+        self.assertIn('class="studio-library-rail"', html)
+        self.assertIn('class="studio-player-column"', html)
+        self.assertIn('class="studio-inspector"', html)
 
     def test_health_endpoint_reports_runtime_contract(self) -> None:
         status, payload = self.get_json("/api/health")

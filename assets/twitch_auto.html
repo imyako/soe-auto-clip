@@ -166,6 +166,7 @@ section.panel[data-view="studio"]{padding:18px}
 footer{max-width:none;margin:0;padding:18px 26px 25px 250px;border-top:1px solid #251d2d;background:#0b0910;color:#82778e;font-size:10px}
 @media(max-width:1260px){.studio-workspace{grid-template-columns:minmax(190px,.7fr) minmax(0,1.3fr)}.studio-inspector{position:static;grid-column:1/-1;max-height:none}.studio-inspector .inspector-block{display:inline-block;vertical-align:top;width:48%;margin-right:1%}}
 @media(max-width:900px){.app-shell{grid-template-columns:1fr}.side-nav{position:relative;top:auto;height:auto;padding:10px 14px;border-right:0;border-bottom:1px solid #282130}.side-brand,.nav-label,.side-spacer,.side-status{display:none}.nav-menu{display:flex;gap:6px;overflow-x:auto}.nav-item{width:auto;flex:none;padding:10px 12px}.nav-item span:last-child{white-space:nowrap}main.app-main{padding:19px 16px 32px}.studio-workspace{grid-template-columns:210px minmax(0,1fr)}footer{padding:17px 18px}}
+@media(prefers-reduced-motion:reduce){*,*::before,*::after{scroll-behavior:auto!important;transition:none!important;animation:none!important}}
 @media(max-width:680px){header{height:60px;padding:0 12px}.app-shell{min-height:calc(100vh - 60px)}.side-nav{padding:8px}.nav-menu{gap:4px}.nav-item{padding:9px 10px;font-size:10px}.nav-icon{font-size:14px;width:15px}main.app-main{padding:13px 10px 25px}.hero{align-items:flex-start;flex-direction:column;padding:17px;margin-bottom:13px}.hero-actions{width:100%;align-items:flex-start}.hero .actionrow{width:100%}.hero .actionrow button{flex:1}.grid{grid-template-columns:1fr;gap:11px}section.panel{padding:15px}.studio-section-heading{align-items:flex-start;flex-direction:column}.studio-workspace{grid-template-columns:1fr}.studio-library-rail{order:2}.studio-player-column{order:1}.studio-inspector{order:3}.studio-clip-rail{grid-template-columns:repeat(2,minmax(0,1fr));max-height:280px}.studio-viewer{min-height:340px}.studio-player{height:min(57vh,520px)}.studio-empty{min-height:330px}footer{padding:16px 12px}.review-actions button{font-size:10px}}
 </style>
 </head><body>
@@ -188,7 +189,7 @@ footer{max-width:none;margin:0;padding:18px 26px 25px 250px;border-top:1px solid
  </aside>
  <main class="app-main">
   <div class="hero">
-   <div class="hero-copy"><div class="hero-kicker" id="viewKicker">SOE WORKSPACE / 01</div><h1 id="viewTitle">Editor Studio</h1><p id="viewDescription">Review your finished edits, inspect the AI decisions, and choose what stays in your library.</p></div>
+   <div class="hero-copy"><div class="hero-kicker" id="viewKicker">SOE WORKSPACE / 01</div><h1 id="viewTitle">Editor Studio</h1><p id="viewDescription">Review finished edits and inspect AI decisions. Scanning starts only when you press Scan.</p></div>
    <div class="hero-actions"><div class="scan-state"><span class="scan-state-dot"></span><span>Manual scan mode</span></div><div class="actionrow"><button class="primary" id="scan" onclick="scan()">⌕&nbsp; Scan for moments</button><button id="cancel" onclick="cancelScan()" disabled>Cancel</button></div></div>
   </div>
   <div class="grid" id="workspaceGrid">
@@ -239,14 +240,14 @@ footer{max-width:none;margin:0;padding:18px 26px 25px 250px;border-top:1px solid
   <div class="oauth-step"><span class="step-number">1</span><div><b>Create or select a Google Cloud project.</b> Enable <b>YouTube Data API v3</b> in the API Library. <a href="https://console.cloud.google.com/apis/library/youtube.googleapis.com" target="_blank" rel="noopener">Open YouTube Data API v3 ↗</a></div></div>
   <div class="oauth-step"><span class="step-number">2</span><div><b>Configure Google Auth Platform.</b> For an External app in Testing, add your Google account under Audience → Test users. <a href="https://console.cloud.google.com/auth/audience" target="_blank" rel="noopener">Open Audience settings ↗</a></div></div>
   <div class="oauth-step"><span class="step-number">3</span><div><b>Create the correct client.</b> Open Clients → Create client → choose <b>Desktop app</b> → Create → Download JSON. Do not choose Web application. <a href="https://console.cloud.google.com/auth/clients" target="_blank" rel="noopener">Open OAuth Clients ↗</a></div></div>
-  <div class="oauth-step"><span class="step-number">4</span><div><b>Import that JSON below.</b> SOE checks the file locally, saves it in your SOE user-data folder, and starts Google sign-in. You never need to rename it or move it into the install folder.</div></div>
+  <div class="oauth-step"><span class="step-number">4</span><div><b>Import the JSON once.</b> SOE saves it locally. Then click <b>Connect saved Google account</b> when you choose to sign in. SOE never opens Google automatically at startup, and you do not need to import this file again.</div></div>
  </div>
  <div id="oauthDrop" class="oauth-drop" role="button" tabindex="0" aria-label="Choose or drop Google OAuth Desktop JSON file">
   <strong>Drop your Google OAuth JSON here</strong><span>or click to browse · Desktop app JSON · max 64 KB</span>
  </div>
  <input id="googleOAuthFile" type="file" accept=".json,application/json" hidden>
  <div class="status" id="oauthFileInfo" aria-live="polite">No Google client file selected yet. Your JSON stays on this device and is sent only to SOE's local service.</div>
- <div class="actionrow"><button class="primary" id="connectYoutube" onclick="connectYoutube(this)" disabled>Validate, import &amp; connect Google</button></div>
+ <div class="actionrow"><button class="primary" id="connectYoutube" onclick="connectYoutube(this)" disabled>Validate &amp; save Google JSON</button></div>
  <div class="small">Google may show an unverified-app warning while your OAuth project is in Testing. Continue only with the project and account you created. Do not share your JSON or your SOE review_data folder.</div>
 </section>
 <section class="panel" id="musicPanel" data-view="audio">
@@ -403,31 +404,37 @@ async function inspectGoogleOAuthFile(file){
  }catch(error){info.textContent="File check failed: "+error.message;return false}
 }
 async function connectYoutube(trigger){
- const button=trigger||el("connectYoutube");const originalLabel=button.textContent;button.disabled=true;button.textContent="Importing & connecting…";
+ const button=trigger||el("connectYoutube");const originalLabel=button.textContent;
+ button.disabled=true;button.textContent=button.id==="connectYoutube"?"Saving JSON…":"Opening Google…";
  try{
-  const file=el("googleOAuthFile").files?.[0];
   let r,d;
-  if(file){
-   if(validatedOAuthFile!==file||!validatedOAuthJson){if(!await inspectGoogleOAuthFile(file))throw new Error("Fix the selected JSON file before connecting.");}
+  if(button.id==="connectYoutube"){
+   const file=el("googleOAuthFile").files?.[0];
+   if(!file)throw new Error("Choose the Google Desktop OAuth JSON file first.");
+   if(validatedOAuthFile!==file||!validatedOAuthJson){
+    if(!await inspectGoogleOAuthFile(file))throw new Error("Fix the selected JSON file before importing.");
+   }
    r=await fetch("/api/youtube/oauth-client",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({client_json:validatedOAuthJson})});
    d=await r.json();if(!r.ok)throw new Error(d.error||"Could not save Google OAuth file");
-   el("oauthFileInfo").textContent="✓ "+file.name+" imported into SOE's local user-data folder. Starting Google sign-in…";
+   el("oauthFileInfo").textContent="✓ "+file.name+" saved in SOE's local user-data folder. One-time import complete. Use Connect saved Google account when you want to sign in; SOE will reuse this file on future launches.";
    el("connectYoutubeQuick").disabled=false;
-  }else{
-   r=await fetch("/api/youtube/connect",{method:"POST",headers:{"Content-Type":"application/json"},body:"{}"});
-   d=await r.json();if(!r.ok)throw new Error(d.error||"Import a Desktop app JSON file first.");
-   el("oauthFileInfo").textContent="Using the Google OAuth file already saved locally. Starting Google sign-in…";
+   el("uploadInfo").textContent="Google Desktop OAuth JSON is saved. No browser was opened. Click Connect saved Google account when ready.";
+   showToast("Google OAuth file saved once. No sign-in window was opened.","success");
+   return;
   }
-  el("uploadInfo").textContent=d.message||"Google sign-in requested. Your browser should open shortly.";
-  showToast(d.message||"Google sign-in request was sent to SOE.","success");
-
- }catch(e){el("uploadInfo").textContent=e.message}
+  r=await fetch("/api/youtube/connect",{method:"POST",headers:{"Content-Type":"application/json"},body:"{}"});
+  d=await r.json();if(!r.ok)throw new Error(d.error||"Import a Desktop app JSON file first.");
+  el("oauthFileInfo").textContent="Using the saved Google OAuth file. Your browser opens only because you clicked Connect.";
+  el("uploadInfo").textContent=d.message||"Google sign-in request sent.";
+  showToast(d.message||"Google sign-in request sent.","success");
+ }catch(e){el("uploadInfo").textContent=e.message;showToast(e.message,"error")}
  finally{
   button.textContent=originalLabel;
   if(button.id==="connectYoutube")button.disabled=!validatedOAuthFile||!validatedOAuthJson;
   else button.disabled=false;
  }
 }
+
 async function loadGoogleOAuthStatus(){
  try{
   const r=await fetch("/api/youtube/oauth-client",{cache:"no-store"});const d=await r.json();
@@ -571,11 +578,23 @@ async function scan(){
  catch(e){el("status").textContent=e.message;el("scan").disabled=false;el("cancel").disabled=true;el("scan").textContent="Scan now"}
 }
 async function cancelScan(){
- el("cancel").disabled=true;el("cancel").textContent="Cancelling…";
- try{const r=await fetch("/api/cancel",{method:"POST",headers:{"Content-Type":"application/json"},body:"{}"});const d=await r.json();if(!r.ok)throw new Error(d.error||"Cancel request failed");el("status").textContent=d.message||"Cancellation requested."}
- catch(e){el("status").textContent="Could not cancel: "+e.message}
+ el("cancel").disabled=true;el("cancel").textContent="Stopping scan…";el("scan").disabled=true;
+ try{
+  const r=await fetch("/api/cancel",{method:"POST",headers:{"Content-Type":"application/json"},body:"{}"});
+  const d=await r.json();if(!r.ok)throw new Error(d.error||"Cancel request failed");
+  el("status").textContent=d.message||"Stopping the active scan…";
+  for(let attempt=0;attempt<40;attempt++){
+   const statusResponse=await fetch("/api/status",{cache:"no-store"});
+   const statusData=await statusResponse.json();
+   const state=statusData.state||{};
+   if(!statusResponse.ok)break;
+   if(!["running","searching","downloading","processing","cancelling"].includes(state.status))break;
+   await new Promise(resolve=>setTimeout(resolve,250));
+  }
+ }catch(e){el("status").textContent="Could not cancel: "+e.message}
  finally{el("cancel").textContent="Cancel scan";await refreshStatus()}
 }
+
 async function refreshHealth(){
  try{
   const r=await fetch("/api/health",{cache:"no-store"});const d=await r.json();if(!r.ok)throw new Error(d.error||"Setup check failed");
@@ -627,7 +646,7 @@ async function refreshStatus(){
 
 
   const discovery=s.state.youtube_discovery_diagnostics||{};
-  const discoverySummary=Object.keys(discovery).length ? "\nYouTube discovery: "+(discovery.queries||0)+" successful queries, "+(discovery.failed_queries||0)+" failed · "+(discovery.entries_seen||0)+" raw entries · "+(discovery.accepted||0)+" eligible GTA VI candidates · "+(discovery.invalid_id||0)+" invalid IDs · "+(discovery.duration_filtered||0)+" duration-filtered · "+(discovery.title_filtered||0)+" title-filtered." : "";
+  const discoverySummary=Object.keys(discovery).length ? "\nYouTube discovery: "+(discovery.queries||0)+" successful queries, "+(discovery.failed_queries||0)+" failed · "+(discovery.entries_seen||0)+" raw entries · "+(discovery.accepted||0)+" eligible GTA VI candidates · "+(discovery.invalid_id||0)+" invalid IDs · "+(discovery.duration_filtered||0)+" duration-filtered · "+(discovery.title_filtered||0)+" title-filtered · "+(discovery.stale_filtered||0)+" older than 30 days · "+(discovery.missing_date_filtered||0)+" without upload dates." : "";
   el("status").textContent=`${s.state.message}\n\nPublic videos/clips found: ${s.state.found||0}\nDownloaded: ${s.state.downloaded||0}\nEdited: ${s.state.processed||0}${discoverySummary}\nTwitch: ${s.connected?"connected (optional source)":"not connected (optional)"}\nLast updated: ${s.state.updated_at?new Date(s.state.updated_at).toLocaleString():"—"}${s.state.errors?.length?"\n\nNotes:\n"+s.state.errors.join("\n"):""}`;
   const activeScan=["running","searching","downloading","processing","cancelling"].includes(s.state.status);
   el("scan").disabled=activeScan;
@@ -861,14 +880,19 @@ function loadAccentColor(){
 async function searchVideos(){
  const query=el("researchQuery").value.trim();
  if(query.length<2){showToast("Enter at least two characters for video research.","warning");return}
- const panel=el("researchResults");panel.innerHTML='<div class="status">Searching YouTube metadata…</div>';
+ const panel=el("researchResults");
+ const button=document.querySelector('button[onclick="searchVideos()"]');
+ if(button){button.disabled=true;button.textContent="Searching…"}
+ panel.innerHTML='<div class="status">Searching the newest GTA VI uploads (last 30 days)…</div>';
  try{
   const r=await fetch("/api/search",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({query,sort_by:el("researchSort").value})});
   const d=await r.json();if(!r.ok)throw new Error(d.error||"Video search failed");
-  panel.innerHTML=(d.results||[]).slice(0,12).map(item=>'<div class="feature-card"><b>'+esc(item.title||"Untitled")+'</b><p>'+esc(item.creator||"Creator")+' · '+compact(item.views||0)+' views · '+Math.round(Number(item.duration)||0)+' sec · '+esc(item.published_at||"Date unavailable")+'</p><p>Observed velocity: '+esc(item.views_per_hour??"Unavailable")+' views/hour · Evidence score: '+esc(item.trend_score??"—")+'</p><p><a target="_blank" rel="noopener" href="'+esc(item.url||"#")+'">Open source ↗</a></p></div>').join("")||'<div class="status">No matching videos were found.</div>';
-  el("researchStatus").textContent=d.message||"Research completed.";
+  panel.innerHTML=(d.results||[]).slice(0,12).map(item=>'<div class="feature-card"><b>'+esc(item.title||"Untitled")+'</b><p>'+esc(item.creator||"Creator")+' · '+compact(item.views||0)+' views · '+Math.round(Number(item.duration)||0)+' sec · '+esc(item.published_at||"Date unavailable")+'</p><p>Observed velocity: '+esc(item.views_per_hour??"Unavailable")+' views/hour · Evidence score: '+esc(item.trend_score??"—")+'</p><p><a target="_blank" rel="noopener" href="'+esc(item.url||"#")+'">Open source ↗</a></p></div>').join("")||'<div class="status">No matching recent GTA VI uploads were found in the last 30 days.</div>';
+  el("researchStatus").textContent=d.message||"Recent-video research completed.";
  }catch(e){panel.textContent="Search failed: "+e.message;el("researchStatus").textContent="Search failed."}
+ finally{if(button){button.disabled=false;button.textContent="Search videos"}}
 }
+
 async function loadTrendReport(){
  const target=el("trendReport");target.innerHTML='<div class="status">Analyzing observed source clusters…</div>';
  try{

@@ -54,12 +54,11 @@ def save_oauth_client_json(raw: str, destination: Path | None = None) -> Path:
     return target
 
 
-def youtube_credentials():
-    """Return locally stored OAuth credentials with all required scopes."""
+def youtube_credentials(*, interactive: bool = False):
+    """Reuse local credentials silently; open Google only after explicit Connect."""
     try:
         from google.auth.transport.requests import Request
         from google.oauth2.credentials import Credentials
-        from google_auth_oauthlib.flow import InstalledAppFlow
     except ImportError as exc:
         raise RuntimeError(
             "YouTube upload/Analytics dependencies missing. Install requirements-youtube.txt."
@@ -73,43 +72,61 @@ def youtube_credentials():
         except (OSError, ValueError, json.JSONDecodeError):
             creds = None
 
-    # Existing tokens may have upload-only permission. Do not silently skip
-    # analytics or pretend that an upload token grants read access.
     if creds and not creds.has_scopes(SCOPES):
-        print("Saved Google authorization is missing YouTube read access; requesting updated consent.")
+        if not interactive:
+            raise RuntimeError(
+                "Saved Google authorization needs updated YouTube read permission. "
+                "Click Connect saved Google account in SOE to approve it once."
+            )
         creds = None
 
     if creds and creds.expired and creds.refresh_token:
         try:
             creds.refresh(Request())
         except Exception as exc:
-            print(f"Saved YouTube authorization could not refresh ({exc}); starting channel sign-in again.")
+            if not interactive:
+                raise RuntimeError(
+                    "The saved Google session could not refresh automatically. "
+                    "Click Connect saved Google account in SOE to sign in again."
+                ) from exc
             creds = None
 
     if not creds or not creds.valid:
-        if not CLIENT_FILE.exists():
+        if not interactive:
+            if not CLIENT_FILE.is_file():
+                raise RuntimeError(
+                    "Google Desktop OAuth is not connected yet. Import the JSON once, "
+                    "then click Connect saved Google account. SOE will not open Google by itself."
+                )
+            raise RuntimeError(
+                "Google Desktop OAuth is saved but this channel is not connected. "
+                "Click Connect saved Google account in SOE to sign in."
+            )
+        if not CLIENT_FILE.is_file():
             raise RuntimeError(
                 "No Google OAuth Desktop client is saved. Import the downloaded JSON "
-                "in SOE's YouTube publishing panel, then connect your channel."
+                "in SOE's YouTube publishing panel first."
             )
+        from google_auth_oauthlib.flow import InstalledAppFlow
         flow = InstalledAppFlow.from_client_secrets_file(str(CLIENT_FILE), SCOPES)
-        # Explicit consent is needed when the app adds the read-only scope.
         creds = flow.run_local_server(port=0, open_browser=True, prompt="consent")
         if not creds.has_scopes(SCOPES):
             raise RuntimeError("Google did not grant all requested YouTube permissions.")
+
     TOKEN_FILE.write_text(creds.to_json(), encoding="utf-8")
     return creds
 
 
-def youtube_service():
+def youtube_service(*, interactive: bool = False):
     from googleapiclient.discovery import build
-    return build("youtube", "v3", credentials=youtube_credentials())
+    return build("youtube", "v3", credentials=youtube_credentials(interactive=interactive))
 
 
-def youtube_analytics_service():
-    """Build the YouTube Analytics v2 service with the same local OAuth grant."""
+def youtube_analytics_service(*, interactive: bool = False):
+    """Build YouTube Analytics using the same locally saved OAuth grant."""
     from googleapiclient.discovery import build
-    return build("youtubeAnalytics", "v2", credentials=youtube_credentials())
+    return build("youtubeAnalytics", "v2", credentials=youtube_credentials(interactive=interactive))
+
 
 def upload_one(service, item: dict[str, Any], privacy: str) -> str:
     from googleapiclient.http import MediaFileUpload
@@ -274,8 +291,11 @@ def upload_queue_worker(status_callback=None, connect_event=None) -> None:
             else:
                 time.sleep(5)
             continue
-        if not CLIENT_FILE.is_file() and not TOKEN_FILE.is_file():
-            report("Waiting for a Google OAuth Desktop JSON import in SOE. Use the YouTube publishing setup panel to add it.")
+        if not TOKEN_FILE.is_file() and not connect_requested:
+            if CLIENT_FILE.is_file():
+                report("Google OAuth JSON is saved. Click Connect saved Google account once to authorize this channel.")
+            else:
+                report("Waiting for a Google OAuth Desktop JSON import in SOE. Import it once, then click Connect saved Google account.")
             if connect_event:
                 connect_event.wait(15)
             else:
@@ -283,7 +303,7 @@ def upload_queue_worker(status_callback=None, connect_event=None) -> None:
             continue
 
         try:
-            service = youtube_service()
+            service = youtube_service(interactive=connect_requested)
         except Exception as exc:
             report(f"YouTube authorization/setup needed: {str(exc)[:260]}")
             if connect_event:

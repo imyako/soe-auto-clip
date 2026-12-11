@@ -5,13 +5,81 @@ import json
 import os
 import re
 import shutil
+import signal
 import subprocess
 import sys
 from functools import lru_cache
 from pathlib import Path
-from typing import Any, Iterable
+from typing import Any, Callable, Iterable
 
 from soe_paths import SOURCE_ROOT
+
+
+_CANCEL_CHECKER: Callable[[], bool] | None = None
+_PROCESS_OBSERVER: Callable[[subprocess.Popen | None], None] | None = None
+
+
+def configure_process_control(*, cancel_checker=None, process_observer=None) -> None:
+    """Connect long-running media commands to the desktop scan's cancel control."""
+    global _CANCEL_CHECKER, _PROCESS_OBSERVER
+    _CANCEL_CHECKER = cancel_checker
+    _PROCESS_OBSERVER = process_observer
+
+
+def _stop_command_tree(proc: subprocess.Popen) -> None:
+    if proc.poll() is not None:
+        return
+    try:
+        if os.name == "nt":
+            subprocess.run(["taskkill", "/PID", str(proc.pid), "/T", "/F"],
+                           capture_output=True, timeout=4, check=False)
+        else:
+            os.killpg(proc.pid, signal.SIGTERM)
+            try:
+                proc.wait(timeout=1)
+            except subprocess.TimeoutExpired:
+                os.killpg(proc.pid, signal.SIGKILL)
+    except Exception:
+        try: proc.kill()
+        except Exception: pass
+
+
+def _run_observed_command(args: list[str], *, cwd=None, input_text=None) -> subprocess.CompletedProcess[str]:
+    """Run FFmpeg/Rust commands in a process group and poll the scan cancel signal."""
+    options: dict[str, Any] = {}
+    if os.name == "nt":
+        options["creationflags"] = (
+            getattr(subprocess, "CREATE_NO_WINDOW", 0)
+            | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
+        )
+    else:
+        options["start_new_session"] = True
+    proc = subprocess.Popen(
+        args, cwd=str(cwd) if cwd else None,
+        stdin=subprocess.PIPE if input_text is not None else subprocess.DEVNULL,
+        stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+        encoding="utf-8", errors="replace", **options,
+    )
+    if _PROCESS_OBSERVER:
+        try: _PROCESS_OBSERVER(proc)
+        except Exception: pass
+    pending_input = input_text
+    try:
+        while True:
+            if _CANCEL_CHECKER and _CANCEL_CHECKER():
+                _stop_command_tree(proc)
+                try: proc.communicate(timeout=2)
+                except Exception: pass
+                raise InterruptedError("Scan cancelled by user.")
+            try:
+                stdout, stderr = proc.communicate(input=pending_input, timeout=0.25)
+                return subprocess.CompletedProcess(args, proc.returncode, stdout, stderr)
+            except subprocess.TimeoutExpired:
+                pending_input = None
+    finally:
+        if _PROCESS_OBSERVER:
+            try: _PROCESS_OBSERVER(None)
+            except Exception: pass
 
 
 def _engine_filename() -> str:
@@ -451,25 +519,35 @@ def run_ffmpeg_command(
                 "cwd": str(Path(cwd).expanduser().resolve()) if cwd else None,
             }
             try:
-                result = subprocess.run(
-                    [str(native), "run-ffmpeg"],
-                    input=json.dumps(payload, ensure_ascii=False),
-                    capture_output=True, text=True,
-                    encoding="utf-8", errors="replace", timeout=None,
-                    creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0) if os.name == "nt" else 0,
-                )
+                native_command = [str(native), "run-ffmpeg"]
+                if _CANCEL_CHECKER is None:
+                    result = subprocess.run(
+                        native_command,
+                        input=json.dumps(payload, ensure_ascii=False),
+                        capture_output=True, text=True,
+                        encoding="utf-8", errors="replace", timeout=None,
+                        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0) if os.name == "nt" else 0,
+                    )
+                else:
+                    result = _run_observed_command(
+                        native_command, input_text=json.dumps(payload, ensure_ascii=False)
+                    )
                 if result.returncode == 0:
                     details = json.loads(result.stdout)
                     returncode = int(details["returncode"])
                     stdout = str(details.get("stdout") or "")
                     stderr = str(details.get("stderr") or "")
                     return subprocess.CompletedProcess(args, returncode, stdout, stderr)
+            except InterruptedError:
+                raise
             except (
                 OSError, subprocess.SubprocessError, json.JSONDecodeError,
                 KeyError, TypeError, ValueError,
             ):
                 pass
 
+    if _CANCEL_CHECKER is not None:
+        return _run_observed_command(args, cwd=cwd)
     options = {"creationflags": getattr(subprocess, "CREATE_NO_WINDOW", 0)} if os.name == "nt" else {}
     return subprocess.run(
         args, cwd=str(cwd) if cwd else None,

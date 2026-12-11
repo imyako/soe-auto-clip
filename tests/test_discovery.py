@@ -4,6 +4,7 @@ import json
 import subprocess
 import tempfile
 import unittest
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from unittest.mock import patch
 
@@ -35,7 +36,7 @@ class DiscoveryTests(unittest.TestCase):
         args = run.call_args.args[0]
         self.assertIn('--js-runtimes', args)
         self.assertIn('deno:/app/tools/deno', args)
-        self.assertIn('ytsearchdate15:GTA 6 funny moments', args)
+        self.assertIn(f'ytsearchdate{backend.YT_RESULTS_PER_QUERY}:GTA 6 funny moments', args)
         self.assertNotIn('--ignore-errors', args)
         self.assertNotIn('--no-warnings', args)
 
@@ -84,6 +85,37 @@ class DiscoveryTests(unittest.TestCase):
         self.assertEqual(diagnostics['title_filtered'], 1)
         self.assertEqual(diagnostics['invalid_id'], 1)
         self.assertEqual(diagnostics['accepted'], 1)
+        self.assertEqual(diagnostics['stale_filtered'], 0)
+        self.assertEqual(diagnostics['missing_date_filtered'], 2)
+
+    def test_search_excludes_uploads_older_than_thirty_days_and_missing_dates(self):
+        recent_date = datetime.now(timezone.utc).strftime("%Y%m%d")
+        stale_date = (datetime.now(timezone.utc) - timedelta(days=45)).strftime("%Y%m%d")
+        entries = [
+            {"id": "abcdefghijk", "title": "GTA 6 new gameplay moment", "duration": 42, "view_count": 1000, "upload_date": recent_date},
+            {"id": "lmnopqrstuv", "title": "GTA 6 old gameplay moment", "duration": 35, "view_count": 90000, "upload_date": stale_date},
+            {"id": "zyxwvutsrqp", "title": "GTA 6 undated gameplay moment", "duration": 35, "view_count": 5000},
+        ]
+        completed = subprocess.CompletedProcess(["yt-dlp"], 0, json.dumps({"entries": entries}), "")
+        with (
+            patch.object(backend, "yt_dlp_command", return_value=["yt-dlp"]),
+            patch.object(backend, "youtube_runtime_args", return_value=["--js-runtimes", "deno:/app/tools/deno"]),
+            patch.object(backend, "run_cancellable", return_value=completed),
+        ):
+            results, diagnostics = backend.search_youtube_with_diagnostics("GTA 6 gameplay", sort_by="date")
+        self.assertEqual([item["external_id"] for item in results], ["abcdefghijk"])
+        self.assertEqual(diagnostics["stale_filtered"], 1)
+        self.assertEqual(diagnostics["missing_date_filtered"], 1)
+
+    def test_cancelled_query_stops_discovery_before_next_search(self):
+        with (
+            patch.object(backend, "YT_DISCOVERY_QUERIES", ["first recent query", "second recent query"]),
+            patch.object(backend, "search_youtube_with_diagnostics", side_effect=InterruptedError("Scan cancelled by user.")) as search,
+            patch.object(backend, "set_state"),
+        ):
+            with self.assertRaisesRegex(InterruptedError, "cancelled"):
+                backend.discover_youtube_videos()
+        self.assertEqual(search.call_count, 1)
 
     def test_all_empty_searches_leave_a_visible_diagnostic(self):
         prior = dict(backend.STATE)

@@ -8,6 +8,7 @@ import os
 import re
 import secrets
 import shutil
+import signal
 import subprocess
 import sys
 import threading
@@ -28,7 +29,7 @@ from soe_automation import (
 )
 
 from soe_paths import CLIPS_ROOT, ROOT, SOURCE_ROOT, TOOLS_ROOT
-from soe_core import engine_status, scan_media_files
+from soe_core import configure_process_control, engine_status, scan_media_files
 REVIEW_DIR = ROOT / "review_data"
 SETTINGS_FILE = REVIEW_DIR / "twitch_settings.json"
 AUTH_FILE = REVIEW_DIR / "twitch_auth.json"
@@ -39,23 +40,21 @@ PORT = 8766
 REDIRECT_URI = f"http://localhost:{PORT}/twitch/callback"
 MAX_DOWNLOADS_PER_SCAN = 12
 YT_MAX_DOWNLOADS_PER_SCAN = 3
-YT_RESULTS_PER_QUERY = 15
+YT_RESULTS_PER_QUERY = 10
 YT_MAX_SOURCE_SECONDS = 20 * 60
+MAX_YOUTUBE_AGE_DAYS = 30
 YT_DOWNLOAD_ROOT = ROOT / "downloads" / "YouTube"
 UPLOAD_QUEUE_DIR = ROOT / "upload_queue"
 YT_ARCHIVE_FILE = REVIEW_DIR / "youtube_download_archive.json"
 YT_DISCOVERY_QUERIES = [
-    "GTA 6 gameplay highlights recent",
+    "GTA 6 gameplay highlights this week",
     "GTA 6 funny moments and streamer reactions",
-    "Grand Theft Auto VI creator highlights",
-    "GTA 6 police chases and unexpected escapes",
+    "GTA VI creator gameplay clips",
+    "GTA 6 police chases and unexpected moments",
     "GTA 6 fails chaos and unexpected moments",
-    "GTA VI roleplay stream highlights",
-    "GTA 6 missions and heist gameplay highlights",
-    "GTA 6 secrets discoveries and easter eggs",
-    "Grand Theft Auto VI best clips this week",
-    "GTA 6 live stream best moments reactions",
+    "GTA 6 missions discoveries and secrets gameplay",
 ]
+SCAN_DAYS = 7]
 SCAN_DAYS = 7
 LOCK = threading.Lock()
 SCAN_MUTEX = threading.Lock()
@@ -63,6 +62,8 @@ SCAN_RUNNING = False
 CANCEL_FILE = REVIEW_DIR / "soe_cancel.flag"
 ACTIVE_PROCESS: subprocess.Popen | None = None
 PROCESS_LOCK = threading.Lock()
+SCAN_FINISHED = threading.Event()
+SCAN_FINISHED.set()
 PENDING: dict[str, Any] = {}
 YOUTUBE_CONNECT_REQUEST = threading.Event()
 YOUTUBE_CLIENT_FILE = ROOT / "youtube_client_secret.json"
@@ -104,20 +105,36 @@ def stop_process_tree(proc: subprocess.Popen) -> None:
         return
     try:
         if os.name == "nt":
-            subprocess.run(["taskkill", "/PID", str(proc.pid), "/T", "/F"], capture_output=True, timeout=8)
+            subprocess.run(["taskkill", "/PID", str(proc.pid), "/T", "/F"],
+                           capture_output=True, timeout=4, check=False)
         else:
-            proc.terminate()
-            try: proc.wait(timeout=5)
-            except subprocess.TimeoutExpired: proc.kill()
+            os.killpg(proc.pid, signal.SIGTERM)
+            try:
+                proc.wait(timeout=1)
+            except subprocess.TimeoutExpired:
+                os.killpg(proc.pid, signal.SIGKILL)
     except Exception:
         try: proc.kill()
         except Exception: pass
 
 
+def observe_active_process(proc: subprocess.Popen | None) -> None:
+    global ACTIVE_PROCESS
+    with PROCESS_LOCK:
+        ACTIVE_PROCESS = proc
+
+
+configure_process_control(cancel_checker=cancel_requested, process_observer=observe_active_process)
+
+
+def run_cancellable(args: list[str], timeout: int) -> subprocess.CompletedProcess:
 def run_cancellable(args: list[str], timeout: int) -> subprocess.CompletedProcess:
     global ACTIVE_PROCESS
     raise_if_cancelled()
-    process_options = {"creationflags": getattr(subprocess, "CREATE_NO_WINDOW", 0)} if os.name == "nt" else {}
+    process_options = (
+        {"creationflags": getattr(subprocess, "CREATE_NO_WINDOW", 0) | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)}
+        if os.name == "nt" else {"start_new_session": True}
+    )
     proc = subprocess.Popen(
         args, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
         text=True, encoding="utf-8", errors="replace", **process_options
@@ -138,7 +155,9 @@ def run_cancellable(args: list[str], timeout: int) -> subprocess.CompletedProces
                 except Exception: pass
                 raise TimeoutError(f"yt-dlp exceeded its {timeout}-second limit.")
             try:
-                stdout, stderr = proc.communicate(timeout=min(0.4, remaining))
+                stdout, stderr = proc.communicate(timeout=min(0.25, remaining))
+                if cancel_requested():
+                    raise InterruptedError("Scan cancelled by user.")
                 return subprocess.CompletedProcess(args, proc.returncode, stdout, stderr)
             except subprocess.TimeoutExpired:
                 continue
@@ -479,9 +498,9 @@ def search_youtube_with_diagnostics(
     command = yt_dlp_command() + youtube_runtime_args() + [
         "--skip-download", "--dump-single-json",
         "--quiet", "--no-progress",
-        "--no-playlist", "--socket-timeout", "20", search_url
+        "--no-playlist", "--socket-timeout", "12", search_url
     ]
-    result = run_cancellable(command, timeout=75)
+    result = run_cancellable(command, timeout=45)
     raw = (result.stdout or "").strip()
     if not raw and result.returncode != 0:
         raise RuntimeError(
@@ -525,6 +544,7 @@ def search_youtube_with_diagnostics(
 
     found: list[dict[str, Any]] = []
     invalid_id = duration_filtered = title_filtered = 0
+    stale_filtered = missing_date_filtered = 0
     for entry in entries:
         if not isinstance(entry, dict):
             invalid_id += 1
@@ -541,6 +561,13 @@ def search_youtube_with_diagnostics(
             duration_filtered += 1
             continue
         published = parse_youtube_upload_date(entry.get("upload_date"))
+        if published is None:
+            missing_date_filtered += 1
+            continue
+        upload_age = datetime.now(timezone.utc) - published
+        if upload_age > timedelta(days=MAX_YOUTUBE_AGE_DAYS) or upload_age < -timedelta(days=1):
+            stale_filtered += 1
+            continue
         score, velocity = youtube_trend(entry)
         title = str(entry.get("title") or "Untitled YouTube video")
         if not is_gta6_candidate_title(title):
@@ -571,6 +598,7 @@ def search_youtube_with_diagnostics(
     return found, {
         "entries_seen": len(entries), "invalid_id": invalid_id,
         "duration_filtered": duration_filtered, "title_filtered": title_filtered,
+        "stale_filtered": stale_filtered, "missing_date_filtered": missing_date_filtered,
         "accepted": len(found), "warning": warning,
     }
 
@@ -655,11 +683,12 @@ def discover_youtube_videos() -> list[dict[str, Any]]:
     errors: list[str] = []
     search_totals = {
         "queries": 0, "failed_queries": 0, "entries_seen": 0, "invalid_id": 0,
-        "duration_filtered": 0, "title_filtered": 0, "accepted": 0,
+        "duration_filtered": 0, "title_filtered": 0, "stale_filtered": 0,
+        "missing_date_filtered": 0, "accepted": 0,
     }
-    recent_indexes = {0, 1, 3, 4, 8}
     for index, query in enumerate(YT_DISCOVERY_QUERIES):
-        sort_by = "date" if index in recent_indexes else "relevance"
+        raise_if_cancelled()
+        sort_by = "date"
         set_state(
             status="searching",
             message=f"YouTube search {index + 1}/{len(YT_DISCOVERY_QUERIES)} ({sort_by}): {query}"
@@ -667,12 +696,14 @@ def discover_youtube_videos() -> list[dict[str, Any]]:
         try:
             results, diagnostics = search_youtube_with_diagnostics(query, sort_by=sort_by)
             search_totals["queries"] += 1
-            for key in ("entries_seen", "invalid_id", "duration_filtered", "title_filtered", "accepted"):
+            for key in ("entries_seen", "invalid_id", "duration_filtered", "title_filtered", "stale_filtered", "missing_date_filtered", "accepted"):
                 search_totals[key] += int(diagnostics.get(key) or 0)
             if diagnostics.get("warning"):
                 errors.append(f"YouTube {sort_by} search '{query}': {diagnostics['warning']}")
             for item in results:
                 merge_discovery_result(by_id, item, query)
+        except InterruptedError:
+            raise
         except Exception as exc:
             search_totals["failed_queries"] += 1
             errors.append(f"YouTube {sort_by} search '{query}': {str(exc)[:260]}")
@@ -705,7 +736,9 @@ def discover_youtube_videos() -> list[dict[str, Any]]:
                 f"SOE's GTA VI and 8-second-to-20-minute filters "
                 f"(invalid IDs: {search_totals['invalid_id']}; "
                 f"duration rejected: {search_totals['duration_filtered']}; "
-                f"title rejected: {search_totals['title_filtered']})."
+                f"title rejected: {search_totals['title_filtered']}; "
+                f"older than {MAX_YOUTUBE_AGE_DAYS} days: {search_totals['stale_filtered']}; "
+                f"missing upload date: {search_totals['missing_date_filtered']})."
             )
     with LOCK:
         STATE["youtube_discovery_diagnostics"] = dict(search_totals)
@@ -955,6 +988,7 @@ def scan_and_process() -> None:
     """Discover, download and edit sources with single-run and cancel protection."""
     global SCAN_RUNNING
     if not SCAN_MUTEX.acquire(blocking=False): return
+    SCAN_FINISHED.clear()
     with LOCK: SCAN_RUNNING = True
     errors: list[str] = []
     downloaded = processed = total_found = 0
@@ -1079,6 +1113,7 @@ def scan_and_process() -> None:
         with LOCK: SCAN_RUNNING = False
         CANCEL_FILE.unlink(missing_ok=True)
         SCAN_MUTEX.release()
+        SCAN_FINISHED.set()
 
 
 def scheduler() -> None:
@@ -1941,8 +1976,7 @@ class Handler(BaseHTTPRequestHandler):
             except Exception as exc:
                 self.send_json(400, {"error": str(exc)[:300]})
                 return
-            YOUTUBE_CONNECT_REQUEST.set()
-            message = "Google OAuth client saved on this device. Sign-in was handed to the publishing worker."
+            message = "Google OAuth Desktop JSON saved locally. This is a one-time import; click Connect saved Google account when you are ready to sign in."
             set_state(youtube_upload_status=message, notification={"kind": "info", "message": message})
             self.send_json(200, {"ok": True, "configured": True, "message": message})
             return
@@ -2040,16 +2074,25 @@ class Handler(BaseHTTPRequestHandler):
             self.send_json(202, {"ok": True, "message": "SOE scan started."})
             return
         if path == "/api/cancel":
+            if not SCAN_MUTEX.locked():
+                CANCEL_FILE.unlink(missing_ok=True)
+                self.send_json(200, {"ok": True, "cancelled": False, "message": "No scan is running. You can start a new scan."})
+                return
             CANCEL_FILE.parent.mkdir(parents=True, exist_ok=True)
             CANCEL_FILE.write_text("cancel", encoding="utf-8")
             with LOCK:
-                if SCAN_RUNNING:
-                    STATE["status"] = "cancelling"
-                    STATE["message"] = "Cancellation requested. Stopping the active download or render…"
-                    STATE["cancel_requested"] = True
-            with PROCESS_LOCK: proc = ACTIVE_PROCESS
-            if proc is not None: stop_process_tree(proc)
-            self.send_json(202, {"ok": True, "message": "Cancellation requested."})
+                STATE["status"] = "cancelling"
+                STATE["message"] = "Stopping the active search, download or render…"
+                STATE["cancel_requested"] = True
+            with PROCESS_LOCK:
+                proc = ACTIVE_PROCESS
+            if proc is not None:
+                stop_process_tree(proc)
+            stopped = SCAN_FINISHED.wait(timeout=6)
+            if stopped:
+                self.send_json(200, {"ok": True, "cancelled": True, "message": "Scan cancelled. SOE is ready to scan again."})
+            else:
+                self.send_json(202, {"ok": True, "cancelled": False, "message": "SOE is finishing the current in-memory analysis step. The Scan button will re-enable as soon as it stops."})
             return
         if path == "/api/disconnect":
             try:

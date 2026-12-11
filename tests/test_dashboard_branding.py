@@ -22,12 +22,13 @@ class DashboardBrandingTests(unittest.TestCase):
         self.assertIn('row("JavaScript runtime (Deno)","deno")', script)
         self.assertNotIn('"\\\\n"+row("JavaScript runtime', script)
 
-    def test_scan_is_manual_and_dashboard_has_no_motion_effects(self) -> None:
+    def test_scan_is_manual_and_motion_respects_system_preferences(self) -> None:
         html = (ASSETS / "twitch_auto.html").read_text(encoding="utf-8")
         self.assertIn("Manual Scan is the default", html)
         self.assertNotRegex(html, r"(?i)@keyframes|<animate")
-        self.assertIn("animation:none!important;transition:none!important", html)
+        self.assertIn("@media(prefers-reduced-motion:reduce)", html)
         self.assertNotRegex(html, r"(?i)<video[^>]+autoplay")
+        self.assertIn("Manual scan mode", html)
 
     def test_readme_uses_only_existing_static_brand_assets(self) -> None:
         readme = (ROOT / "README.md").read_text(encoding="utf-8")
