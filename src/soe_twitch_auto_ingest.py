@@ -7,6 +7,7 @@ import mimetypes
 import os
 import re
 import secrets
+import shutil
 import subprocess
 import sys
 import threading
@@ -427,6 +428,29 @@ def youtube_trend(entry: dict[str, Any]) -> tuple[float, float]:
     return round(score, 1), round(velocity, 1)
 
 
+def deno_runtime_path() -> Path | None:
+    """Find SOE's bundled Deno runtime, then a developer-installed runtime."""
+    bundled_names = ("deno.exe", "deno") if os.name == "nt" else ("deno", "deno.exe")
+    for name in bundled_names:
+        bundled = TOOLS_ROOT / name
+        if bundled.is_file() and (os.name == "nt" or os.access(bundled, os.X_OK)):
+            return bundled
+    discovered = shutil.which("deno")
+    return Path(discovered).resolve() if discovered else None
+
+
+def youtube_runtime_args() -> list[str]:
+    """Explicitly give yt-dlp the JavaScript runtime required for YouTube EJS."""
+    runtime = deno_runtime_path()
+    if runtime is None:
+        raise RuntimeError(
+            "YouTube discovery requires the Deno JavaScript runtime for current "
+            "YouTube challenge solving. The bundled runtime is missing. Reinstall "
+            "the latest SOE build; source developers can install Deno 2.3 or newer."
+        )
+    return ["--js-runtimes", f"deno:{runtime}"]
+
+
 def yt_dlp_command() -> list[str]:
     """Use the platform-native bundled yt-dlp executable in packaged builds."""
     bundled_names = ("yt-dlp.exe", "yt-dlp", "yt-dlp_macos") if os.name == "nt" else (
@@ -444,30 +468,47 @@ def yt_dlp_command() -> list[str]:
     return [sys.executable, "-m", "yt_dlp"]
 
 
-def search_youtube(query: str, sort_by: str = "relevance") -> list[dict[str, Any]]:
-    """Search public YouTube metadata with yt-dlp; no account cookies are used."""
+def search_youtube_with_diagnostics(
+    query: str, sort_by: str = "relevance"
+) -> tuple[list[dict[str, Any]], dict[str, int | str | None]]:
+    """Search YouTube and retain enough diagnostics to explain an empty result."""
     if sort_by not in {"relevance", "date"}:
         raise ValueError("YouTube search sort must be relevance or date.")
     prefix = "ytsearchdate" if sort_by == "date" else "ytsearch"
     search_url = f"{prefix}{YT_RESULTS_PER_QUERY}:{query}"
-    command = yt_dlp_command() + [
+    command = yt_dlp_command() + youtube_runtime_args() + [
         "--skip-download", "--dump-single-json",
-        "--no-warnings", "--quiet", "--ignore-errors", "--no-progress",
+        "--quiet", "--no-progress",
         "--no-playlist", "--socket-timeout", "20", search_url
     ]
     result = run_cancellable(command, timeout=75)
-    raw = result.stdout.strip()
+    raw = (result.stdout or "").strip()
+    if not raw and result.returncode != 0:
+        raise RuntimeError(
+            (result.stderr or f"yt-dlp exited with code {result.returncode} and returned no search data.").strip()[-900:]
+        )
     if not raw:
-        if result.returncode != 0:
-            raise RuntimeError((result.stderr or "yt-dlp returned no search data").strip()[-600:])
-        return []
+        return [], {
+            "entries_seen": 0, "invalid_id": 0, "duration_filtered": 0,
+            "title_filtered": 0, "accepted": 0,
+            "warning": (result.stderr or "").strip()[-500:] or None,
+        }
+
+    data: Any = None
+    entries: list[Any] = []
+    parse_warning: str | None = None
     try:
         data = json.loads(raw)
-        entries = data.get("entries", []) if isinstance(data, dict) else []
-        if not entries and isinstance(data, dict) and data.get("id"):
-            entries = [data]
-    except json.JSONDecodeError:
-        entries = []
+        if isinstance(data, dict):
+            raw_entries = data.get("entries", [])
+            if isinstance(raw_entries, list):
+                entries = raw_entries
+            if not entries and data.get("id"):
+                entries = [data]
+        elif isinstance(data, list):
+            entries = data
+    except json.JSONDecodeError as exc:
+        parse_warning = f"Could not parse yt-dlp JSON output: {exc}"
         for line in raw.splitlines():
             try:
                 item = json.loads(line)
@@ -476,21 +517,35 @@ def search_youtube(query: str, sort_by: str = "relevance") -> list[dict[str, Any
             except json.JSONDecodeError:
                 continue
 
+    if not entries and result.returncode != 0:
+        detail = (result.stderr or raw or f"yt-dlp exited with code {result.returncode}.").strip()
+        raise RuntimeError(detail[-900:])
+    if not entries and parse_warning:
+        raise RuntimeError((parse_warning + " Output: " + raw[-500:])[-900:])
+
     found: list[dict[str, Any]] = []
+    invalid_id = duration_filtered = title_filtered = 0
     for entry in entries:
         if not isinstance(entry, dict):
+            invalid_id += 1
             continue
         video_id = str(entry.get("id") or "")
         if not re.fullmatch(r"[A-Za-z0-9_-]{11}", video_id):
+            invalid_id += 1
             continue
-        duration = float(entry.get("duration") or 0)
+        try:
+            duration = float(entry.get("duration") or 0)
+        except (TypeError, ValueError):
+            duration = 0.0
         # SOE is looking for short clips and compact highlight videos, not full-day VODs.
         if duration < 8 or duration > YT_MAX_SOURCE_SECONDS:
+            duration_filtered += 1
             continue
         published = parse_youtube_upload_date(entry.get("upload_date"))
         score, velocity = youtube_trend(entry)
         title = str(entry.get("title") or "Untitled YouTube video")
         if not is_gta6_candidate_title(title):
+            title_filtered += 1
             continue
         url = str(entry.get("webpage_url") or f"https://www.youtube.com/watch?v={video_id}")
         found.append({
@@ -506,7 +561,20 @@ def search_youtube(query: str, sort_by: str = "relevance") -> list[dict[str, Any
             "query": query, "kind": "youtube_auto_discovered",
             "discovered_at": datetime.now(timezone.utc).isoformat()
         })
-    return found
+
+    warning = None
+    if result.returncode != 0:
+        warning = (result.stderr or f"yt-dlp exited with code {result.returncode}.").strip()[-500:]
+    return found, {
+        "entries_seen": len(entries), "invalid_id": invalid_id,
+        "duration_filtered": duration_filtered, "title_filtered": title_filtered,
+        "accepted": len(found), "warning": warning,
+    }
+
+
+def search_youtube(query: str, sort_by: str = "relevance") -> list[dict[str, Any]]:
+    """Search public YouTube metadata with yt-dlp; no account cookies are used."""
+    return search_youtube_with_diagnostics(query, sort_by=sort_by)[0]
 
 
 def discovery_rank_score(item: dict[str, Any]) -> float:
@@ -556,12 +624,22 @@ def discover_youtube_videos() -> list[dict[str, Any]]:
     """Search a broad portfolio with both recent and relevance-ranked queries."""
     by_id: dict[str, dict[str, Any]] = {}
     errors: list[str] = []
+    search_totals = {
+        "queries": 0, "entries_seen": 0, "invalid_id": 0,
+        "duration_filtered": 0, "title_filtered": 0, "accepted": 0,
+    }
     recent_indexes = {0, 1, 3, 4, 8}
     for index, query in enumerate(YT_DISCOVERY_QUERIES):
         sort_by = "date" if index in recent_indexes else "relevance"
         set_state(status="searching", message=f"YouTube search {index + 1}/{len(YT_DISCOVERY_QUERIES)} ({sort_by}): {query}")
         try:
-            for item in search_youtube(query, sort_by=sort_by):
+            results, diagnostics = search_youtube_with_diagnostics(query, sort_by=sort_by)
+            search_totals["queries"] += 1
+            for key in ("entries_seen", "invalid_id", "duration_filtered", "title_filtered", "accepted"):
+                search_totals[key] += int(diagnostics.get(key) or 0)
+            if diagnostics.get("warning"):
+                errors.append(f"YouTube {sort_by} search '{query}': {diagnostics['warning']}")
+            for item in results:
                 merge_discovery_result(by_id, item, query)
         except Exception as exc:
             errors.append(f"YouTube {sort_by} search '{query}': {str(exc)[:220]}")
@@ -580,9 +658,26 @@ def discover_youtube_videos() -> list[dict[str, Any]]:
             continue
         creator_counts[creator] = creator_counts.get(creator, 0) + 1
         diversified.append(item)
-    if errors:
-        with LOCK:
-            STATE["errors"] = (STATE.get("errors") or []) + errors[:5]
+    if not diversified:
+        if search_totals["entries_seen"] == 0:
+            errors.append(
+                f"YouTube discovery returned no search entries across "
+                f"{search_totals['queries']} successful query/queries. "
+                "Check the bundled Deno runtime, yt-dlp version, and internet access. "
+                "SOE no longer treats a silent empty response as a successful scan."
+            )
+        else:
+            errors.append(
+                f"YouTube returned {search_totals['entries_seen']} search entries, but none "
+                f"passed SOE's GTA VI and 8-second-to-20-minute filters "
+                f"(invalid IDs: {search_totals['invalid_id']}; "
+                f"duration rejected: {search_totals['duration_filtered']}; "
+                f"title rejected: {search_totals['title_filtered']})."
+            )
+    with LOCK:
+        STATE["youtube_discovery_diagnostics"] = dict(search_totals)
+        if errors:
+            STATE["errors"] = (STATE.get("errors") or []) + errors[:12]
     return diversified
 
 
@@ -615,8 +710,8 @@ def download_youtube_video(item: dict[str, Any]) -> Path:
     existing = [p for p in existing if p.is_file() and not p.name.endswith((".part", ".ytdl"))]
     if existing and existing[0].stat().st_size > 100_000:
         return existing[0]
-    command = yt_dlp_command() + [
-        "--no-warnings", "--quiet", "--no-progress",
+    command = yt_dlp_command() + youtube_runtime_args() + [
+        "--quiet", "--no-progress",
         "--no-playlist", "--socket-timeout", "20", "--retries", "1", "--fragment-retries", "1",
         "--format", "bv*[height<=1080]+ba/b[height<=1080]/best",
         "--merge-output-format", "mp4", "--max-filesize", "1G",
@@ -851,8 +946,8 @@ def scan_and_process() -> None:
         with LOCK: errors.extend([x for x in (STATE.get("errors") or []) if x not in errors])
         if not youtube_videos and errors:
             raise RuntimeError(
-                "SOE could not complete YouTube discovery. Check the setup status and "
-                "error details below. First issue: " + errors[0][:420]
+                "SOE found no eligible GTA 6 candidates. Discovery diagnostics: "
+                + errors[0][:650]
             )
         update_youtube_reference_feed(youtube_videos)
         total_found = len(youtube_videos)
@@ -1314,6 +1409,7 @@ class Handler(BaseHTTPRequestHandler):
                     ("yt-dlp.exe", "yt-dlp", "yt-dlp_macos") if os.name == "nt"
                     else ("yt-dlp", "yt-dlp_macos", "yt-dlp.exe")
                 ) if (TOOLS_ROOT / name).is_file()), None),
+                "deno": deno_runtime_path(),
                 "ffmpeg": TOOLS_ROOT / "ffmpeg" / ("ffmpeg.exe" if os.name == "nt" else "ffmpeg"),
                 "ffprobe": TOOLS_ROOT / "ffmpeg" / ("ffprobe.exe" if os.name == "nt" else "ffprobe"),
             }
@@ -1322,9 +1418,22 @@ class Handler(BaseHTTPRequestHandler):
                 ready = bool(candidate and candidate.is_file() and (
                     os.name == "nt" or os.access(candidate, os.X_OK)
                 ))
+                version = None
+                if ready and name in {"yt_dlp", "deno"}:
+                    try:
+                        version_result = subprocess.run(
+                            [str(candidate), "--version"], capture_output=True,
+                            text=True, encoding="utf-8", errors="replace", timeout=10,
+                            check=False,
+                        )
+                        if version_result.returncode == 0:
+                            version = (version_result.stdout or "").strip()[:80] or None
+                    except (OSError, subprocess.TimeoutExpired):
+                        version = None
                 tools_status[name] = {
                     "ready": ready,
                     "path": str(candidate) if candidate else None,
+                    "version": version,
                 }
             self.send_json(200, {
                 "platform": sys.platform,
@@ -1334,7 +1443,7 @@ class Handler(BaseHTTPRequestHandler):
                 "tools": tools_status,
                 "core": engine_status(),
                 "first_run_note": (
-                    "SOE is a self-contained Mac app, not a package installer. "
+                    "SOE is a self-contained desktop app. Deno is bundled for current YouTube challenge solving. "
                     "The Whisper speech model downloads automatically when the first clip is edited."
                 ),
             })
@@ -1533,6 +1642,27 @@ class Handler(BaseHTTPRequestHandler):
                 ),
             )
             self.send_json(200, {"ok": True, **settings})
+            return
+        if path == "/api/diagnostics/youtube":
+            try:
+                results, diagnostics = search_youtube_with_diagnostics(
+                    "GTA 6 gameplay highlights", sort_by="relevance"
+                )
+                self.send_json(200, {
+                    "ok": True,
+                    "query": "GTA 6 gameplay highlights",
+                    "candidate_count": len(results),
+                    "titles": [str(item.get("title") or "") for item in results[:5]],
+                    "diagnostics": diagnostics,
+                    "yt_dlp": yt_dlp_command()[0],
+                    "deno": str(deno_runtime_path() or ""),
+                })
+            except Exception as exc:
+                self.send_json(502, {
+                    "ok": False,
+                    "error": f"YouTube discovery test failed: {str(exc)[:650]}",
+                    "deno": str(deno_runtime_path() or ""),
+                })
             return
         if path == "/api/search":
             query = str(data.get("query") or "").strip()
