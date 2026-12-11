@@ -63,6 +63,14 @@ class ReleasePackagingTests(unittest.TestCase):
         self.assertIn("--skip-download", smoke)
         self.assertIn("no usable YouTube search entries", smoke)
 
+    def test_windows_release_uses_github_cli_for_draft_creation(self) -> None:
+        workflow = (ROOT / ".github" / "workflows" / "release.yml").read_text(encoding="utf-8")
+        self.assertIn("gh release create $tag", workflow)
+        self.assertIn('"dist/SOE-Setup.exe"', workflow)
+        self.assertIn('"dist/SOE-Setup.exe.sha256"', workflow)
+        self.assertIn("--draft --latest=false", workflow)
+        self.assertNotIn("softprops/action-gh-release", workflow)
+
     def test_macos_packaged_smoke_reports_logs_before_failing(self) -> None:
         workflow = (ROOT / ".github" / "workflows" / "release.yml").read_text(encoding="utf-8")
         self.assertIn("Smoke-test packaged SOE.app dashboard and bundled tools", workflow)
