@@ -44,7 +44,7 @@
 
 ## P2 — Better editorial intelligence
 
-- [ ] Persist candidate score breakdowns and edit recipes.
+- [x] Persist candidate score breakdowns and edit recipes for each new export.
 - [ ] Add stronger multimodal event understanding and visual action descriptions.
 - [ ] Improve facecam/gameplay crop selection and subtitle-safe layout.
 - [ ] Generate alternate hooks and titles without misleading viewers.
