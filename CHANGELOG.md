@@ -4,7 +4,8 @@ All notable product changes are recorded here.
 
 ## Static YaKo visual refresh
 
-- Replaced animated repository branding with static graphite-and-violet assets.
+- Replaced animated repository branding with static graphite-and-violet assets, including hero, feature strip, Studio preview, and workflow graphics.
+- Keep the Releases page focused on the newest complete Windows/macOS build; superseded automated build releases are removed after a successful current build.
 - Updated the dashboard to a consistent violet accent system and removed motion effects.
 - Made manual scanning explicit in the interface and clarified the first scheduled-run delay.
 - Consolidated update controls and clarified Reject / Delete / Keep clip review actions.
