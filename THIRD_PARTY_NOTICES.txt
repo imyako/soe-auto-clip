@@ -5,6 +5,11 @@ yt-dlp
 - Standalone executable is downloaded from the official yt-dlp GitHub Releases.
 - License: The Unlicense. See the upstream LICENSE file and project page.
 
+Deno JavaScript runtime
+- Project: https://github.com/denoland/deno
+- Pinned Deno v2.9.9 is downloaded from the official Deno GitHub Releases and SHA-256 verified during packaging.
+- License: MIT. Include the upstream license notice when redistributing Deno: https://github.com/denoland/deno/blob/main/LICENSE.md.
+
 FFmpeg and FFprobe
 - Project: https://ffmpeg.org/
 - Windows build source: https://www.gyan.dev/ffmpeg/builds/
