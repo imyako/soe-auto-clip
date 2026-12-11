@@ -284,7 +284,7 @@ def upload_queue_worker(status_callback=None, connect_event=None) -> None:
         jobs = sorted(QUEUE_DIR.glob("*.json"))
         connect_requested = bool(connect_event and connect_event.is_set())
         destination_owner = youtube_destination_owner()
-        if settings["auto_upload"] and destination_owner == "upload_post":
+        if destination_owner == "upload_post":
             if jobs:
                 report(
                     f"{len(jobs)} clip(s) held from native YouTube upload: "
