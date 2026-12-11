@@ -1,0 +1,851 @@
+from __future__ import annotations
+
+import base64
+import hashlib
+import json
+import os
+import re
+import secrets
+import subprocess
+import sys
+import threading
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+import webbrowser
+from datetime import datetime, timedelta, timezone
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from typing import Any
+
+ROOT = Path(__file__).resolve().parent
+REVIEW_DIR = ROOT / "review_data"
+SETTINGS_FILE = REVIEW_DIR / "twitch_settings.json"
+AUTH_FILE = REVIEW_DIR / "twitch_auth.json"
+STATUS_FILE = REVIEW_DIR / "twitch_auto_status.json"
+REFERENCE_FILE = REVIEW_DIR / "reference_videos.json"
+INBOX = ROOT / "inbox"
+PORT = 8766
+REDIRECT_URI = f"http://localhost:{PORT}/twitch/callback"
+MAX_DOWNLOADS_PER_SCAN = 12
+YT_MAX_DOWNLOADS_PER_SCAN = 3
+YT_RESULTS_PER_QUERY = 10
+YT_MAX_SOURCE_SECONDS = 20 * 60
+YT_DOWNLOAD_ROOT = ROOT / "downloads" / "YouTube"
+YT_ARCHIVE_FILE = REVIEW_DIR / "youtube_download_archive.json"
+YT_DISCOVERY_QUERIES = [
+    "GTA 6 streamer funny moments highlights",
+    "GTA 6 streamer reactions chaotic gameplay",
+    "GTA 5 RP funny streamer moments",
+    "GTA livestream rage reactions funny clips",
+    "Grand Theft Auto streamer unexpected moments",
+    "GTA 6 live stream best moments",
+]
+SCAN_DAYS = 7
+LOCK = threading.Lock()
+SCAN_MUTEX = threading.Lock()
+SCAN_RUNNING = False
+CANCEL_FILE = REVIEW_DIR / "soe_cancel.flag"
+ACTIVE_PROCESS: subprocess.Popen | None = None
+PROCESS_LOCK = threading.Lock()
+PENDING: dict[str, Any] = {}
+
+# Shared dashboard/scan state. The HTTP status endpoint and scan worker both
+# read and update this dictionary under LOCK.
+STATE: dict[str, Any] = {
+    "status": "idle",
+    "message": "SOE GTA Auto-Clipper is ready.",
+    "found": 0,
+    "downloaded": 0,
+    "processed": 0,
+    "errors": [],
+    "cancel_requested": False,
+    "updated_at": datetime.now(timezone.utc).isoformat(),
+}
+
+
+def cancel_requested() -> bool:
+    return CANCEL_FILE.exists()
+
+
+def raise_if_cancelled() -> None:
+    if cancel_requested():
+        raise InterruptedError("Scan cancelled by user.")
+
+
+def stop_process_tree(proc: subprocess.Popen) -> None:
+    if proc.poll() is not None:
+        return
+    try:
+        if os.name == "nt":
+            subprocess.run(["taskkill", "/PID", str(proc.pid), "/T", "/F"], capture_output=True, timeout=8)
+        else:
+            proc.terminate()
+            try: proc.wait(timeout=5)
+            except subprocess.TimeoutExpired: proc.kill()
+    except Exception:
+        try: proc.kill()
+        except Exception: pass
+
+
+def run_cancellable(args: list[str], timeout: int) -> subprocess.CompletedProcess:
+    global ACTIVE_PROCESS
+    raise_if_cancelled()
+    proc = subprocess.Popen(args, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                            text=True, encoding="utf-8", errors="replace")
+    with PROCESS_LOCK: ACTIVE_PROCESS = proc
+    started = time.monotonic()
+    try:
+        while True:
+            if cancel_requested():
+                stop_process_tree(proc)
+                try: proc.communicate(timeout=3)
+                except Exception: pass
+                raise InterruptedError("Scan cancelled by user.")
+            remaining = timeout - (time.monotonic() - started)
+            if remaining <= 0:
+                stop_process_tree(proc)
+                try: proc.communicate(timeout=3)
+                except Exception: pass
+                raise TimeoutError(f"yt-dlp exceeded its {timeout}-second limit.")
+            try:
+                stdout, stderr = proc.communicate(timeout=min(0.4, remaining))
+                return subprocess.CompletedProcess(args, proc.returncode, stdout, stderr)
+            except subprocess.TimeoutExpired:
+                continue
+    finally:
+        with PROCESS_LOCK:
+            if ACTIVE_PROCESS is proc: ACTIVE_PROCESS = None
+
+
+def load_json(path: Path, fallback: Any) -> Any:
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return fallback
+
+
+def save_json(path: Path, data: Any) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(data, indent=2, ensure_ascii=False), encoding="utf-8")
+
+
+def http_json(url: str, method: str = "GET", headers: dict[str, str] | None = None,
+              form: dict[str, str] | None = None, timeout: int = 30) -> dict[str, Any]:
+    body = urllib.parse.urlencode(form).encode("utf-8") if form is not None else None
+    h = {"User-Agent": "SOE-Local-GTA-Clipper/0.7"}
+    if headers:
+        h.update(headers)
+    if form is not None:
+        h["Content-Type"] = "application/x-www-form-urlencoded"
+    request = urllib.request.Request(url, data=body, headers=h, method=method)
+    with urllib.request.urlopen(request, timeout=timeout) as response:
+        return json.loads(response.read().decode("utf-8"))
+
+
+def twitch_headers(client_id: str, access_token: str) -> dict[str, str]:
+    return {"Client-Id": client_id, "Authorization": f"Bearer {access_token}"}
+
+
+def save_state() -> None:
+    with LOCK:
+        snapshot = dict(STATE)
+    snapshot["updated_at"] = datetime.now(timezone.utc).isoformat()
+    save_json(STATUS_FILE, snapshot)
+
+
+def set_state(**kwargs: Any) -> None:
+    with LOCK:
+        STATE.update(kwargs)
+        STATE["updated_at"] = datetime.now(timezone.utc).isoformat()
+        snapshot = dict(STATE)
+    save_json(STATUS_FILE, snapshot)
+
+
+def auth_data() -> dict[str, Any]:
+    return load_json(AUTH_FILE, {})
+
+
+def refresh_auth_if_needed() -> dict[str, Any]:
+    auth = auth_data()
+    if not auth.get("client_id") or not auth.get("access_token"):
+        raise RuntimeError("Twitch is not connected. Use Connect Twitch first.")
+    expires_at = float(auth.get("expires_at", 0))
+    if expires_at > time.time() + 180:
+        return auth
+    refresh_token = auth.get("refresh_token")
+    if not refresh_token:
+        raise RuntimeError("Twitch authorization expired. Reconnect Twitch.")
+    token = http_json(
+        "https://id.twitch.tv/oauth2/token",
+        method="POST",
+        form={
+            "client_id": auth["client_id"],
+            "grant_type": "refresh_token",
+            "refresh_token": refresh_token
+        },
+        timeout=25
+    )
+    auth["access_token"] = token["access_token"]
+    auth["refresh_token"] = token.get("refresh_token", refresh_token)
+    auth["expires_at"] = time.time() + int(token.get("expires_in", 0))
+    auth["scopes"] = token.get("scope", auth.get("scopes", []))
+    save_json(AUTH_FILE, auth)
+    return auth
+
+
+def validate_auth() -> dict[str, Any]:
+    auth = refresh_auth_if_needed()
+    result = http_json(
+        "https://id.twitch.tv/oauth2/validate",
+        headers={"Authorization": f"OAuth {auth['access_token']}"},
+        timeout=20
+    )
+    auth["user_id"] = result.get("user_id")
+    auth["login"] = result.get("login")
+    auth["scopes"] = result.get("scopes", [])
+    auth["expires_at"] = time.time() + int(result.get("expires_in", 0))
+    save_json(AUTH_FILE, auth)
+    return auth
+
+
+def api_get(path: str, params: list[tuple[str, str]] | dict[str, str] | None = None) -> dict[str, Any]:
+    auth = refresh_auth_if_needed()
+    query = urllib.parse.urlencode(params or [])
+    url = "https://api.twitch.tv/helix/" + path
+    if query:
+        url += "?" + query
+    return http_json(url, headers=twitch_headers(auth["client_id"], auth["access_token"]), timeout=30)
+
+
+def get_gta_game_ids() -> list[tuple[str, str]]:
+    names = ["Grand Theft Auto VI", "Grand Theft Auto V"]
+    ids: list[tuple[str, str]] = []
+    for name in names:
+        result = api_get("search/categories", [("query", name), ("first", "10")])
+        data = result.get("data", [])
+        exact = next((x for x in data if str(x.get("name", "")).lower() == name.lower()), None)
+        selected = exact or (data[0] if data else None)
+        if selected and selected.get("id"):
+            item = (str(selected["id"]), str(selected.get("name", name)))
+            if item not in ids:
+                ids.append(item)
+    return ids
+
+
+def parse_date(value: str | None) -> datetime:
+    try:
+        return datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+    except (ValueError, TypeError):
+        return datetime.now(timezone.utc) - timedelta(days=7)
+
+
+def clip_trend(clip: dict[str, Any]) -> tuple[float, float]:
+    views = max(0, int(clip.get("view_count") or 0))
+    created = parse_date(clip.get("created_at"))
+    age_hours = max(1.0, (datetime.now(timezone.utc) - created).total_seconds() / 3600)
+    per_hour = views / age_hours
+    # Relative editorial discovery score. It is not a forecast of future views.
+    import math
+    freshness = max(0.0, 1.0 - min(age_hours, 24 * 7) / (24 * 7))
+    score = min(100.0, 22 * math.log10(per_hour + 1) + 5 * math.log10(views + 1) + 12 * freshness)
+    return round(score, 1), round(per_hour, 1)
+
+
+def discover_twitch_clips() -> list[dict[str, Any]]:
+    now = datetime.now(timezone.utc)
+    start = (now - timedelta(days=SCAN_DAYS)).replace(second=0, microsecond=0)
+    end = now.replace(second=0, microsecond=0)
+    games = get_gta_game_ids()
+    all_clips: dict[str, dict[str, Any]] = {}
+    for game_id, game_name in games:
+        params = [
+            ("game_id", game_id),
+            ("first", "100"),
+            ("started_at", start.isoformat(timespec="seconds").replace("+00:00", "Z")),
+            ("ended_at", end.isoformat(timespec="seconds").replace("+00:00", "Z"))
+        ]
+        page_count = 0
+        while True:
+            result = api_get("clips", params)
+            for clip in result.get("data", []):
+                if not clip.get("id") or not clip.get("url"):
+                    continue
+                duration = float(clip.get("duration") or 0)
+                language = clip.get("language", "")
+                if duration < 8 or duration > 60:
+                    continue
+                if language and language not in {"en", "other"}:
+                    continue
+                trend, velocity = clip_trend(clip)
+                item = dict(clip)
+                item["game_name"] = game_name
+                item["trend_score"] = trend
+                item["views_per_hour"] = velocity
+                item["platform"] = "Twitch"
+                item["embed_url"] = clip.get("embed_url")
+                item["kind"] = "twitch_auto_discovered"
+                all_clips[str(clip["id"])] = item
+            cursor = (result.get("pagination") or {}).get("cursor")
+            page_count += 1
+            if not cursor or page_count >= 3:
+                break
+            params = [p for p in params if p[0] != "first"] + [("first", "100"), ("after", cursor)]
+    return sorted(all_clips.values(), key=lambda x: (x.get("trend_score", 0), x.get("view_count", 0)), reverse=True)
+
+
+def update_reference_feed(clips: list[dict[str, Any]]) -> None:
+    existing = load_json(REFERENCE_FILE, [])
+    if not isinstance(existing, list):
+        existing = []
+    by_id = {str(x.get("id")): x for x in existing if isinstance(x, dict) and x.get("id")}
+    for c in clips:
+        clip_id = str(c["id"])
+        by_id[f"twitch:{clip_id}"] = {
+            "id": f"twitch:{clip_id}",
+            "platform": "Twitch",
+            "external_id": clip_id,
+            "title": c.get("title") or "Twitch GTA clip",
+            "creator": c.get("broadcaster_name") or "Twitch streamer",
+            "description": f"{c.get('game_name','GTA')} clip by {c.get('creator_name','Twitch user')}",
+            "url": c.get("url"),
+            "embed_url": c.get("embed_url"),
+            "thumbnail": c.get("thumbnail_url"),
+            "views": c.get("view_count"),
+            "likes": None,
+            "comments": None,
+            "published_at": c.get("created_at"),
+            "trend_score": c.get("trend_score"),
+            "views_per_hour": c.get("views_per_hour"),
+            "duration": c.get("duration"),
+            "query": f"Automatic Twitch discovery · {c.get('game_name','GTA')}",
+            "kind": "twitch_auto_discovered"
+        }
+    save_json(REFERENCE_FILE, list(by_id.values()))
+
+
+def download_url(url: str, target: Path) -> None:
+    request = urllib.request.Request(url, headers={"User-Agent": "SOE-Local-GTA-Clipper/0.7"})
+    with urllib.request.urlopen(request, timeout=90) as response, target.open("wb") as out:
+        while True:
+            raise_if_cancelled()
+            block = response.read(1024 * 1024)
+            if not block:
+                break
+            out.write(block)
+    if not target.exists() or target.stat().st_size < 80_000:
+        raise RuntimeError("Downloaded Twitch clip is empty or unexpectedly small.")
+
+
+def get_download_urls(clips: list[dict[str, Any]], auth: dict[str, Any]) -> list[dict[str, Any]]:
+    grouped: dict[str, list[dict[str, Any]]] = {}
+    for clip in clips:
+        broadcaster_id = str(clip.get("broadcaster_id") or "")
+        if broadcaster_id:
+            grouped.setdefault(broadcaster_id, []).append(clip)
+    downloadable: list[dict[str, Any]] = []
+    for broadcaster_id, group in grouped.items():
+        # Twitch allows up to 10 clip ids per download request.
+        for offset in range(0, min(len(group), 20), 10):
+            batch = group[offset:offset + 10]
+            params: list[tuple[str, str]] = [
+                ("editor_id", str(auth["user_id"])),
+                ("broadcaster_id", broadcaster_id)
+            ]
+            params.extend(("clip_id", str(c["id"])) for c in batch)
+            try:
+                response = api_get("clips/downloads", params)
+                returned = response.get("data", [])
+                by_id = {str(x.get("clip_id")): x for x in returned}
+                for clip in batch:
+                    record = by_id.get(str(clip["id"]))
+                    if record and (record.get("landscape_download_url") or record.get("portrait_download_url")):
+                        clip_copy = dict(clip)
+                        clip_copy["landscape_download_url"] = record.get("landscape_download_url")
+                        clip_copy["portrait_download_url"] = record.get("portrait_download_url")
+                        downloadable.append(clip_copy)
+            except urllib.error.HTTPError as exc:
+                detail = exc.read().decode("utf-8", errors="replace")[:400]
+                print(f"Skipping unauthorized Twitch broadcaster {broadcaster_id}: HTTP {exc.code} {detail}")
+            except Exception as exc:
+                print(f"Could not get Twitch clip downloads for broadcaster {broadcaster_id}: {exc}")
+    return downloadable
+
+
+
+def parse_youtube_upload_date(value: Any) -> datetime | None:
+    raw = str(value or "")
+    if len(raw) == 8 and raw.isdigit():
+        try:
+            return datetime.strptime(raw, "%Y%m%d").replace(tzinfo=timezone.utc)
+        except ValueError:
+            return None
+    return None
+
+
+def youtube_trend(entry: dict[str, Any]) -> tuple[float, float]:
+    import math
+    views = max(0, int(entry.get("view_count") or 0))
+    published = parse_youtube_upload_date(entry.get("upload_date"))
+    age_hours = max(1.0, (datetime.now(timezone.utc) - published).total_seconds() / 3600) if published else 24 * 30
+    velocity = views / age_hours
+    likes = max(0, int(entry.get("like_count") or 0))
+    comments = max(0, int(entry.get("comment_count") or 0))
+    like_rate = likes / max(views, 1)
+    comment_rate = comments / max(views, 1)
+    freshness = max(0.0, 1.0 - min(age_hours, 24 * 30) / (24 * 30))
+    score = min(100.0, 27 * math.log10(velocity + 1) + 8 * math.log10(views + 1)
+                + 14 * freshness + min(12, like_rate * 500 + comment_rate * 1500))
+    return round(score, 1), round(velocity, 1)
+
+
+def search_youtube(query: str) -> list[dict[str, Any]]:
+    """Search public YouTube metadata with yt-dlp; no account cookies are used."""
+    search_url = f"ytsearch{YT_RESULTS_PER_QUERY}:{query}"
+    command = [
+        sys.executable, "-m", "yt_dlp", "--skip-download", "--dump-single-json",
+        "--no-warnings", "--quiet", "--ignore-errors", "--no-progress",
+        "--no-playlist", "--socket-timeout", "20", search_url
+    ]
+    result = run_cancellable(command, timeout=75)
+    raw = result.stdout.strip()
+    if not raw:
+        if result.returncode != 0:
+            raise RuntimeError((result.stderr or "yt-dlp returned no search data").strip()[-600:])
+        return []
+    try:
+        data = json.loads(raw)
+        entries = data.get("entries", []) if isinstance(data, dict) else []
+        if not entries and isinstance(data, dict) and data.get("id"):
+            entries = [data]
+    except json.JSONDecodeError:
+        entries = []
+        for line in raw.splitlines():
+            try:
+                item = json.loads(line)
+                if isinstance(item, dict):
+                    entries.append(item)
+            except json.JSONDecodeError:
+                continue
+
+    found: list[dict[str, Any]] = []
+    for entry in entries:
+        if not isinstance(entry, dict):
+            continue
+        video_id = str(entry.get("id") or "")
+        if not re.fullmatch(r"[A-Za-z0-9_-]{11}", video_id):
+            continue
+        duration = float(entry.get("duration") or 0)
+        # SOE is looking for short clips and compact highlight videos, not full-day VODs.
+        if duration < 8 or duration > YT_MAX_SOURCE_SECONDS:
+            continue
+        published = parse_youtube_upload_date(entry.get("upload_date"))
+        score, velocity = youtube_trend(entry)
+        title = str(entry.get("title") or "Untitled YouTube video")
+        url = str(entry.get("webpage_url") or f"https://www.youtube.com/watch?v={video_id}")
+        found.append({
+            "id": f"youtube:{video_id}", "platform": "YouTube", "external_id": video_id,
+            "title": title, "creator": str(entry.get("channel") or entry.get("uploader") or "YouTube creator"),
+            "description": str(entry.get("description") or "")[:1000],
+            "url": url, "embed_url": f"https://www.youtube-nocookie.com/embed/{video_id}?rel=0",
+            "thumbnail": str(entry.get("thumbnail") or f"https://img.youtube.com/vi/{video_id}/hqdefault.jpg"),
+            "views": int(entry.get("view_count") or 0), "likes": entry.get("like_count"),
+            "comments": entry.get("comment_count"),
+            "published_at": published.isoformat() if published else None,
+            "views_per_hour": velocity, "trend_score": score, "duration": duration,
+            "query": query, "kind": "youtube_auto_discovered",
+            "discovered_at": datetime.now(timezone.utc).isoformat()
+        })
+    return found
+
+
+def discover_youtube_videos() -> list[dict[str, Any]]:
+    by_id: dict[str, dict[str, Any]] = {}
+    errors: list[str] = []
+    for index, query in enumerate(YT_DISCOVERY_QUERIES, 1):
+        set_state(status="searching", message=f"YouTube discovery {index}/{len(YT_DISCOVERY_QUERIES)}: {query}")
+        try:
+            for item in search_youtube(query):
+                existing = by_id.get(item["id"])
+                if not existing or (item.get("trend_score") or 0) > (existing.get("trend_score") or 0):
+                    by_id[item["id"]] = item
+        except Exception as exc:
+            errors.append(f"YouTube search '{query}': {str(exc)[:220]}")
+    ordered = sorted(by_id.values(), key=lambda x: (x.get("trend_score") or 0, x.get("views") or 0), reverse=True)
+    if errors:
+        with LOCK:
+            STATE["errors"] = (STATE.get("errors") or []) + errors[:5]
+    return ordered
+
+
+def update_youtube_reference_feed(videos: list[dict[str, Any]]) -> None:
+    existing = load_json(REFERENCE_FILE, [])
+    if not isinstance(existing, list):
+        existing = []
+    by_id = {str(x.get("id")): x for x in existing if isinstance(x, dict) and x.get("id")}
+    for item in videos:
+        by_id[item["id"]] = item
+    save_json(REFERENCE_FILE, list(by_id.values()))
+
+
+def download_youtube_video(item: dict[str, Any]) -> Path:
+    """Download a public video through yt-dlp's standard extractor path."""
+    YT_DOWNLOAD_ROOT.mkdir(parents=True, exist_ok=True)
+    video_id = str(item["external_id"])
+    existing = sorted(YT_DOWNLOAD_ROOT.glob(video_id + ".*"))
+    existing = [p for p in existing if p.is_file() and not p.name.endswith((".part", ".ytdl"))]
+    if existing and existing[0].stat().st_size > 100_000:
+        return existing[0]
+    command = [
+        sys.executable, "-m", "yt_dlp", "--no-warnings", "--quiet", "--no-progress",
+        "--no-playlist", "--socket-timeout", "20", "--retries", "1", "--fragment-retries", "1",
+        "--format", "bv*[height<=1080]+ba/b[height<=1080]/best",
+        "--merge-output-format", "mp4", "--max-filesize", "1G",
+        "--output", str(YT_DOWNLOAD_ROOT / "%(id)s.%(ext)s"),
+        "--print", "after_move:filepath", str(item["url"])
+    ]
+    result = run_cancellable(command, timeout=240)
+    printed = [Path(line.strip().strip('"')) for line in result.stdout.splitlines() if line.strip()]
+    candidates = [p for p in printed if p.is_file()]
+    if not candidates:
+        candidates = sorted(YT_DOWNLOAD_ROOT.glob(video_id + ".*"))
+        candidates = [p for p in candidates if p.is_file() and not p.name.endswith((".part", ".ytdl"))]
+    if result.returncode != 0 or not candidates:
+        detail = (result.stderr or result.stdout or "yt-dlp could not retrieve this public video").strip()
+        raise RuntimeError(detail[-800:])
+    target = candidates[-1]
+    if target.stat().st_size < 100_000:
+        raise RuntimeError("The downloaded video was unexpectedly small; skipping it.")
+    return target
+
+
+def process_youtube_item(item: dict[str, Any], video: Path) -> bool:
+    from soe_clip_factory import ffprobe_duration, process_twitch_clip, process_video
+    duration = ffprobe_duration(video)
+    creator = str(item.get("creator") or "YouTube")
+    source_meta = {
+        "platform": "YouTube", "url": item.get("url"), "title": item.get("title"),
+        "creator": creator, "video_id": item.get("external_id"),
+        "views_at_discovery": item.get("views"), "trend_score_at_discovery": item.get("trend_score")
+    }
+    if duration <= 65:
+        return process_twitch_clip(
+            video, creator, str(item.get("external_id") or video.stem),
+            str(item.get("url") or ""), str(item.get("title") or ""),
+            source_platform="YouTube"
+        )
+    return process_video(video, clip_seconds=45, clip_count=3, source_metadata=source_meta)
+
+
+def load_youtube_archive() -> set[str]:
+    data = load_json(YT_ARCHIVE_FILE, [])
+    return {str(x) for x in data} if isinstance(data, list) else set()
+
+
+def save_youtube_archive(ids: set[str]) -> None:
+    save_json(YT_ARCHIVE_FILE, sorted(ids))
+
+def scan_and_process() -> None:
+    """Discover, download and edit sources with single-run and cancel protection."""
+    global SCAN_RUNNING
+    if not SCAN_MUTEX.acquire(blocking=False): return
+    with LOCK: SCAN_RUNNING = True
+    errors: list[str] = []
+    downloaded = processed = total_found = 0
+    set_state(status="running", message="SOE is scouting YouTube for GTA clips and highlight videos…",
+              found=0, downloaded=0, processed=0, errors=[], cancel_requested=False)
+    try:
+        raise_if_cancelled()
+        youtube_videos = discover_youtube_videos()
+        raise_if_cancelled()
+        with LOCK: errors.extend([x for x in (STATE.get("errors") or []) if x not in errors])
+        update_youtube_reference_feed(youtube_videos)
+        total_found = len(youtube_videos)
+        set_state(status="downloading", message=f"Found {total_found} YouTube candidates. Fetching up to {YT_MAX_DOWNLOADS_PER_SCAN} new videos…", found=total_found)
+        archive = load_youtube_archive()
+        queue = [x for x in youtube_videos if x["external_id"] not in archive][:YT_MAX_DOWNLOADS_PER_SCAN]
+        for index, item in enumerate(queue, 1):
+            raise_if_cancelled()
+            set_state(status="downloading", message=f"Downloading YouTube source {index}/{len(queue)}: {item.get('title','')[:100]}",
+                      found=total_found, downloaded=downloaded, processed=processed, errors=errors[-8:])
+            try:
+                video = download_youtube_video(item)
+                raise_if_cancelled()
+                downloaded += 1
+                set_state(status="processing", message=f"SOE is analyzing and editing {index}/{len(queue)}: {item.get('title','')[:100]}",
+                          found=total_found, downloaded=downloaded, processed=processed, errors=errors[-8:])
+                ok = process_youtube_item(item, video)
+                raise_if_cancelled()
+                if ok:
+                    processed += 1; archive.add(str(item["external_id"])); save_youtube_archive(archive)
+                else: errors.append(f"YouTube {item.get('external_id')}: editor did not create an output; source remains eligible for retry.")
+            except InterruptedError: raise
+            except Exception as exc:
+                errors.append(f"YouTube {item.get('external_id')}: {str(exc)[:350]}")
+                print(f"[SOE] Skipping failed YouTube source {item.get('external_id')}: {exc}")
+        raise_if_cancelled()
+        auth_file = auth_data()
+        if auth_file.get("access_token"):
+            try:
+                auth = validate_auth(); raise_if_cancelled()
+                twitch_clips = discover_twitch_clips(); update_reference_feed(twitch_clips)
+                total_found += len(twitch_clips)
+                eligible = get_download_urls(twitch_clips[:60], auth)
+                from soe_clip_factory import process_twitch_clip
+                for index, clip in enumerate(eligible[:MAX_DOWNLOADS_PER_SCAN], 1):
+                    raise_if_cancelled()
+                    clip_id = str(clip["id"])
+                    broadcaster = re.sub(r"[^A-Za-z0-9_-]+", "_", str(clip.get("broadcaster_name") or "channel"))
+                    target = INBOX / f"Twitch_{broadcaster}_{clip_id}.mp4"
+                    try:
+                        if not target.exists():
+                            url = clip.get("landscape_download_url") or clip.get("portrait_download_url")
+                            if not url: continue
+                            download_url(str(url), target); downloaded += 1
+                        set_state(status="processing", message=f"Editing Twitch clip {index}/{min(len(eligible), MAX_DOWNLOADS_PER_SCAN)}: {clip.get('title','')[:100]}",
+                                  found=total_found, downloaded=downloaded, processed=processed, errors=errors[-8:])
+                        ok = process_twitch_clip(target, str(clip.get("broadcaster_name") or "Twitch"), clip_id,
+                                                 str(clip.get("url") or ""), str(clip.get("title") or ""), source_platform="Twitch")
+                        raise_if_cancelled()
+                        if ok: processed += 1
+                        else: errors.append(f"Twitch {clip_id}: editor did not create an output.")
+                    except InterruptedError: raise
+                    except Exception as exc: errors.append(f"Twitch {clip_id}: {str(exc)[:250]}")
+            except InterruptedError: raise
+            except Exception as exc: errors.append(f"Twitch optional source: {str(exc)[:350]}")
+        set_state(status="complete", message=f"Scan complete. Found {total_found} public GTA videos/clips, downloaded {downloaded}, and generated {processed} edited output(s).",
+                  found=total_found, downloaded=downloaded, processed=processed, errors=errors[-12:], cancel_requested=False)
+    except InterruptedError:
+        set_state(status="cancelled", message="Scan cancelled. Completed clips and downloads were kept.",
+                  found=total_found, downloaded=downloaded, processed=processed, errors=errors[-12:], cancel_requested=True)
+    except Exception as exc:
+        errors.append(str(exc)[:700])
+        set_state(status="error", message=f"SOE scan failed: {exc}", found=total_found,
+                  downloaded=downloaded, processed=processed, errors=errors[-12:])
+    finally:
+        with LOCK: SCAN_RUNNING = False
+        CANCEL_FILE.unlink(missing_ok=True)
+        SCAN_MUTEX.release()
+
+
+def scheduler() -> None:
+    # First scan shortly after launch, then repeat every 6 hours.
+    time.sleep(3)
+    scan_and_process()
+    while True:
+        time.sleep(6 * 3600)
+        scan_and_process()
+
+
+class Handler(BaseHTTPRequestHandler):
+    def log_message(self, fmt: str, *args: Any) -> None:
+        print("[SOE Twitch] " + (fmt % args))
+
+    def send_json(self, status: int, value: Any) -> None:
+        body = json.dumps(value, ensure_ascii=False).encode("utf-8")
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(body)
+
+    def body(self) -> dict[str, Any]:
+        length = int(self.headers.get("Content-Length", "0"))
+        if not 0 < length <= 100_000:
+            raise ValueError("Invalid request size.")
+        data = json.loads(self.rfile.read(length).decode("utf-8"))
+        if not isinstance(data, dict):
+            raise ValueError("Invalid request.")
+        return data
+
+    def do_GET(self) -> None:
+        parsed = urllib.parse.urlparse(self.path)
+        if parsed.path == "/":
+            body = (ROOT / "twitch_auto.html").read_bytes()
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+            return
+        if parsed.path == "/api/status":
+            auth = auth_data()
+            try:
+                ok = bool(auth.get("access_token")) and float(auth.get("expires_at", 0)) > time.time()
+            except Exception:
+                ok = False
+            with LOCK:
+                current = dict(STATE)
+            self.send_json(200, {
+                "connected": ok,
+                "login": auth.get("login"),
+                "user_id": auth.get("user_id"),
+                "scopes": auth.get("scopes", []),
+                "state": current,
+                "can_cancel": current.get("status") in {"running", "searching", "downloading", "processing", "cancelling"}
+            })
+            return
+        if parsed.path == "/api/references":
+            refs = load_json(REFERENCE_FILE, [])
+            items = [x for x in refs if isinstance(x, dict) and x.get("platform") in {"Twitch", "YouTube"}
+                     and (x.get("kind") in {"youtube_auto_discovered", "twitch_auto_discovered"}
+                          or str(x.get("id", "")).startswith(("youtube:", "twitch:")))]
+            items.sort(key=lambda x: x.get("trend_score") or 0, reverse=True)
+            self.send_json(200, {"clips": items})
+            return
+        if parsed.path == "/api/outputs":
+            outputs: list[dict[str, Any]] = []
+            clips_root = ROOT / "clips"
+            if clips_root.exists():
+                for manifest in clips_root.rglob("selected_clips.json"):
+                    try:
+                        records = json.loads(manifest.read_text(encoding="utf-8"))
+                    except (OSError, json.JSONDecodeError):
+                        continue
+                    for record in records if isinstance(records, list) else []:
+                        if not isinstance(record, dict):
+                            continue
+                        outputs.append({
+                            "name": Path(str(record.get("file") or manifest.parent.name)).name,
+                            "path": str(record.get("file") or ""),
+                            "score": record.get("editorial_potential_score"),
+                            "source": record.get("source") or {
+                                "platform": record.get("source_platform", "Local"),
+                                "title": record.get("source_title", "")
+                            },
+                            "folder": manifest.parent.name
+                        })
+            outputs.sort(key=lambda x: Path(x.get("path") or "").stat().st_mtime if Path(x.get("path") or "").is_file() else 0, reverse=True)
+            self.send_json(200, {"clips": outputs[:100]})
+            return
+        if parsed.path == "/twitch/callback":
+            query = urllib.parse.parse_qs(parsed.query)
+            if query.get("error"):
+                message = "Twitch authorization was not completed: " + str(query.get("error_description", query["error"])[0])
+                page = f"<html><body style='background:#0b1018;color:white;font:16px Segoe UI;padding:40px'><h2>SOE could not connect Twitch</h2><p>{message}</p><p>Return to the SOE Twitch window and try again.</p></body></html>"
+                self.send_response(400)
+                self.send_header("Content-Type", "text/html; charset=utf-8")
+                self.end_headers()
+                self.wfile.write(page.encode("utf-8"))
+                return
+            code = query.get("code", [""])[0]
+            state = query.get("state", [""])[0]
+            pending = PENDING.copy()
+            if not code or not state or state != pending.get("state"):
+                self.send_error(400, "OAuth state check failed. Restart Connect Twitch from SOE.")
+                return
+            try:
+                token = http_json(
+                    "https://id.twitch.tv/oauth2/token",
+                    method="POST",
+                    form={
+                        "client_id": pending["client_id"],
+                        "code": code,
+                        "code_verifier": pending["verifier"],
+                        "grant_type": "authorization_code",
+                        "redirect_uri": REDIRECT_URI
+                    },
+                    timeout=30
+                )
+                auth = {
+                    "client_id": pending["client_id"],
+                    "access_token": token["access_token"],
+                    "refresh_token": token.get("refresh_token"),
+                    "expires_at": time.time() + int(token.get("expires_in", 0)),
+                    "scopes": token.get("scope", [])
+                }
+                save_json(AUTH_FILE, auth)
+                auth = validate_auth()
+                PENDING.clear()
+                page = """<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Twitch connected · SOE</title><style>body{background:#0b1018;color:#eef;font:16px Segoe UI,Arial,sans-serif;padding:40px;line-height:1.5}a{display:inline-block;margin-top:12px;padding:11px 16px;border-radius:9px;background:#79e3c6;color:#071710;text-decoration:none;font-weight:700}</style></head><body><h1>SOE connected to Twitch ✓</h1><p>Your Twitch account is linked. Returning you to the SOE dashboard…</p><a href="/">Open SOE dashboard now</a><script>setTimeout(()=>window.location.replace("/"),1200)</script></body></html>"""
+                self.send_response(200)
+                self.send_header("Content-Type", "text/html; charset=utf-8")
+                self.end_headers()
+                self.wfile.write(page.encode("utf-8"))
+            except Exception as exc:
+                self.send_error(502, f"Twitch token exchange failed: {exc}")
+            return
+        self.send_error(404, "Not found")
+
+    def do_POST(self) -> None:
+        try:
+            data = self.body()
+        except Exception as exc:
+            self.send_json(400, {"error": str(exc)})
+            return
+        path = urllib.parse.urlparse(self.path).path
+        if path == "/api/connect":
+            client_id = str(data.get("client_id", "")).strip()
+            if not client_id or len(client_id) > 150:
+                self.send_json(400, {"error": "Enter your Twitch application Client ID."})
+                return
+            verifier = secrets.token_urlsafe(64)
+            challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode("ascii")).digest()).decode("ascii").rstrip("=")
+            state = secrets.token_urlsafe(28)
+            PENDING.clear()
+            PENDING.update({"client_id": client_id, "verifier": verifier, "state": state, "created": time.time()})
+            save_json(SETTINGS_FILE, {"client_id": client_id, "redirect_uri": REDIRECT_URI})
+            query = urllib.parse.urlencode({
+                "client_id": client_id,
+                "redirect_uri": REDIRECT_URI,
+                "response_type": "code",
+                "scope": "editor:manage:clips channel:manage:clips",
+                "state": state,
+                "code_challenge": challenge,
+                "code_challenge_method": "S256"
+            })
+            self.send_json(200, {"auth_url": "https://id.twitch.tv/oauth2/authorize?" + query})
+            return
+        if path == "/api/scan":
+            if SCAN_MUTEX.locked():
+                self.send_json(409, {"ok": False, "message": "A scan is already running."})
+                return
+            CANCEL_FILE.unlink(missing_ok=True)
+            threading.Thread(target=scan_and_process, daemon=True, name="SOE-scan").start()
+            self.send_json(202, {"ok": True, "message": "SOE scan started."})
+            return
+        if path == "/api/cancel":
+            CANCEL_FILE.parent.mkdir(parents=True, exist_ok=True)
+            CANCEL_FILE.write_text("cancel", encoding="utf-8")
+            with LOCK:
+                if SCAN_RUNNING:
+                    STATE["status"] = "cancelling"
+                    STATE["message"] = "Cancellation requested. Stopping the active download or render…"
+                    STATE["cancel_requested"] = True
+            with PROCESS_LOCK: proc = ACTIVE_PROCESS
+            if proc is not None: stop_process_tree(proc)
+            self.send_json(202, {"ok": True, "message": "Cancellation requested."})
+            return
+        if path == "/api/disconnect":
+            try:
+                AUTH_FILE.unlink(missing_ok=True)
+            except OSError:
+                pass
+            self.send_json(200, {"ok": True})
+            return
+        self.send_error(404, "Not found")
+
+
+def main() -> None:
+    REVIEW_DIR.mkdir(parents=True, exist_ok=True)
+    INBOX.mkdir(parents=True, exist_ok=True)
+    CANCEL_FILE.unlink(missing_ok=True)
+    print("\nSOE GTA AUTO-CLIPPER")
+    print(f"Open: http://127.0.0.1:{PORT}")
+    print("The app automatically searches YouTube for GTA videos and downloads selected publicly accessible results.")
+    print("Twitch is optional and only downloads clips available to your connected broadcaster/editor account.")
+    server = ThreadingHTTPServer(("127.0.0.1", PORT), Handler)
+    threading.Timer(1.0, lambda: webbrowser.open(f"http://127.0.0.1:{PORT}", new=2)).start()
+    threading.Thread(target=scheduler, daemon=True).start()
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        print("\nStopping SOE GTA Auto-Clipper.")
+    finally:
+        server.server_close()
+
+
+if __name__ == "__main__":
+    main()
