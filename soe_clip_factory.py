@@ -495,20 +495,20 @@ def infer_style_tags(text: str, duration: float, scene_changes: int) -> list[str
 
 
 def apply_review_preferences(candidates: list[Candidate]) -> None:
+    # Preserve explicit creator preferences from review_data/preferences.json.
     try:
         data = json.loads(PREFERENCES_FILE.read_text(encoding="utf-8"))
         tag_stats = data.get("tags", {})
-    except (OSError, json.JSONDecodeError, AttributeError):
-        return
+    except (OSError, json.JSONDecodeError, AttributeError, TypeError):
+        tag_stats = {}
     for candidate in candidates:
         adjustment = 0.0
         for tag in candidate.style_tags:
-            stat = tag_stats.get(tag, {})
+            stat = tag_stats.get(tag, {}) if isinstance(tag_stats, dict) else {}
             likes = max(0, int(stat.get("likes", 0)))
             dislikes = max(0, int(stat.get("dislikes", 0)))
             total = likes + dislikes
             if total:
-                # Smoothed preference: one vote cannot dominate the ranking.
                 preference = (likes - dislikes) / (total + 2.0)
                 adjustment += preference * 4.0
         adjustment = max(-12.0, min(12.0, adjustment))
@@ -517,6 +517,21 @@ def apply_review_preferences(candidates: list[Candidate]) -> None:
             candidate.reason += " · matches your SOE taste profile"
         elif adjustment < -1:
             candidate.reason += " · lower match to your SOE taste profile"
+
+    # Add a separate, bounded local learning adjustment. It starts with no
+    # assumptions and only moves after creator keep/reject feedback.
+    try:
+        from soe_learning import load_profile, score_adjustment
+        profile = load_profile()
+        for candidate in candidates:
+            learned_adjustment, learned_tags = score_adjustment(candidate.style_tags, profile)
+            candidate.final_score = round(max(0.0, min(100.0, candidate.final_score + learned_adjustment)), 1)
+            if learned_adjustment >= 1 and learned_tags:
+                candidate.reason += " · learned GTA preference: " + ", ".join(learned_tags[:3])
+            elif learned_adjustment <= -1 and learned_tags:
+                candidate.reason += " · lower learned GTA preference: " + ", ".join(learned_tags[:3])
+    except Exception as exc:
+        print(f"[SOE learning] Preference learner skipped safely: {exc}")
     candidates.sort(key=lambda c: c.final_score, reverse=True)
 
 
