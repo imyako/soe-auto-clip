@@ -29,6 +29,10 @@ def _empty_profile() -> dict[str, Any]:
         "tags": {},
         "experiments": [],
         "feedback_by_clip": {},
+        "agent_predictions": {},
+        "agent_metrics": {},
+        "agent_feedback_by_clip": {},
+        "agent_learning_examples": {},
         "scan_observations": {},
         "scan_feature_counts": {},
         "scan_count": 0,
@@ -51,6 +55,9 @@ def load_profile(path: Path = PROFILE_FILE) -> dict[str, Any]:
             data["experiments"] = []
         if not isinstance(data.get("feedback_by_clip"), dict):
             data["feedback_by_clip"] = {}
+        for key in ("agent_predictions", "agent_metrics", "agent_feedback_by_clip", "agent_learning_examples"):
+            if not isinstance(data.get(key), dict):
+                data[key] = {}
         if not isinstance(data.get("scan_observations"), dict):
             data["scan_observations"] = {}
         if not isinstance(data.get("scan_feature_counts"), dict):
@@ -369,6 +376,208 @@ def personalize_scan_candidates(
     return ranked
 
 
+
+def _agent_identity(agent_id: Any, model: Any) -> tuple[str, str, str] | None:
+    role = re.sub(r"[^A-Za-z0-9_-]", "", str(agent_id or ""))[:64]
+    model_name = re.sub(r"[^A-Za-z0-9:_.-]", "", str(model or ""))[:100]
+    if not role or not model_name:
+        return None
+    return role, model_name, f"{role}|{model_name}"
+
+
+def _change_agent_metric(
+    profile: dict[str, Any], metric_key: str, predicted_keep: bool,
+    actual_keep: bool, delta: int,
+) -> None:
+    stat = profile["agent_metrics"].setdefault(
+        metric_key, {"tp": 0, "fp": 0, "tn": 0, "fn": 0, "samples": 0}
+    )
+    cell = (
+        "tp" if predicted_keep and actual_keep else
+        "fp" if predicted_keep and not actual_keep else
+        "fn" if not predicted_keep and actual_keep else "tn"
+    )
+    stat[cell] = max(0, _safe_count(stat.get(cell)) + delta)
+    stat["samples"] = max(0, _safe_count(stat.get("samples")) + delta)
+
+
+def _refresh_agent_feedback(
+    profile: dict[str, Any], clip_key: str, choice: str
+) -> None:
+    """Replace a clip's old AI labels before applying its current creator label."""
+    previous = profile["agent_feedback_by_clip"].get(clip_key)
+    if isinstance(previous, dict):
+        old_actual = previous.get("choice") == "keep"
+        for row in previous.get("predictions", []):
+            if isinstance(row, dict):
+                _change_agent_metric(
+                    profile, str(row.get("metric_key") or ""),
+                    row.get("predicted_keep") is True, old_actual, -1,
+                )
+    profile["agent_feedback_by_clip"].pop(clip_key, None)
+
+    saved = profile["agent_predictions"].get(clip_key, {})
+    reviews = saved.get("reviews", []) if isinstance(saved, dict) else []
+    context = saved.get("context", {}) if isinstance(saved, dict) else {}
+    actual_keep = choice == "keep"
+    applied = []
+    for review in reviews:
+        if not isinstance(review, dict):
+            continue
+        identity = _agent_identity(review.get("agent_id"), review.get("model"))
+        if not identity:
+            continue
+        role, model_name, metric_key = identity
+        predicted_keep = review.get("accepted") is True
+        _change_agent_metric(profile, metric_key, predicted_keep, actual_keep, 1)
+        applied.append({
+            "agent_id": role, "model": model_name,
+            "metric_key": metric_key, "predicted_keep": predicted_keep,
+        })
+        example = {
+            "clip_id": clip_key,
+            "choice": choice,
+            "predicted_keep": predicted_keep,
+            "model": model_name,
+            "tags": _clean_tags(context.get("tags", [])),
+            "transcript": str(context.get("transcript") or "")[:420],
+            "reason": str(review.get("reason") or "")[:220],
+            "updated_at": datetime.now(timezone.utc).isoformat(),
+        }
+        examples = profile["agent_learning_examples"].setdefault(role, [])
+        examples[:] = [item for item in examples if item.get("clip_id") != clip_key]
+        examples.append(example)
+        profile["agent_learning_examples"][role] = examples[-40:]
+    if applied:
+        profile["agent_feedback_by_clip"][clip_key] = {
+            "choice": choice,
+            "predictions": applied,
+            "updated_at": datetime.now(timezone.utc).isoformat(),
+        }
+
+
+def record_agent_predictions(
+    clip_id: str,
+    reviews: list[dict[str, Any]],
+    context: dict[str, Any] | None = None,
+    path: Path = PROFILE_FILE,
+) -> dict[str, Any]:
+    """Save model predictions by stable clip ID; predictions are not labels."""
+    clip_key = re.sub(r"[^A-Za-z0-9_-]", "", str(clip_id or ""))[:64]
+    if not clip_key:
+        raise ValueError("Clip ID is invalid.")
+    if not isinstance(reviews, list):
+        raise ValueError("Agent reviews must be a list.")
+    clean_reviews = []
+    for review in reviews[:8]:
+        if not isinstance(review, dict) or not isinstance(review.get("accepted"), bool):
+            continue
+        identity = _agent_identity(review.get("agent_id"), review.get("model"))
+        if not identity:
+            continue
+        role, model_name, _metric_key = identity
+        confidence = review.get("confidence")
+        try:
+            confidence = float(confidence) if confidence is not None else None
+            if confidence is not None and (not math.isfinite(confidence) or not 0 <= confidence <= 1):
+                confidence = None
+        except (TypeError, ValueError, OverflowError):
+            confidence = None
+        clean_reviews.append({
+            "agent_id": role, "model": model_name,
+            "accepted": review["accepted"], "confidence": confidence,
+            "visual_category": str(review.get("visual_category") or "")[:64],
+            "reason": str(review.get("reason") or "")[:220],
+        })
+    if not clean_reviews:
+        return {"stored": False, "reason": "No valid agent predictions were supplied."}
+    details = context if isinstance(context, dict) else {}
+    clean_context = {
+        "tags": _clean_tags(details.get("tags", [])),
+        "transcript": str(details.get("transcript") or "")[:420],
+        "source_title": str(details.get("source_title") or "")[:180],
+    }
+    profile = load_profile(path)
+    profile["agent_predictions"][clip_key] = {
+        "reviews": clean_reviews,
+        "context": clean_context,
+        "updated_at": datetime.now(timezone.utc).isoformat(),
+    }
+    while len(profile["agent_predictions"]) > 1000:
+        profile["agent_predictions"].pop(next(iter(profile["agent_predictions"])), None)
+    # Reconcile predictions if a clip was reviewed before a regenerated export.
+    previous_feedback = profile["feedback_by_clip"].get(clip_key)
+    if isinstance(previous_feedback, dict):
+        _refresh_agent_feedback(profile, clip_key, str(previous_feedback.get("choice") or "reject"))
+    save_profile(profile, path)
+    return {"stored": True, "clip_id": clip_key, "agent_count": len(clean_reviews)}
+
+
+def agent_learning_context(agent_id: str, path: Path = PROFILE_FILE) -> str:
+    """Return bounded creator-labelled examples and calibration for one agent role."""
+    role = re.sub(r"[^A-Za-z0-9_-]", "", str(agent_id or ""))[:64]
+    if not role:
+        return ""
+    profile = load_profile(path)
+    examples = profile.get("agent_learning_examples", {}).get(role, [])
+    metrics = [
+        stat for key, stat in profile.get("agent_metrics", {}).items()
+        if key.startswith(role + "|") and isinstance(stat, dict)
+    ]
+    totals = {key: sum(_safe_count(stat.get(key)) for stat in metrics) for key in ("tp", "fp", "tn", "fn", "samples")}
+    parts = []
+    if totals["samples"]:
+        precision = totals["tp"] / max(1, totals["tp"] + totals["fp"])
+        recall = totals["tp"] / max(1, totals["tp"] + totals["fn"])
+        parts.append(
+            f"Creator-labelled history for your role: {totals['samples']} reviews; "
+            f"precision {precision:.2f}; recall {recall:.2f}; "
+            f"false positives {totals['fp']}; false negatives {totals['fn']}."
+        )
+        if totals["samples"] >= 5 and totals["fp"] > totals["fn"]:
+            parts.append("Your past reviews have over-approved clips. Be more skeptical and demand direct visual evidence.")
+        elif totals["samples"] >= 5 and totals["fn"] > totals["fp"]:
+            parts.append("Your past reviews have missed some creator-approved clips. Recheck subtle but clear facecam reactions without relaxing hard evidence gates.")
+    if isinstance(examples, list) and examples:
+        kept = [row for row in examples if isinstance(row, dict) and row.get("choice") == "keep"][-3:]
+        rejected = [row for row in examples if isinstance(row, dict) and row.get("choice") == "reject"][-3:]
+        chosen = kept + rejected
+        if chosen:
+            parts.append("Examples labelled by the creator (examples are guidance, never proof):")
+            for row in chosen:
+                parts.append(json.dumps({
+                    "creator_label": row.get("choice"),
+                    "your_previous_decision": "keep" if row.get("predicted_keep") else "reject",
+                    "transcript": row.get("transcript", ""),
+                    "tags": row.get("tags", []),
+                    "your_previous_reason": row.get("reason", ""),
+                }, ensure_ascii=False))
+    return "\n".join(parts)[:2600]
+
+
+def agent_learning_summary(profile: dict[str, Any] | None = None) -> list[dict[str, Any]]:
+    active = profile or load_profile()
+    result = []
+    for key, stat in active.get("agent_metrics", {}).items():
+        if not isinstance(stat, dict):
+            continue
+        tp, fp, tn, fn = (_safe_count(stat.get(name)) for name in ("tp", "fp", "tn", "fn"))
+        samples = _safe_count(stat.get("samples"))
+        if not samples:
+            continue
+        result.append({
+            "agent_id": key.split("|", 1)[0],
+            "model": key.split("|", 1)[1] if "|" in key else "",
+            "samples": samples, "true_positives": tp, "false_positives": fp,
+            "true_negatives": tn, "false_negatives": fn,
+            "accuracy": round((tp + tn) / samples, 3),
+            "precision": round(tp / max(1, tp + fp), 3),
+            "recall": round(tp / max(1, tp + fn), 3),
+        })
+    return sorted(result, key=lambda row: (row["agent_id"], row["model"]))
+
+
+
 def record_feedback(tags: list[str], choice: str, reason: str = "",
                     path: Path = PROFILE_FILE, clip_id: str | None = None) -> dict[str, Any]:
     if choice not in {"keep", "reject"}:
@@ -422,6 +631,7 @@ def record_feedback(tags: list[str], choice: str, reason: str = "",
         profile["feedback_count"] = _safe_count(profile.get("feedback_count", 0)) + 1
 
     if clip_key:
+        _refresh_agent_feedback(profile, clip_key, choice)
         profile["feedback_by_clip"][clip_key] = {
             "choice": choice,
             "tags": clean_tags,
