@@ -21,6 +21,10 @@ class ReleasePackagingTests(unittest.TestCase):
         self.assertIn('if [ "$EXPECTED_DENO_HASH" != "$ACTUAL_DENO_HASH" ]', workflow)
         self.assertNotIn('.sha256sum', workflow)
 
+    def test_source_dependencies_include_yt_dlp_ejs(self) -> None:
+        requirements = (ROOT / "requirements.txt").read_text(encoding="utf-8")
+        self.assertIn("yt-dlp[default]>=2026.12.6", requirements)
+
     def test_installer_and_macos_bundle_include_deno(self) -> None:
         installer = (ROOT / "installer" / "SOE.iss").read_text(encoding="utf-8")
         workflow = (ROOT / ".github" / "workflows" / "release.yml").read_text(encoding="utf-8")
