@@ -49,9 +49,9 @@ footer{max-width:1050px;margin:16px auto;padding:0 20px 30px;font-size:11px;colo
   <option value="unlisted">Unlisted — anyone with the link</option>
   <option value="public">Public — publish to your channel</option>
  </select>
- <div class="actionrow"><button class="primary" onclick="saveUploadSettings()">Save publishing settings</button></div>
+ <div class="actionrow"><button class="primary" onclick="saveUploadSettings()">Save publishing settings</button><button id="connectYoutube" onclick="connectYoutube()">Connect YouTube</button></div>
  <div class="status" id="uploadInfo">Waiting for YouTube upload status…</div>
- <div class="small">One-time setup: create a Google Cloud OAuth Desktop app, enable YouTube Data API v3, and place its downloaded JSON file beside START_SOE.bat as <b>youtube_client_secret.json</b>. SOE opens Google sign-in when the first clip is ready. Never share that file or your review_data folder. Public mode publishes automatically; use only footage and music you have permission to upload.</div>
+ <div class="small">One-time setup: create a Google Cloud OAuth Desktop app, enable YouTube Data API v3, and place its downloaded JSON file beside START_SOE.bat as <b>youtube_client_secret.json</b>. Use Connect YouTube to authorize your channel before the first clip is ready. Never share that file or your review_data folder. Public mode publishes automatically; use only footage and music you have permission to upload.</div>
 </section>
 <section class="panel">
  <h2>4 · Background music</h2>
@@ -79,6 +79,15 @@ footer{max-width:1050px;margin:16px auto;padding:0 20px 30px;font-size:11px;colo
 const el=id=>document.getElementById(id);
 function esc(v){return String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]))}
 function compact(n){if(n==null)return "—";n=Number(n);return n>1e6?(n/1e6).toFixed(1)+"M":n>1000?(n/1000).toFixed(1)+"K":String(n)}
+async function connectYoutube(){
+ const button=el("connectYoutube");button.disabled=true;button.textContent="Connecting…";
+ try{
+  const r=await fetch("/api/youtube/connect",{method:"POST",headers:{"Content-Type":"application/json"},body:"{}"});
+  const d=await r.json();if(!r.ok)throw new Error(d.error||"Could not start YouTube authorization");
+  el("uploadInfo").textContent=d.message||"YouTube authorization requested. Google sign-in should open shortly.";
+ }catch(e){el("uploadInfo").textContent=e.message}
+ finally{button.disabled=false;button.textContent="Connect YouTube"}
+}
 async function loadUploadSettings(){
  try{
   const r=await fetch("/api/youtube/settings",{cache:"no-store"});const d=await r.json();
