@@ -29,7 +29,7 @@ SOE is a local-first clip discovery and editing application. It scouts public GT
 
 | Area | What it does |
 | --- | --- |
-| **Discovery** | Searches configured GTA creator/highlight queries and ranks public candidates by freshness and view momentum. |
+| **Automatic scouting** | Starts shortly after launch, then repeats on a saved 1–24 hour cadence while the desktop app is open. |\n| **Discovery** | Searches configured GTA creator/highlight queries and ranks public candidates by freshness and view momentum. |
 | **Moment analysis** | Combines transcript, pacing, scene changes, and audio-event evidence to identify candidate moments. |
 | **Vertical editing** | Builds short-form edits with captions and a mobile-first frame. |
 | **GTA learning** | Stores local keep/reject feedback and applies small, explainable preference adjustments to future rankings. |
@@ -117,13 +117,17 @@ See [SOE Clipping Skill](SOE_CLIPPING_SKILL.md) and [Learning Roadmap](docs/ROAD
 
 ```text
 soe-auto-clip/
-├── .github/workflows/       # CI and Windows release automation
+├── .github/                 # CI, releases, issue forms, Dependabot
 ├── assets/                  # Repository branding
 ├── docs/                    # Architecture, development, roadmap
 ├── tests/                   # Automated tests
+├── CHANGELOG.md
+├── CONTRIBUTING.md
+├── SECURITY.md
 ├── soe_twitch_auto_ingest.py
 ├── soe_clip_factory.py
 ├── soe_learning.py
+├── soe_automation.py
 ├── soe_music_trends.py
 ├── soe_youtube_uploader.py
 ├── soe_setup.py
