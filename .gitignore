@@ -21,3 +21,8 @@ config.local.json
 *.mp3
 
 .soe_requirements_sha256
+downloads/
+inbox/
+upload_queue/
+*.part
+*.ytdl
