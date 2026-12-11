@@ -137,7 +137,7 @@ def main() -> int:
             append_startup_exception_log(root / "logs" / "soe.log", traceback.format_exc())
         except Exception:
             pass
-        if os.name == "nt":
+        if os.name == "nt" and os.environ.get("SOE_HEADLESS_SMOKE_TEST") != "1":
             try:
                 import ctypes
                 ctypes.windll.user32.MessageBoxW(0, detail, "SOE Stream Optimization Engine", 0x10)
