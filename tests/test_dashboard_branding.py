@@ -25,7 +25,9 @@ class DashboardBrandingTests(unittest.TestCase):
     def test_scan_is_manual_and_dashboard_has_no_motion_effects(self) -> None:
         html = (ASSETS / "twitch_auto.html").read_text(encoding="utf-8")
         self.assertIn("Manual Scan is the default", html)
-        self.assertNotRegex(html, r"(?i)@keyframes|\banimation\s*:|<animate")
+        self.assertNotRegex(html, r"(?i)@keyframes|<animate")
+        self.assertNotRegex(html, r"(?i)\banimation\s*:\s*(?!none\b)[^;]+")
+        self.assertNotRegex(html, r"(?i)\btransition\s*:\s*(?!none\b)[^;]+")
         self.assertNotRegex(html, r"(?i)<video[^>]+autoplay")
 
     def test_readme_uses_only_existing_static_brand_assets(self) -> None:
