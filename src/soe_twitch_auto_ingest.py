@@ -255,10 +255,8 @@ GTA_V_ONLY_TITLE_RE = re.compile(r"\b(?:gta\s*(?:5|v)|grand theft auto\s*(?:5|v)
 
 
 def is_gta6_candidate_title(title: str) -> bool:
-    """Reject titles explicitly about GTA V unless they also identify GTA VI."""
-    has_gta_vi = bool(GTA_VI_TITLE_RE.search(title or ""))
-    has_gta_v = bool(GTA_V_ONLY_TITLE_RE.search(title or ""))
-    return has_gta_vi or not has_gta_v
+    """Require an explicit GTA VI identifier so GTA V or ambiguous results cannot slip in."""
+    return bool(GTA_VI_TITLE_RE.search(title or ""))
 
 
 def parse_date(value: str | None) -> datetime:
@@ -333,7 +331,7 @@ def update_reference_feed(clips: list[dict[str, Any]]) -> None:
             "id": f"twitch:{clip_id}",
             "platform": "Twitch",
             "external_id": clip_id,
-            "title": c.get("title") or "Twitch GTA clip",
+            "title": c.get("title") or "Twitch GTA 6 clip",
             "creator": c.get("broadcaster_name") or "Twitch streamer",
             "description": f"{c.get('game_name','GTA')} clip by {c.get('creator_name','Twitch user')}",
             "url": c.get("url"),
@@ -752,7 +750,7 @@ def scan_and_process() -> None:
     with LOCK: SCAN_RUNNING = True
     errors: list[str] = []
     downloaded = processed = total_found = 0
-    set_state(status="running", message="SOE is scouting YouTube for GTA clips and highlight videos…",
+    set_state(status="running", message="SOE is scouting YouTube for GTA 6 clips and highlights…",
               found=0, downloaded=0, processed=0, errors=[], cancel_requested=False)
     try:
         raise_if_cancelled()
@@ -837,7 +835,7 @@ def scan_and_process() -> None:
                     except Exception as exc: errors.append(f"Twitch {clip_id}: {str(exc)[:250]}")
             except InterruptedError: raise
             except Exception as exc: errors.append(f"Twitch optional source: {str(exc)[:350]}")
-        set_state(status="complete", message=f"Scan complete. Found {total_found} public GTA videos/clips, downloaded {downloaded}, and generated {processed} edited output(s).",
+        set_state(status="complete", message=f"Scan complete. Found {total_found} public GTA 6 videos/clips, downloaded {downloaded}, and generated {processed} edited output(s).",
                   found=total_found, downloaded=downloaded, processed=processed, errors=errors[-12:], cancel_requested=False)
     except InterruptedError:
         set_state(status="cancelled", message="Scan cancelled. Completed clips and downloads were kept.",
