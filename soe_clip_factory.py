@@ -93,10 +93,10 @@ def configured_music_mode() -> str:
     """shorts_library keeps the exported clip ready for YouTube's official sound picker."""
     try:
         preferences = json.loads(PREFERENCES_FILE.read_text(encoding="utf-8"))
-        mode = str(preferences.get("music_mode", "shorts_library"))
+        mode = str(preferences.get("music_mode", "original"))
     except (OSError, json.JSONDecodeError, AttributeError, TypeError):
-        mode = "shorts_library"
-    return mode if mode in {"shorts_library", "local", "original"} else "shorts_library"
+        mode = "original"
+    return mode if mode in {"shorts_library", "local", "original"} else "original"
 
 
 def configured_music_volume() -> float:
