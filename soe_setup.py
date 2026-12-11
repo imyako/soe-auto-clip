@@ -32,6 +32,9 @@ def main() -> int:
         print("Creating SOE's isolated Python environment...")
         venv.EnvBuilder(with_pip=True, clear=False).create(VENV_DIR)
 
+    for folder in ("music", "upload_queue", "review_data", "downloads", "clips", "inbox"):
+        (ROOT / folder).mkdir(parents=True, exist_ok=True)
+
     digest = hashlib.sha256(
         REQUIREMENTS.read_bytes() + f"|python={sys.version_info.major}.{sys.version_info.minor}".encode()
     ).hexdigest()
