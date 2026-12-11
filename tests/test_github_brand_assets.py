@@ -16,6 +16,7 @@ class GitHubBrandAssetsTests(unittest.TestCase):
             "soe-readme-hero.svg",
             "soe-studio-preview.svg",
             "soe-workflow.svg",
+            "soe-features.svg",
         ):
             with self.subTest(name=name):
                 root = ET.parse(ASSETS / name).getroot()
