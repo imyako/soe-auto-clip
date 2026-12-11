@@ -622,12 +622,39 @@ def merge_discovery_result(by_id: dict[str, dict[str, Any]], item: dict[str, Any
     by_id[video_id] = best
 
 
+def inspect_runtime_tool(name: str, candidate: Path | None) -> dict[str, Any]:
+    """Check that a bundled executable exists and can actually start."""
+    path = str(candidate) if candidate else None
+    if candidate is None or not candidate.is_file():
+        return {"ready": False, "path": path, "version": None, "error": "File is missing."}
+    if os.name != "nt" and not os.access(candidate, os.X_OK):
+        return {"ready": False, "path": path, "version": None, "error": "File is not executable."}
+
+    version_args = ["--version"] if name in {"yt_dlp", "deno"} else ["-version"]
+    try:
+        result = subprocess.run(
+            [str(candidate), *version_args],
+            capture_output=True, text=True, encoding="utf-8", errors="replace",
+            timeout=10,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0) if os.name == "nt" else 0,
+            check=False,
+        )
+    except (OSError, subprocess.SubprocessError) as exc:
+        return {"ready": False, "path": path, "version": None, "error": str(exc)[:300]}
+
+    if result.returncode != 0:
+        detail = (result.stderr or result.stdout or f"Exited with code {result.returncode}.").strip()
+        return {"ready": False, "path": path, "version": None, "error": detail[-500:]}
+    version = (result.stdout or result.stderr or "").strip().splitlines()
+    return {"ready": True, "path": path, "version": version[0][:120] if version else None, "error": None}
+
+
 def discover_youtube_videos() -> list[dict[str, Any]]:
     """Search a broad portfolio and retain exact diagnostic counts for every query."""
     by_id: dict[str, dict[str, Any]] = {}
     errors: list[str] = []
     search_totals = {
-        "queries": 0, "entries_seen": 0, "invalid_id": 0,
+        "queries": 0, "failed_queries": 0, "entries_seen": 0, "invalid_id": 0,
         "duration_filtered": 0, "title_filtered": 0, "accepted": 0,
     }
     recent_indexes = {0, 1, 3, 4, 8}
@@ -647,6 +674,7 @@ def discover_youtube_videos() -> list[dict[str, Any]]:
             for item in results:
                 merge_discovery_result(by_id, item, query)
         except Exception as exc:
+            search_totals["failed_queries"] += 1
             errors.append(f"YouTube {sort_by} search '{query}': {str(exc)[:260]}")
 
     ordered = sorted(
@@ -931,7 +959,8 @@ def scan_and_process() -> None:
     errors: list[str] = []
     downloaded = processed = total_found = 0
     set_state(status="running", message="SOE is scouting YouTube for GTA 6 clips and highlights…",
-              found=0, downloaded=0, processed=0, errors=[], cancel_requested=False)
+              found=0, downloaded=0, processed=0, errors=[], cancel_requested=False,
+              youtube_discovery_diagnostics={})
     try:
         raise_if_cancelled()
         youtube_videos = discover_youtube_videos()
@@ -1408,7 +1437,6 @@ class Handler(BaseHTTPRequestHandler):
             self.send_json(200, chart)
             return
         if parsed.path == "/api/health":
-            executable_suffix = ".exe" if os.name == "nt" else ""
             tool_paths = {
                 "yt_dlp": next((TOOLS_ROOT / name for name in (
                     ("yt-dlp.exe", "yt-dlp", "yt-dlp_macos") if os.name == "nt"
@@ -1418,29 +1446,10 @@ class Handler(BaseHTTPRequestHandler):
                 "ffmpeg": TOOLS_ROOT / "ffmpeg" / ("ffmpeg.exe" if os.name == "nt" else "ffmpeg"),
                 "ffprobe": TOOLS_ROOT / "ffmpeg" / ("ffprobe.exe" if os.name == "nt" else "ffprobe"),
             }
-            tools_status = {}
-            for name, candidate in tool_paths.items():
-                ready = bool(candidate and candidate.is_file() and (
-                    os.name == "nt" or os.access(candidate, os.X_OK)
-                ))
-                version = None
-                if ready and name in {"yt_dlp", "deno"}:
-                    try:
-                        version_result = subprocess.run(
-                            [str(candidate), "--version"], capture_output=True,
-                            text=True, encoding="utf-8", errors="replace", timeout=10,
-                            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0) if os.name == "nt" else 0,
-                            check=False,
-                        )
-                        if version_result.returncode == 0:
-                            version = (version_result.stdout or "").strip()[:80] or None
-                    except (OSError, subprocess.TimeoutExpired):
-                        version = None
-                tools_status[name] = {
-                    "ready": ready,
-                    "path": str(candidate) if candidate else None,
-                    "version": version,
-                }
+            tools_status = {
+                name: inspect_runtime_tool(name, candidate)
+                for name, candidate in tool_paths.items()
+            }
             self.send_json(200, {
                 "platform": sys.platform,
                 "packaged": bool(getattr(sys, "frozen", False)),
