@@ -1,0 +1,133 @@
+name: Tidy the three superseded SOE previews
+
+on:
+  push:
+    branches: [preview-cleanup/soe-preview-57cc94b]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: soe-cleanup-tested-previews-57cc94b
+  cancel-in-progress: false
+
+jobs:
+  tidy-tested-previews:
+    if: ${{ github.repository == 'imyako/soe-auto-clip' && github.ref == 'refs/heads/preview-cleanup/soe-preview-57cc94b' && !github.event.deleted }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      GH_TOKEN: ${{ github.token }}
+      REPO: imyako/soe-auto-clip
+    steps:
+      - name: Verify retained builds and remove only the three approved release objects
+        shell: bash
+        run: |
+          set -euo pipefail
+          work="$(mktemp -d)"
+          trap 'rm -rf -- "$work"' EXIT
+
+          records=(
+            'soe-preview-f2b6758|478977236|f2b67589e894dc4463823655033f5efde3d08b38'
+            'soe-preview-dc05003|478983151|dc050034e4703ef36f751abe97421d3978435231'
+            'soe-preview-a3f293d|478988963|a3f293d28306a7bc18bf99f896695fdaf7d347c0'
+          )
+
+          # Return 44 only for GitHub's actual HTTP 404; every other error is fatal.
+          request_optional() {
+            local method="$1" endpoint="$2" output="$3"
+            if gh api --method "$method" "$endpoint" > "$output" 2> "$output.err"; then
+              return 0
+            fi
+            if grep -Eq '^gh: .*\(HTTP 404\)$' "$output.err" &&
+               ! grep -Evq '^gh: .*\(HTTP 404\)$' "$output.err"; then
+              return 44
+            fi
+            cat "$output.err" >&2
+            return 1
+          }
+
+          verify_tag() {
+            local tag="$1" sha="$2"
+            gh api "repos/$REPO/git/ref/tags/$tag" | jq -e --arg tag "$tag" --arg sha "$sha" '
+              .ref == ("refs/tags/" + $tag) and .object.type == "commit" and .object.sha == $sha
+            ' >/dev/null
+          }
+
+          verify_retained() {
+            gh api "repos/$REPO/releases/latest" | jq -e '
+              .id == 478944475 and .tag_name == "soe-build-493"
+              and .draft == false and .prerelease == false
+            ' >/dev/null
+            gh api "repos/$REPO/releases/478992141" | jq -e '
+              .id == 478992141 and .tag_name == "soe-preview-57cc94b"
+              and .target_commitish == "57cc94b35c8f08ec9b652aa2fe7487104e819d52"
+              and .draft == false and .prerelease == true
+              and ([.assets[].name] | sort) ==
+                ["SOE-Preview-Setup.exe", "SOE-Preview-Setup.exe.sha256",
+                 "SOE-Preview-macOS-arm64.zip", "SOE-Preview-macOS-arm64.zip.sha256"]
+              and all(.assets[]; .state == "uploaded" and .size > 0)
+            ' >/dev/null
+            verify_tag soe-preview-57cc94b 57cc94b35c8f08ec9b652aa2fe7487104e819d52
+          }
+
+          verify_approved_release() {
+            local tag="$1" id="$2" sha="$3" file="$4"
+            jq -e --arg tag "$tag" --argjson id "$id" --arg sha "$sha" '
+              .id == $id and .tag_name == $tag and .target_commitish == $sha
+              and .draft == false and .prerelease == true
+            ' "$file" >/dev/null
+          }
+
+          verify_retained
+          present=()
+          # Complete all preflight checks before the first delete.
+          for record in "${records[@]}"; do
+            IFS='|' read -r tag id sha <<< "$record"
+            verify_tag "$tag" "$sha"
+            if request_optional GET "repos/$REPO/releases/$id" "$work/$id.json"; then
+              verify_approved_release "$tag" "$id" "$sha" "$work/$id.json"
+              present+=("$record")
+            else
+              code=$?
+              test "$code" -eq 44
+              echo "Approved release already absent: $tag ($id)"
+            fi
+          done
+
+          for record in "${present[@]}"; do
+            IFS='|' read -r tag id sha <<< "$record"
+            verify_retained
+            verify_tag "$tag" "$sha"
+            if request_optional GET "repos/$REPO/releases/$id" "$work/$id.json"; then
+              verify_approved_release "$tag" "$id" "$sha" "$work/$id.json"
+            else
+              code=$?
+              test "$code" -eq 44
+              continue
+            fi
+            # Only the exact approved release object, never a tag or other ref.
+            if request_optional DELETE "repos/$REPO/releases/$id" "$work/$id.deleted"; then
+              echo "Deleted approved old release $tag ($id)"
+            else
+              code=$?
+              test "$code" -eq 44
+            fi
+          done
+
+          verify_retained
+          for record in "${records[@]}"; do
+            IFS='|' read -r tag id sha <<< "$record"
+            if request_optional GET "repos/$REPO/releases/$id" "$work/$id.after"; then
+              echo "Approved old release still present: $id" >&2
+              exit 1
+            else
+              code=$?
+              test "$code" -eq 44
+            fi
+            verify_tag "$tag" "$sha"
+          done
+          {
+            echo "Verified the three approved superseded release objects are absent."
+            echo "The four preview Git tags, Preview 57cc94b and Latest Stable 493 remain unchanged."
+          } >> "$GITHUB_STEP_SUMMARY"
