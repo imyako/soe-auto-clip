@@ -408,7 +408,7 @@ jobs:
           gh release edit "$CURRENT_TAG" --repo "$REPOSITORY" --draft=false --latest
           echo "Published complete desktop release: $CURRENT_TAG"
       - name: Remove superseded automated build releases
-        if: ${{ success() && github.event_name == 'workflow_run' && github.event.workflow_run.event == 'push' && github.event.workflow_run.head_branch == 'main' }}
+        if: ${{ success() && github.event_name == 'workflow_run' && github.event.workflow_run.event == 'push' && github.event.workflow_run.head_branch == 'main' && steps.gate.outputs.current == 'true' }}
         env:
           GH_TOKEN: ${{ github.token }}
           CURRENT_TAG: ${{ github.event_name == 'workflow_run' && format('soe-build-{0}', github.event.workflow_run.run_number) || (github.event_name == 'workflow_dispatch' && format('soe-manual-{0}', github.run_number)) || github.ref_name }}
