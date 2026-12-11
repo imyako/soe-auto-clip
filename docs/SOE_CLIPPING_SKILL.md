@@ -9,10 +9,12 @@ Find understandable, entertaining, rights-respecting moments; turn them into cle
 ## 1. Scout with context
 
 - Prioritize GTA gameplay, GTA RP, streamer reactions, funny moments, fails, unexpected events, close calls, chases, stunts, clutch plays, arguments, and surprising outcomes.
-- For the current reaction-first SOE profile, a source title/description is only a discovery hint; it is not proof of a usable clip.
-- Require explicit creator reaction speech and a persistent corner facecam in the actual candidate window before export. Reject story cutscenes, character dialogue, generic gameplay narration, and audio spikes without a verified creator reaction.
-- Do not fall back to gameplay-only clips when the reaction or facecam check fails. Report why the candidate was skipped rather than filling a clip quota.
-- Speaker diarization is not yet available; a mixed stream audio track can still contain game dialogue. Facecam presence and reaction-language checks are corroboration, not perfect speaker identity.
+- A source title/description is a discovery hint, never proof of a usable clip.
+- SOE supports two complementary highlight lanes: memorable GTA gameplay/story moments and creator reactions. Good action, comedy, clutch/fail, or story-payoff clips do not need a facecam.
+- Use actual sampled video frames as the primary evidence for the editorial judge. Accept only a clear action highlight, funny/unexpected moment, clutch/fail, story payoff, or visible creator reaction.
+- Reject routine driving/walking, ordinary character relationship scenes, exposition without a payoff, generic gameplay, unrelated footage, or unclear moments. A story scene qualifies only when something memorable actually happens.
+- A persistent corner facecam is optional supporting evidence. Add it to the vertical edit when confidently detected; never mistake an in-game character for a webcam or reject otherwise good gameplay merely because no facecam exists.
+- Speech, audio peaks, and transcript hooks are supporting signals. Do not infer a streamer reaction from dialogue that may belong to an in-game character. Speaker diarization is not yet available, so mixed audio remains a known limitation.
 - Prefer sources with enough surrounding context to understand what happened.
 - Record source title, channel, source URL/ID, discovery time, source duration, publication time when available, and download/processing provenance.
 - Respect source permissions and platform rules. Publicly viewable does not automatically mean reusable. Do not bypass private, age-gated, DRM-protected, sign-in-only, or access-controlled content.
