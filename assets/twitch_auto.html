@@ -46,7 +46,7 @@ footer{max-width:1280px;margin:18px auto;padding:0 24px 34px;font-size:11px;colo
   </div>
  </div>
  <div class="status" id="status">Checking SOE…</div>
- <div class="actionrow"><button onclick="refreshStatus()">Refresh status</button><span class="muted">Finished edits are listed below.</span></div>
+ <div class="actionrow"><button onclick="refreshStatus()">Refresh status</button><button onclick="openClipsFolder()">Open Videos\\clips</button><span class="muted">Live status shows what SOE is currently doing.</span></div>
  <div class="small">SOE starts scouting automatically when the app opens, then repeats on this schedule. The scan checks YouTube first and Twitch when connected. Pause only affects future scheduled scans; an active export is allowed to finish.</div>
 </section>
 <section class="panel">
@@ -92,7 +92,7 @@ footer{max-width:1280px;margin:18px auto;padding:0 24px 34px;font-size:11px;colo
 </section>
 <section class="panel wide">
  <h2>6 · Finished edits</h2>
- <div class="muted">SOE saves finished vertical videos to clips/. In official Shorts music mode, choose a recommended trending sound in YouTube’s Shorts Audio Picker before publishing. Downloaded YouTube sources are kept in downloads/YouTube for inspection.</div>
+ <div class="muted">Finished edits are saved to your Windows Videos library: <b id="outputFolder">%USERPROFILE%\\Videos\\clips</b>. SOE shows each exported file path below.</div><div class="actionrow"><button onclick="openClipsFolder()">Open clips folder</button></div>
  <div class="status" id="outputs">Checking finished clips…</div>
 </section>
 <section class="panel wide">
@@ -279,6 +279,10 @@ async function loadClips(){
   el("clips").innerHTML=(d.clips||[]).slice(0,24).map(c=>`<div class="clip"><h3>${esc(c.title||"GTA video")}</h3><div class="meta">${esc(c.platform||"Source")} · ${esc(c.creator||c.broadcaster_name||"Creator")} · ${compact(c.views??c.view_count)} views · ${Math.round(Number(c.duration||0))}s<br>Trend signal: ${c.trend_score??"—"}/100</div><div style="margin-top:8px"><a href="${esc(c.url)}" target="_blank">Watch source ↗</a></div></div>`).join("")||'<div class="status">No GTA discoveries yet. Start a scan.</div>';
  }catch(e){}
 }
+async function openClipsFolder(){
+ try{const r=await fetch("/api/open-clips-folder",{method:"POST",headers:{"Content-Type":"application/json"},body:"{}"});const d=await r.json();if(!r.ok)throw new Error(d.error||"Could not open folder")}
+ catch(e){el("outputs").textContent=e.message}
+}
 async function loadOutputs(){
  try{
   const r=await fetch("/api/outputs",{cache:"no-store"});const d=await r.json();
@@ -290,9 +294,9 @@ async function loadOutputs(){
    const manualShortsLink=el("musicMode").value==="shorts_library"
     ?`<div class="actionrow" style="margin-top:8px"><input id="${esc(inputId)}" type="text" placeholder="Published YouTube URL or video ID" aria-label="YouTube video URL or ID" style="flex:1;min-width:190px;margin:0"><button onclick="linkYoutubeVideo('${clipId}')">Link published Short</button></div>`
     :"";
-   return `<div class="clip" style="margin:8px 0"><b>${esc(c.name)}</b><div class="meta">${esc(c.source?.platform||"source")} · score ${esc(c.score??"—")}/100 · tags: ${esc((c.style_tags||[]).join(", ")||"none")}</div><div class="actionrow"><button onclick="clipFeedback('keep','${tags}','${clipId}')">Keep this style</button><button onclick="clipFeedback('reject','${tags}','${clipId}')">Not this style</button></div>${manualShortsLink}</div>`;
-  }).join(""):"No processed outputs yet. SOE writes edited videos to the clips folder.";
- }catch(e){el("outputs").textContent="Could not read finished clips from the local backend. The edited files remain in the clips folder."}
+   return `<div class="clip" style="margin:8px 0"><b>${esc(c.name)}</b><div class="meta">${esc(c.source?.platform||"source")} · score ${esc(c.score??"—")}/100 · tags: ${esc((c.style_tags||[]).join(", ")||"none")}<br><span style="color:#91a6bb">${esc(c.path||"")}</span></div><div class="actionrow"><button onclick="clipFeedback('keep','${tags}','${clipId}')">Keep this style</button><button onclick="clipFeedback('reject','${tags}','${clipId}')">Not this style</button></div>${manualShortsLink}</div>`;
+  }).join(""):"No processed outputs yet. Finished edits will appear in your Videos\\clips folder.";
+ }catch(e){el("outputs").textContent="Could not read finished clips from the local backend. The files remain in Videos\\clips."}
 }
 async function clipFeedback(choice,encodedTags,encodedClipId){
  try{
