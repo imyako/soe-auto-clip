@@ -15,6 +15,23 @@ class ScanCancellationTests(unittest.TestCase):
     def tearDown(self) -> None:
         soe_core.configure_process_control()
 
+    def test_process_observer_reports_exact_process_start_and_finish(self) -> None:
+        observed = []
+        process = Mock()
+        soe_core.configure_process_control(
+            process_observer=lambda child, active: observed.append((child, active))
+        )
+        with patch("soe_core.subprocess.Popen", return_value=process), patch(
+            "soe_core.time.monotonic", return_value=100.0
+        ):
+            process.communicate.side_effect = [
+                soe_core.subprocess.TimeoutExpired(["x"], 0.1), ("", "")
+            ]
+            process.returncode = 0
+            result = soe_core._run_observed_command(["fake-media-tool"], timeout=5)
+        self.assertEqual(result.returncode, 0)
+        self.assertEqual(observed, [(process, True), (process, False)])
+
     def test_safe_boundary_raises_when_scan_is_cancelled(self) -> None:
         soe_core.configure_process_control(cancel_checker=lambda: True)
         with self.assertRaisesRegex(InterruptedError, "Scan cancelled by user"):
