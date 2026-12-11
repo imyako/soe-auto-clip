@@ -35,7 +35,7 @@ SOE is a local-first clip discovery and editing application. It scouts public GT
 | **Automatic scouting** | Finds GTA 6 videos and Twitch category clips, then repeats on a saved 1–24 hour cadence while the desktop app is open. |
 | **Discovery** | Searches configured GTA creator/highlight queries and ranks public candidates by freshness and view momentum. |
 | **Moment analysis** | Combines transcript, pacing, scene changes, and audio-event evidence to identify candidate moments. |
-| **Vertical editing** | Builds short-form edits with captions and a mobile-first frame. |
+| **Vertical editing** | Builds short-form edits with captions and a mobile-first frame. OCR checks the original source first and suppresses SOE captions when burned-in subtitles are already present. |
 | **GTA 6 learning** | Combines creator feedback with verified per-video YouTube Analytics after a minimum sample threshold; adjustments stay local, bounded, and explainable. |
 | **Shorts music research** | Reads public YouTube Shorts chart data and recommends tracks by clip style. The licensed track is selected in YouTube's Shorts Audio Picker. |
 | **Publishing** | Supports user-authorized YouTube uploads through the official Data API when the selected music workflow permits it. |

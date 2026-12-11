@@ -8,6 +8,7 @@ import re
 import subprocess
 import sys
 import time
+import tempfile
 import urllib.error
 import urllib.request
 from dataclasses import asdict, dataclass
@@ -740,21 +741,88 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
     path.write_text("".join(lines), encoding="utf-8-sig")
 
 
+def caption_evidence_from_ocr(results: list[tuple[list[Any] | None, int]], frame_height: int) -> bool:
+    """Require readable lower-frame text in multiple sampled frames to avoid mistaking HUD labels for captions."""
+    qualifying_frames = 0
+    for detections, _height in results:
+        if not detections:
+            continue
+        lines = []
+        for detection in detections:
+            try:
+                box, text, confidence = detection
+                normalized = re.sub(r"\\s+", " ", str(text)).strip()
+                center_y = sum(float(point[1]) for point in box) / len(box)
+                if (
+                    len(normalized) >= 6
+                    and sum(character.isalpha() for character in normalized) >= 4
+                    and center_y >= frame_height * 0.42
+                    and float(confidence) >= 0.45
+                ):
+                    lines.append(normalized)
+            except (TypeError, ValueError, IndexError, ZeroDivisionError):
+                continue
+        if lines:
+            qualifying_frames += 1
+    return qualifying_frames >= 2
+
+
+_OCR_ENGINE = None
+
+
+def source_has_burned_in_captions(video: Path, clip: Candidate, out_dir: Path) -> bool:
+    """OCR four frames from the original landscape source before adding SOE captions."""
+    global _OCR_ENGINE
+    try:
+        from rapidocr_onnxruntime import RapidOCR
+        if _OCR_ENGINE is None:
+            _OCR_ENGINE = RapidOCR()
+    except Exception as exc:
+        print(f"Source-caption OCR unavailable; using generated captions ({str(exc)[:160]}).")
+        return False
+
+    results: list[tuple[list[Any] | None, int]] = []
+    frame_height = 540
+    clip_length = max(0.1, clip.end - clip.start)
+    with tempfile.TemporaryDirectory(prefix="soe-caption-check-") as temp_dir:
+        for fraction in (0.20, 0.40, 0.60, 0.80):
+            timestamp = clip.start + clip_length * fraction
+            frame_path = Path(temp_dir) / f"frame_{fraction:.2f}.jpg"
+            try:
+                run_checked([
+                    "ffmpeg", "-y", "-ss", f"{timestamp:.3f}", "-i", str(video),
+                    "-frames:v", "1", "-vf", "scale=960:-2", str(frame_path)
+                ])
+                if not frame_path.is_file():
+                    continue
+                detections, _elapsed = _OCR_ENGINE(str(frame_path))
+                results.append((detections, frame_height))
+            except Exception as exc:
+                print(f"Caption sample skipped ({str(exc)[:120]}).")
+    return caption_evidence_from_ocr(results, frame_height)
+
+
 def export_clip(video: Path, clip: Candidate, words: list[dict[str, Any]], index: int, out_dir: Path) -> Path:
     ass_name = f"clip_{index:02d}.ass"
     ass_path = out_dir / ass_name
-    write_ass(words, clip, ass_path)
     output_path = out_dir / f"SOE_clip_{index:02d}.mp4"
+    source_captions = source_has_burned_in_captions(video, clip, out_dir)
+    if source_captions:
+        print("Detected captions already present in the source. Skipping SOE captions to prevent duplicates.")
+    else:
+        write_ass(words, clip, ass_path)
 
     # Preserve the complete horizontal gameplay frame in a centered foreground;
     # use a blurred full-screen duplicate as the vertical background.
+    video_filter = "[bgv][fgv]overlay=(W-w)/2:(H-h)/2"
+    if not source_captions:
+        video_filter += f",subtitles={ass_name}:original_size=1080x1920"
     filter_complex = (
         "[0:v]split=2[bg][fg];"
         "[bg]scale=1080:1920:force_original_aspect_ratio=increase,"
         "crop=1080:1920,gblur=sigma=24:steps=2,eq=brightness=-0.12:saturation=0.78[bgv];"
         "[fg]scale=1080:1080:force_original_aspect_ratio=decrease:flags=lanczos[fgv];"
-        "[bgv][fgv]overlay=(W-w)/2:(H-h)/2,"
-        f"subtitles={ass_name}:original_size=1080x1920[v]"
+        f"{video_filter}[v]"
     )
     clip_duration = max(0.1, clip.end - clip.start)
     music_mode = configured_music_mode()
