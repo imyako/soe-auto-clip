@@ -219,6 +219,12 @@ def transcribe(audio_path: Path) -> tuple[list[SpeechSegment], list[dict[str, An
         gpu_model = WhisperModel(WHISPER_MODEL, device="cuda", compute_type="float16")
         return run_model(gpu_model)
     except Exception as exc:
+        try:
+            del gpu_model
+        except UnboundLocalError:
+            pass
+        import gc
+        gc.collect()
         print(f"CUDA transcription unavailable ({str(exc)[:180]}). Falling back to CPU int8.")
         cpu_model = WhisperModel(WHISPER_MODEL, device="cpu", compute_type="int8")
         return run_model(cpu_model)
