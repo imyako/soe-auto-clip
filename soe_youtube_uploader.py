@@ -171,7 +171,7 @@ def _record_upload_mapping(item: dict[str, Any], url: str) -> None:
 
 
 def load_upload_settings() -> dict[str, Any]:
-    defaults = {"auto_upload": True, "privacy": "private", "music_mode": "shorts_library"}
+    defaults = {"auto_upload": True, "privacy": "private", "music_mode": "original"}
     try:
         stored = json.loads(SETTINGS_FILE.read_text(encoding="utf-8"))
         if isinstance(stored, dict):
@@ -180,13 +180,13 @@ def load_upload_settings() -> dict[str, Any]:
         pass
     try:
         preferences = json.loads((REVIEW_DIR / "preferences.json").read_text(encoding="utf-8"))
-        defaults["music_mode"] = preferences.get("music_mode", "shorts_library")
+        defaults["music_mode"] = preferences.get("music_mode", "original")
     except (OSError, json.JSONDecodeError, AttributeError):
         pass
     if defaults.get("privacy") not in {"private", "unlisted", "public"}:
         defaults["privacy"] = "private"
     if defaults.get("music_mode") not in {"shorts_library", "local", "original"}:
-        defaults["music_mode"] = "shorts_library"
+        defaults["music_mode"] = "original"
     defaults["auto_upload"] = bool(defaults.get("auto_upload", True))
     return defaults
 
