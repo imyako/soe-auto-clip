@@ -28,7 +28,7 @@
 - [ ] Fix all processing failure classes surfaced by diagnostic logs.
 - [ ] Verify rendered output duration, dimensions, audio, captions, and decode integrity.
 - [x] Include the YouTube Analytics runtime module in the verified Windows package contents.
-- [ ] Add a repeatable smoke test for the local dashboard/API.
+- [x] Add a repeatable smoke test for the local dashboard/API.
 
 ## P1 — Audience-informed GTA learning
 
