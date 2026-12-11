@@ -195,12 +195,195 @@ fn score_candidates(input: &Value) -> Result<Value, String> {
     Ok(Value::Array(results))
 }
 
+
+fn audio_window_score(
+    rms: &[f64],
+    p90: f64,
+    median: f64,
+    start: f64,
+    end: f64,
+) -> f64 {
+    if rms.is_empty() {
+        return 0.0;
+    }
+    let left = (start.max(0.0) as usize).min(rms.len());
+    if left >= rms.len() {
+        return 0.0;
+    }
+    let right = ((end.max(0.0) as usize).saturating_add(1))
+        .min(rms.len())
+        .max((left + 1).min(rms.len()));
+    let block = &rms[left..right];
+    if block.is_empty() {
+        return 0.0;
+    }
+
+    let average = block.iter().sum::<f64>() / block.len() as f64;
+    let peak = block.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+    let baseline = median.max(1.0);
+    let peak_ratio = peak / baseline;
+    let average_ratio = average / baseline;
+    let mut score = (peak_ratio.max(1.0).log2() * 3.0).clamp(0.0, 12.0);
+    score += ((average_ratio - 1.0) * 2.0).clamp(0.0, 5.0);
+    if p90 > 0.0 && peak >= p90 {
+        score += 2.0;
+    }
+    (score.min(18.0) * 10.0).round() / 10.0
+}
+
+fn build_candidate_windows(input: &Value) -> Result<Value, String> {
+    let duration = input.get("duration").and_then(Value::as_f64)
+        .ok_or_else(|| "build-candidate-windows requires a numeric duration".to_string())?;
+    let clip_seconds = input.get("clip_seconds").and_then(Value::as_u64)
+        .ok_or_else(|| "build-candidate-windows requires a positive integer clip_seconds".to_string())?;
+    if !duration.is_finite() || duration <= clip_seconds as f64 {
+        return Err("duration must be longer than clip_seconds".to_string());
+    }
+    if clip_seconds == 0 {
+        return Err("clip_seconds must be greater than zero".to_string());
+    }
+
+    let raw_segments = input.get("segments").and_then(Value::as_array)
+        .ok_or_else(|| "build-candidate-windows requires a segments array".to_string())?;
+    let mut segments: Vec<(f64, f64, String)> = Vec::with_capacity(raw_segments.len());
+    for row in raw_segments {
+        let start = row.get("start").and_then(Value::as_f64)
+            .ok_or_else(|| "each segment requires a numeric start".to_string())?;
+        let end = row.get("end").and_then(Value::as_f64)
+            .ok_or_else(|| "each segment requires a numeric end".to_string())?;
+        let text = row.get("text").and_then(Value::as_str)
+            .ok_or_else(|| "each segment requires text".to_string())?;
+        if !start.is_finite() || !end.is_finite() || end < start {
+            return Err("segment timestamps must be finite and ordered".to_string());
+        }
+        if segments.last().is_some_and(|previous| start < previous.0) {
+            return Err("segments must be ordered by start time".to_string());
+        }
+        segments.push((start, end, text.to_string()));
+    }
+
+    let raw_scene_times = input.get("scene_times").and_then(Value::as_array)
+        .ok_or_else(|| "build-candidate-windows requires a scene_times array".to_string())?;
+    let mut scene_times: Vec<f64> = raw_scene_times.iter().map(|value| {
+        value.as_f64().ok_or_else(|| "scene timestamps must be numeric".to_string())
+    }).collect::<Result<_, _>>()?;
+    if scene_times.iter().any(|value| !value.is_finite()) {
+        return Err("scene timestamps must be finite".to_string());
+    }
+    scene_times.sort_by(f64::total_cmp);
+
+    let audio_profile = input.get("audio_profile");
+    let rms: Vec<f64> = audio_profile
+        .and_then(|profile| profile.get("rms"))
+        .and_then(Value::as_array)
+        .map(|values| values.iter().filter_map(Value::as_f64).collect())
+        .unwrap_or_default();
+    if rms.iter().any(|value| !value.is_finite() || *value < 0.0) {
+        return Err("audio RMS values must be finite and non-negative".to_string());
+    }
+    let p90 = audio_profile
+        .and_then(|profile| profile.get("p90"))
+        .and_then(Value::as_f64)
+        .unwrap_or(0.0)
+        .max(0.0);
+
+    // The audio baseline is constant for a recording. Sort a copy once, rather
+    // than sorting the complete RMS profile again for every candidate window.
+    // Keep the original RMS order intact because each window indexes by time.
+    let mut sorted_rms = rms.clone();
+    sorted_rms.sort_by(f64::total_cmp);
+    let median = if sorted_rms.is_empty() { 0.0 } else { sorted_rms[sorted_rms.len() / 2] };
+
+    let hop = (clip_seconds / 3).clamp(10, 18) as usize;
+    let last_start = (duration - clip_seconds as f64).trunc().max(0.0) as usize;
+    let mut starts: Vec<usize> = (0..=last_start).step_by(hop).collect();
+    if starts.last().copied() != Some(last_start) {
+        starts.push(last_start);
+    }
+
+    let mut windows = Vec::new();
+    // Whisper segments are ordered by start time. Advance the first possible
+    // overlap once per window instead of rescanning the whole transcript.
+    let mut first_segment = 0usize;
+    for (window_index, start_value) in starts.into_iter().enumerate() {
+        let start = start_value as f64;
+        let end = duration.min(start + clip_seconds as f64);
+        while first_segment < segments.len() && segments[first_segment].1 <= start {
+            first_segment += 1;
+        }
+
+        let mut transcript_parts: Vec<&str> = Vec::new();
+        for segment in segments.iter().skip(first_segment) {
+            if segment.0 >= end {
+                break;
+            }
+            if segment.1 > start && !segment.2.trim().is_empty() {
+                transcript_parts.push(segment.2.as_str());
+            }
+        }
+        let transcript = transcript_parts.join(" ").trim().to_string();
+        let scene_left = scene_times.partition_point(|value| *value <= start);
+        let scene_right = scene_times.partition_point(|value| *value < end);
+        let cuts = scene_right.saturating_sub(scene_left);
+        let audio_score = audio_window_score(&rms, p90, median, start, end);
+        let id = (window_index + 1) as u64;
+
+        let (mut score, mut reason) = if transcript.is_empty() {
+            if audio_score >= 7.0 || cuts >= 4 {
+                (
+                    18.0,
+                    if audio_score >= 7.0 {
+                        "gameplay audio peaks".to_string()
+                    } else {
+                        "frequent scene changes".to_string()
+                    },
+                )
+            } else {
+                (0.0, "dialogue density and pacing".to_string())
+            }
+        } else {
+            let scored = score_transcript_candidate(&json!({
+                "id": id,
+                "duration": end - start,
+                "scene_changes": cuts,
+                "transcript": transcript,
+            }));
+            (
+                scored.get("score").and_then(Value::as_f64).unwrap_or(0.0),
+                scored.get("reason").and_then(Value::as_str)
+                    .unwrap_or("native transcript scoring unavailable").to_string(),
+            )
+        };
+
+        score = (score + audio_score).min(100.0);
+        if audio_score >= 7.0 {
+            reason.push_str(", strong audio events");
+        }
+        if score <= 0.0 {
+            continue;
+        }
+
+        windows.push(json!({
+            "id": id,
+            "start": start,
+            "end": end,
+            "transcript": transcript,
+            "scene_changes": cuts,
+            "audio_score": audio_score,
+            "score": (score * 10.0).round() / 10.0,
+            "reason": reason,
+        }));
+    }
+
+    Ok(Value::Array(windows))
+}
+
 fn read_json_stdin() -> Result<Value, String> {
     let mut input = String::new();
     io::stdin().read_to_string(&mut input)
-        .map_err(|error| format!("could not read score-candidates input: {error}"))?;
+        .map_err(|error| format!("could not read JSON input: {error}"))?;
     serde_json::from_str(&input)
-        .map_err(|error| format!("invalid score-candidates JSON: {error}"))
+        .map_err(|error| format!("invalid JSON input: {error}"))
 }
 
 
@@ -232,7 +415,7 @@ fn run_ffmpeg(input: &Value) -> Result<Value, String> {
 fn run() -> Result<(), String> {
     let mut arguments = env::args_os().skip(1);
     let command = arguments.next().ok_or_else(||
-        "usage: soe-core --version | scan-files <directory> <extension...> | probe-media <file> | score-candidates (JSON on stdin) | run-ffmpeg (JSON on stdin)".to_string())?;
+        "usage: soe-core --version | scan-files <directory> <extension...> | probe-media <file> | score-candidates (JSON on stdin) | build-candidate-windows (JSON on stdin) | run-ffmpeg (JSON on stdin)".to_string())?;
 
     if command == OsStr::new("--version") {
         println!("{{\"engine\":\"SOE Core\",\"version\":\"0.3.0\"}}");
@@ -251,6 +434,12 @@ fn run() -> Result<(), String> {
         println!("{result}");
         return Ok(());
     }
+    if command == OsStr::new("build-candidate-windows") {
+        let input = read_json_stdin()?;
+        let result = build_candidate_windows(&input)?;
+        println!("{result}");
+        return Ok(());
+    }
     if command == OsStr::new("run-ffmpeg") {
         let input = read_json_stdin()?;
         let result = run_ffmpeg(&input)?;
@@ -258,7 +447,7 @@ fn run() -> Result<(), String> {
         return Ok(());
     }
     if command != OsStr::new("scan-files") {
-        return Err("unknown command; expected scan-files, probe-media, score-candidates, run-ffmpeg, or --version".to_string());
+        return Err("unknown command; expected scan-files, probe-media, score-candidates, build-candidate-windows, run-ffmpeg, or --version".to_string());
     }
 
     let directory = arguments.next().map(PathBuf::from)
@@ -284,7 +473,7 @@ fn main() {
 
 #[cfg(test)]
 mod tests {
-    use super::{probe_media, run_ffmpeg, scan_media_files, score_candidates};
+    use super::{build_candidate_windows, probe_media, run_ffmpeg, scan_media_files, score_candidates};
     use std::fs;
     use std::path::PathBuf;
     use std::time::{SystemTime, UNIX_EPOCH};
@@ -297,6 +486,83 @@ mod tests {
     }
 
 
+
+
+    #[test]
+    fn build_candidate_windows_preserves_overlap_and_final_window() {
+        let input = serde_json::json!({
+            "duration": 70.0,
+            "clip_seconds": 45,
+            "segments": [
+                {"start": 0.0, "end": 3.0, "text": "Bro wait what happened?"},
+                {"start": 15.0, "end": 19.0, "text": "We found the secret"},
+                {"start": 30.0, "end": 42.0, "text": "The driver said wait what happened? Then we found the hidden road and everything changed!"}
+            ],
+            "scene_times": [10.0, 20.0, 30.0, 60.0],
+            "audio_profile": {"rms": [], "p90": 0.0}
+        });
+        let result = build_candidate_windows(&input).unwrap();
+        assert_eq!(result.as_array().unwrap().len(), 3);
+        assert_eq!(result[0]["start"], 0.0);
+        assert_eq!(result[1]["start"], 15.0);
+        assert_eq!(result[2]["start"], 25.0);
+        assert_eq!(result[0]["scene_changes"], 3);
+        assert!(result[0]["transcript"].as_str().unwrap().contains("Bro wait"));
+        assert!(result[1]["transcript"].as_str().unwrap().contains("We found the secret"));
+    }
+
+    #[test]
+    fn build_candidate_windows_uses_one_recording_wide_audio_baseline() {
+        let mut rms = vec![10.0; 70];
+        rms[5] = 80.0;
+        rms[30] = 80.0;
+        rms[60] = 80.0;
+        let input = serde_json::json!({
+            "duration": 70.0,
+            "clip_seconds": 45,
+            "segments": [],
+            "scene_times": [],
+            "audio_profile": {"rms": rms, "p90": 10.0}
+        });
+        let result = build_candidate_windows(&input).unwrap();
+        assert_eq!(result.as_array().unwrap().len(), 3);
+        for window in result.as_array().unwrap() {
+            assert!(window["audio_score"].as_f64().unwrap() > 7.0);
+            assert!(window["reason"].as_str().unwrap().contains("strong audio events"));
+        }
+    }
+
+
+    #[test]
+    fn build_candidate_windows_keeps_audio_rms_in_time_order() {
+        let mut rms = vec![10.0; 70];
+        rms[30] = 100.0;
+        let input = serde_json::json!({
+            "duration": 70.0,
+            "clip_seconds": 45,
+            "segments": [],
+            "scene_times": [],
+            "audio_profile": {"rms": rms, "p90": 10.0}
+        });
+        let result = build_candidate_windows(&input).unwrap();
+        assert_eq!(result.as_array().unwrap().len(), 3);
+        assert!(result[1]["audio_score"].as_f64().unwrap() > 12.0);
+    }
+
+    #[test]
+    fn build_candidate_windows_rejects_unsorted_segments_for_safe_fallback() {
+        let input = serde_json::json!({
+            "duration": 70.0,
+            "clip_seconds": 45,
+            "segments": [
+                {"start": 10.0, "end": 12.0, "text": "later"},
+                {"start": 2.0, "end": 3.0, "text": "earlier"}
+            ],
+            "scene_times": [],
+            "audio_profile": {"rms": [], "p90": 0.0}
+        });
+        assert!(build_candidate_windows(&input).unwrap_err().contains("ordered by start time"));
+    }
 
     #[test]
     fn run_ffmpeg_rejects_non_string_arguments() {

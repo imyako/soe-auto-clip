@@ -21,7 +21,7 @@ WHISPER_MODEL = "small"
 DEFAULT_CLIP_SECONDS = 45
 DEFAULT_CLIP_COUNT = 3
 from soe_paths import CLIPS_ROOT, ROOT, TOOLS_ROOT
-from soe_core import probe_media, run_ffmpeg_command, scan_media_files, score_candidates
+from soe_core import build_candidate_windows, probe_media, run_ffmpeg_command, scan_media_files, score_candidates
 
 OUTPUT_ROOT = CLIPS_ROOT
 MUSIC_ROOT = ROOT / "music"
@@ -555,57 +555,69 @@ def make_candidates(
             f"the requested {clip_seconds}s clip length."
         )
 
-    # Generate regular windows so the search covers the full recording without
-    # creating thousands of nearly identical candidate clips.
-    hop = max(10, min(18, clip_seconds // 3))
-    start_times = list(range(0, max(1, int(duration - clip_seconds) + 1), hop))
-    if duration - clip_seconds not in start_times:
-        start_times.append(int(duration - clip_seconds))
+    native_windows = build_candidate_windows(
+        segments, duration, clip_seconds, scene_times, audio_profile or {}
+    )
 
-    windows: list[dict[str, Any]] = []
-    scoring_inputs: list[dict[str, Any]] = []
-    for window_id, start in enumerate(start_times, 1):
-        end = min(duration, start + clip_seconds)
-        spoken = [segment for segment in segments if segment.end > start and segment.start < end]
-        transcript = " ".join(segment.text for segment in spoken).strip()
-        cuts = sum(1 for timestamp in scene_times if start < timestamp < end)
-        audio_score = score_audio_window(audio_profile or {}, start, end)
-        windows.append({
-            "id": window_id,
-            "start": float(start),
-            "end": float(end),
-            "transcript": transcript,
-            "scene_changes": cuts,
-            "audio_score": audio_score,
-        })
-        if transcript:
-            scoring_inputs.append({
+    if native_windows is not None:
+        windows = native_windows
+        score_rows: list[dict[str, Any]] = []
+        scores_by_id: dict[int, dict[str, Any]] = {}
+    else:
+        # Compatibility path: preserve the Python implementation if the native
+        # core is unavailable, incompatible, or returns invalid output.
+        hop = max(10, min(18, clip_seconds // 3))
+        start_times = list(range(0, max(1, int(duration - clip_seconds) + 1), hop))
+        if duration - clip_seconds not in start_times:
+            start_times.append(int(duration - clip_seconds))
+
+        windows: list[dict[str, Any]] = []
+        scoring_inputs: list[dict[str, Any]] = []
+        for window_id, start in enumerate(start_times, 1):
+            end = min(duration, start + clip_seconds)
+            spoken = [segment for segment in segments if segment.end > start and segment.start < end]
+            transcript = " ".join(segment.text for segment in spoken).strip()
+            cuts = sum(1 for timestamp in scene_times if start < timestamp < end)
+            audio_score = score_audio_window(audio_profile or {}, start, end)
+            windows.append({
                 "id": window_id,
+                "start": float(start),
+                "end": float(end),
                 "transcript": transcript,
-                "duration": end - start,
                 "scene_changes": cuts,
+                "audio_score": audio_score,
             })
+            if transcript:
+                scoring_inputs.append({
+                    "id": window_id,
+                    "transcript": transcript,
+                    "duration": end - start,
+                    "scene_changes": cuts,
+                })
 
-    # One native call scores every spoken window; the core performs the batch.
-    score_rows = score_candidates(scoring_inputs)
-    scores_by_id = {int(row.get("id", -1)): row for row in score_rows}
+        score_rows = score_candidates(scoring_inputs)
+        scores_by_id = {int(row.get("id", -1)): row for row in score_rows}
 
     candidates: list[Candidate] = []
     for window in windows:
         transcript = str(window["transcript"])
         cuts = int(window["scene_changes"])
         audio_score = float(window["audio_score"])
-        if transcript:
-            scored = scores_by_id.get(int(window["id"]), {})
-            score = float(scored.get("score", 0.0))
-            reason = str(scored.get("reason", "native transcript scoring unavailable"))
+        if native_windows is not None:
+            score = float(window.get("score", 0.0))
+            reason = str(window.get("reason", "native candidate score unavailable"))
         else:
-            # Gameplay-only windows can still qualify through audio peaks and scene changes.
-            score = 18.0 if (audio_score >= 7 or cuts >= 4) else 0.0
-            reason = "gameplay audio peaks" if audio_score >= 7 else "frequent scene changes"
-        score = min(100.0, score + audio_score)
-        if audio_score >= 7:
-            reason += ", strong audio events"
+            if transcript:
+                scored = scores_by_id.get(int(window["id"]), {})
+                score = float(scored.get("score", 0.0))
+                reason = str(scored.get("reason", "native transcript scoring unavailable"))
+            else:
+                # Gameplay-only windows can still qualify through audio peaks and scene changes.
+                score = 18.0 if (audio_score >= 7 or cuts >= 4) else 0.0
+                reason = "gameplay audio peaks" if audio_score >= 7 else "frequent scene changes"
+            score = min(100.0, score + audio_score)
+            if audio_score >= 7:
+                reason += ", strong audio events"
         if score <= 0:
             continue
         candidates.append(Candidate(

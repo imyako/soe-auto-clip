@@ -63,3 +63,8 @@
 - Failure visibility: processing failures should surface actionable diagnostics.
 - Reproducible releases: build a Windows executable and a single installer, bundle FFmpeg/FFprobe/yt-dlp, and verify the installer with SHA-256 before updates.
 - User data and installed binaries are separated so upgrades do not overwrite clips, credentials, or learning history.
+
+
+## Native candidate preparation
+
+The Rust SOE Core prepares overlapping clip windows in one pass. It advances a cursor through time-ordered Whisper segments instead of filtering every segment for every window, counts scene changes from a sorted timestamp index, computes recording-wide audio baselines once, and applies transcript/audio scoring to each window. Python retains style-tag inference, AI ranking, selection, rendering, publishing integrations, and a compatible fallback whenever the native response is unavailable or invalid.
