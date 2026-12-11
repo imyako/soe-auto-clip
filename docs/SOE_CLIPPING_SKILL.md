@@ -9,6 +9,10 @@ Find understandable, entertaining, rights-respecting moments; turn them into cle
 ## 1. Scout with context
 
 - Prioritize GTA gameplay, GTA RP, streamer reactions, funny moments, fails, unexpected events, close calls, chases, stunts, clutch plays, arguments, and surprising outcomes.
+- For the current reaction-first SOE profile, a source title/description is only a discovery hint; it is not proof of a usable clip.
+- Require explicit creator reaction speech and a persistent corner facecam in the actual candidate window before export. Reject story cutscenes, character dialogue, generic gameplay narration, and audio spikes without a verified creator reaction.
+- Do not fall back to gameplay-only clips when the reaction or facecam check fails. Report why the candidate was skipped rather than filling a clip quota.
+- Speaker diarization is not yet available; a mixed stream audio track can still contain game dialogue. Facecam presence and reaction-language checks are corroboration, not perfect speaker identity.
 - Prefer sources with enough surrounding context to understand what happened.
 - Record source title, channel, source URL/ID, discovery time, source duration, publication time when available, and download/processing provenance.
 - Respect source permissions and platform rules. Publicly viewable does not automatically mean reusable. Do not bypass private, age-gated, DRM-protected, sign-in-only, or access-controlled content.
