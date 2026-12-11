@@ -1,11 +1,60 @@
 """Cross-platform packaged entry point for SOE Auto-Clip."""
 from __future__ import annotations
 
+import json
 import os
 import shutil
 import sys
 import traceback
 from pathlib import Path
+
+
+
+def repair_legacy_clip_manifest_paths(legacy_root: Path, clips_root: Path) -> int:
+    """Rewrite old absolute export paths after legacy clip folders are moved."""
+    legacy_root = legacy_root.expanduser().resolve()
+    clips_root = clips_root.expanduser().resolve()
+    if not clips_root.is_dir():
+        return 0
+
+    repaired = 0
+    for manifest in clips_root.rglob("selected_clips.json"):
+        try:
+            records = json.loads(manifest.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            continue
+        if not isinstance(records, list):
+            continue
+
+        changed = False
+        for record in records:
+            if not isinstance(record, dict):
+                continue
+            value = record.get("file")
+            if not isinstance(value, str) or not value.strip():
+                continue
+            old_path = Path(value).expanduser()
+            if not old_path.is_absolute():
+                continue
+            try:
+                relative = old_path.resolve(strict=False).relative_to(legacy_root)
+            except (OSError, ValueError):
+                continue
+            relocated = clips_root / relative
+            if relocated.is_file():
+                record["file"] = str(relocated.resolve())
+                changed = True
+                repaired += 1
+
+        if changed:
+            try:
+                manifest.write_text(
+                    json.dumps(records, ensure_ascii=False, indent=2) + "\\n",
+                    encoding="utf-8",
+                )
+            except OSError:
+                continue
+    return repaired
 
 
 def configure_packaged_runtime() -> Path:
@@ -57,6 +106,8 @@ def configure_packaged_runtime() -> Path:
             destination.parent.mkdir(parents=True, exist_ok=True)
             if not destination.exists():
                 shutil.move(str(old_file), str(destination))
+
+    repair_legacy_clip_manifest_paths(legacy_clips, videos_clips)
 
     log_file = data_root / "logs" / "soe.log"
     log = log_file.open("a", encoding="utf-8", buffering=1)
