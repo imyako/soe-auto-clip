@@ -61,8 +61,8 @@ footer{max-width:1280px;margin:18px auto;padding:0 24px 34px;font-size:11px;colo
  </select>
  <div class="actionrow"><button class="primary" onclick="saveUploadSettings()">Save publishing settings</button><button id="connectYoutubeQuick" onclick="connectYoutube(this)">Connect YouTube</button></div>
  <div class="status" id="uploadInfo">Waiting for YouTube upload status…</div>
- <div class="small">One-time Google setup: <a href="https://console.cloud.google.com/apis/credentials" target="_blank" rel="noopener">Open Google Cloud Credentials ↗</a>, choose or create a project, enable <b>YouTube Data API v3</b>, then create an OAuth Client ID with type <b>Desktop app</b> and download its JSON file. Choose that file here; SOE stores it locally and opens Google sign-in. You do not need to rename or manually copy it into the SOE folder. Never share the file or your review_data folder.</div>
- <label for="googleOAuthFile" class="muted">Google OAuth Desktop JSON file</label>
+ <div class="small">One-time Google setup: <a href="https://console.cloud.google.com/apis/credentials" target="_blank" rel="noopener">1. Get Google OAuth JSON ↗</a>, choose or create a project, enable <b>YouTube Data API v3</b>, create an OAuth Client ID with type <b>Desktop app</b>, and download the JSON file. Then use the file picker below to import it directly into SOE; SOE stores it locally and opens Google sign-in. You do not need to rename or manually copy it into the SOE folder. Never share the file or your review_data folder.</div>
+ <label for="googleOAuthFile" class="muted">Select downloaded Google OAuth JSON file</label>
  <input id="googleOAuthFile" type="file" accept=".json,application/json">
  <div class="actionrow"><button class="primary" id="connectYoutube" onclick="connectYoutube(this)">Import file &amp; connect Google</button></div>
  <div class="small" id="oauthFileInfo">Your Google client file stays on this PC; SOE sends it only to its local app.</div>
