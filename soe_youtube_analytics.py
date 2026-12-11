@@ -277,9 +277,10 @@ def _percentile(values: list[float], value: float) -> float:
 def performance_adjustment(
     tags: list[str],
     path: Path = UPLOADS_FILE,
+    registry_data: dict[str, Any] | None = None,
 ) -> tuple[float, list[str]]:
     """Use a minimum seven-day performance cohort to make bounded tag adjustments."""
-    registry = load_registry(path)
+    registry = registry_data if isinstance(registry_data, dict) else load_registry(path)
     cohort = []
     for clip_id, item in registry["videos"].items():
         if not isinstance(item, dict):
