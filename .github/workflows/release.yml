@@ -12,13 +12,15 @@ on:
 permissions:
   contents: write
 
+# New main-branch validations supersede stale desktop builds.
+concurrency:
+  group: soe-release-pipeline
+  cancel-in-progress: true
+
 jobs:
   package:
     if: ${{ github.event_name != 'workflow_run' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push' && github.event.workflow_run.head_branch == 'main') }}
     runs-on: windows-latest
-    concurrency:
-      group: soe-latest-release
-      cancel-in-progress: false
     steps:
       - uses: actions/checkout@v7
         with:
@@ -170,6 +172,18 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "Inno Setup failed to build SOE-Setup.exe." }
           $hash = (Get-FileHash dist/SOE-Setup.exe -Algorithm SHA256).Hash.ToLower()
           Set-Content -NoNewline -Path dist/SOE-Setup.exe.sha256 -Value "$hash  SOE-Setup.exe"
+
+      - name: Confirm this build still matches main before publishing
+        if: ${{ github.event_name == 'workflow_run' }}
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $head = gh api "repos/${{ github.repository }}/commits/main" --jq .sha
+          $validated = "${{ github.event.workflow_run.head_sha }}"
+          if ($head -ne $validated) {
+            throw "Refusing to publish stale build $validated; main has advanced to $head."
+          }
 
       - name: Publish one clean stable release
         if: ${{ env.SKIP_RELEASE != 'true' }}
