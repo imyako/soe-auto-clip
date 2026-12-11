@@ -82,7 +82,7 @@ class ReactionEditingTests(unittest.TestCase):
         self.assertEqual(window["reaction_context"]["kind"], "streamer_reaction")
         self.assertIn("streamer reaction", window["reason"])
 
-    def test_gameplay_and_reaction_candidates_are_both_preserved_for_visual_review(self) -> None:
+    def test_only_strong_creator_reaction_candidates_are_preserved(self) -> None:
         segments = [
             SimpleNamespace(start=12.0, end=15.0, text="No way! Oh my god!"),
             SimpleNamespace(start=45.0, end=50.0, text="We are driving down the street now."),
@@ -105,10 +105,9 @@ class ReactionEditingTests(unittest.TestCase):
             )
 
         self.assertTrue(candidates)
-        self.assertTrue(any("streamer_reaction" in item.style_tags for item in candidates))
-        self.assertTrue(any("streamer_reaction" not in item.style_tags for item in candidates))
+        self.assertTrue(all("streamer_reaction" in item.style_tags for item in candidates))
 
-    def test_gameplay_windows_remain_candidates_without_strong_reaction(self) -> None:
+    def test_gameplay_windows_are_rejected_without_strong_reaction(self) -> None:
         segments = [
             SimpleNamespace(start=12.0, end=15.0, text="Jason and Lucia are walking together."),
             SimpleNamespace(start=45.0, end=50.0, text="We are driving down the street now."),
@@ -127,10 +126,9 @@ class ReactionEditingTests(unittest.TestCase):
                 audio_profile={"rms": [1.0] * 60, "p90": 1.0},
             )
 
-        self.assertTrue(candidates)
-        self.assertTrue(all("streamer_reaction" not in item.style_tags for item in candidates))
+        self.assertEqual(candidates, [])
 
-    def test_visual_judge_allows_good_gameplay_without_a_facecam(self) -> None:
+    def test_visual_judge_rejects_gameplay_only_even_when_the_action_is_strong(self) -> None:
         item = Candidate(
             index=1, start=0, end=30, heuristic_score=70, ai_score=None,
             final_score=70, reason="test", transcript="", style_tags=[],
@@ -155,9 +153,35 @@ class ReactionEditingTests(unittest.TestCase):
             return_value=("ZmFrZS1pbWFnZQ==", [1]),
         ), patch("soe_clip_factory._post_ollama_request", return_value=payload):
             ask_ollama_to_rank([item], video=Path("gameplay.mp4"))
-        self.assertTrue(visual_candidate_is_acceptable(item))
+        self.assertFalse(visual_candidate_is_acceptable(item))
         self.assertEqual(item.visual_category, "action_highlight")
-        self.assertGreaterEqual(item.visual_confidence, 0.58)
+        self.assertGreaterEqual(item.visual_confidence, 0.70)
+
+    def test_visual_judge_accepts_only_a_verified_creator_reaction_category(self) -> None:
+        item = Candidate(
+            index=3, start=0, end=30, heuristic_score=70, ai_score=None,
+            final_score=70, reason="test", transcript="No way! Oh my god!",
+            style_tags=["streamer_reaction"], audio_score=8,
+        )
+        payload = {
+            "response": __import__("json").dumps({"rankings": [{
+                "id": 3, "keep": True, "visual_category": "creator_reaction",
+                "visual_confidence": 0.91,
+                "visual_reason": "The streamer visibly reacts with surprise.",
+                "score": 84, "breakdown": {
+                    "hook": 13, "context": 10, "build": 10, "payoff": 16,
+                    "emotion": 8, "standalone": 9, "pacing": 6, "integrity": 7,
+                    "evidence": 5,
+                }, "reason": "A visible creator reaction matches the speech.",
+            }]}),
+        }
+        with patch(
+            "soe_clip_factory.build_candidate_visual_contact_sheet",
+            return_value=("ZmFrZS1pbWFnZQ==", [3]),
+        ), patch("soe_clip_factory._post_ollama_request", return_value=payload):
+            ask_ollama_to_rank([item], video=Path("reaction.mp4"))
+        self.assertTrue(visual_candidate_is_acceptable(item))
+        self.assertEqual(item.visual_category, "creator_reaction")
 
     def test_visual_judge_rejects_ordinary_jason_lucia_story_setup(self) -> None:
         item = Candidate(
