@@ -1,33 +1,38 @@
 # SOE Auto-Clip
 
-SOE is a Windows-first gaming clip discovery, editing, and publishing project.
+SOE is a Windows-first gaming clip discovery, editing, and publishing application.
 
-## Repository status
+## Repository contents
 
-This repository is the source-of-truth for versioned SOE code. It currently contains the updater foundation and CI/release scaffolding. The existing local SOE application still needs its launcher and backend wired to the updater before updates can install without manual file replacement.
+- `soe_twitch_auto_ingest.py`: local discovery and dashboard backend.
+- `soe_clip_factory.py`: local clip analysis and rendering.
+- `twitch_auto.html`: browser dashboard.
+- `soe_youtube_uploader.py`: official YouTube Data API uploader worker.
+- `soe_updater.py`: GitHub Releases updater.
+- `START_SOE.bat`: Windows launcher that checks for updates before starting the backend.
+- `requirements.txt`: Python dependencies.
 
-## Automatic update design
+## First-time Windows setup
 
-- GitHub Releases are the stable update channel.
-- Release assets: `SOE-windows.zip` and `SOE-windows.zip.sha256`.
-- The updater verifies SHA-256 before extracting.
-- Existing user media, OAuth credentials, Twitch session data, logs, and local settings must remain outside update replacement.
-- A future launcher integration must close the running server, apply the update, health-check startup, and roll back if startup fails.
+1. Install Python 3.11+ and FFmpeg and ensure both are on PATH.
+2. Download the SOE source files from this repository into one folder.
+3. Run `py -3 -m pip install -r requirements.txt`.
+4. Run `START_SOE.bat`.
 
-## Development
+The updater checks the latest stable GitHub Release. If no release exists yet, it safely starts the current local copy. Once a release is published, it verifies the SHA-256 asset, backs up replaced files, preserves local settings/media/credentials, and installs the release.
 
-- Python 3.11+
-- FFmpeg
-- YouTube upload dependencies are listed in `requirements-youtube.txt`.
+## Release process
 
-## YouTube publishing
+Push a version tag such as `v0.1.0`. GitHub Actions validates Python sources, packages the Windows files into `SOE-windows.zip`, creates a SHA-256 checksum, and publishes a GitHub Release.
 
-SOE can use the official YouTube Data API with user-authorized OAuth. Public publishing is opt-in through local settings. Respect YouTube API quota, channel restrictions, and rights to source footage and music.
+## User data and secrets
 
-## Music
+Never commit OAuth tokens, Google client-secret JSON, Twitch session data, `.env`, private media, music files, or generated output. The updater protects local data directories and credential files from replacement.
 
-SOE can mix music tracks the user has permission to download and use. The YouTube Shorts in-app Audio Library is not selectable through the public YouTube Data API upload endpoint; adding a Shorts-library track requires the supported Shorts creation workflow.
+## YouTube and music
 
-## Security
+YouTube publishing uses the official YouTube Data API with user-authorized OAuth. Public publishing still requires the user's channel authorization and compliance with YouTube API rules and rights to source footage/music. The Shorts in-app music catalog cannot be selected via the public upload API; tracks that SOE is licensed to use can be mixed into rendered videos.
 
-Never commit OAuth tokens, Google client-secret JSON, Twitch session data, `.env`, private media, or generated output.
+## Current status
+
+The repository now has the app's core Python backend, editor, dashboard, uploader foundation, updater, Windows launcher, and CI/release workflows. The updater is a foundation: it has not yet been tested end-to-end against a published Windows release on the user's PC. A first tagged release and local installation test are still required.
