@@ -51,6 +51,9 @@ CANCEL_FILE = REVIEW_DIR / "soe_cancel.flag"
 ACTIVE_PROCESS: subprocess.Popen | None = None
 PROCESS_LOCK = threading.Lock()
 PENDING: dict[str, Any] = {}
+YOUTUBE_CONNECT_REQUEST = threading.Event()
+YOUTUBE_CLIENT_FILE = ROOT / "youtube_client_secret.json"
+YOUTUBE_TOKEN_FILE = REVIEW_DIR / "youtube_token.json"
 
 # Shared dashboard/scan state. The HTTP status endpoint and scan worker both
 # read and update this dictionary under LOCK.
@@ -623,7 +626,8 @@ def youtube_upload_worker_main() -> None:
     try:
         from soe_youtube_uploader import upload_queue_worker
         upload_queue_worker(
-            status_callback=lambda message: set_state(youtube_upload_status=message)
+            status_callback=lambda message: set_state(youtube_upload_status=message),
+            connect_event=YOUTUBE_CONNECT_REQUEST
         )
     except Exception as exc:
         set_state(youtube_upload_status=f"YouTube upload worker stopped: {str(exc)[:240]}")
@@ -922,6 +926,16 @@ class Handler(BaseHTTPRequestHandler):
                 "code_challenge_method": "S256"
             })
             self.send_json(200, {"auth_url": "https://id.twitch.tv/oauth2/authorize?" + query})
+            return
+        if path == "/api/youtube/connect":
+            if not YOUTUBE_CLIENT_FILE.is_file() and not YOUTUBE_TOKEN_FILE.is_file():
+                self.send_json(400, {
+                    "error": "Add your Google OAuth Desktop app JSON beside START_SOE.bat as youtube_client_secret.json, then connect again."
+                })
+                return
+            YOUTUBE_CONNECT_REQUEST.set()
+            set_state(youtube_upload_status="Opening Google sign-in or checking the saved YouTube authorization…")
+            self.send_json(202, {"ok": True, "message": "YouTube authorization requested."})
             return
         if path == "/api/youtube/settings":
             privacy = str(data.get("privacy") or "private")
