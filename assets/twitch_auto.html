@@ -840,7 +840,9 @@ async function refreshStatus(){
   renderAutomation({enabled:s.state.auto_scan_enabled,interval_hours:s.state.auto_scan_interval_hours,next_scan_at:s.state.next_auto_scan_at});
   el("uploadInfo").textContent=s.state.youtube_upload_status||"Waiting for YouTube upload status…";
   const youtubeMessage=String(s.state.youtube_upload_status||"");if(youtubeMessage){el("youtubeConnectionStatus").textContent="YouTube account: "+youtubeMessage;el("youtubeConnectionStatus").dataset.connected=youtubeMessage.toLowerCase().includes("authorization is complete")?"true":"false";}
-  if(s.state.notification?.message&&s.state.notification.message!==lastToastMessage)showToast(s.state.notification.message,s.state.notification.kind||"info");
+  const notificationMessage=String(s.state.notification?.message||"");
+  const isLegacyGoogleNotice=/google|oauth|sign[ -]?in|youtube authorization/i.test(notificationMessage);
+  if(notificationMessage&&!isLegacyGoogleNotice&&notificationMessage!==lastToastMessage)showToast(notificationMessage,s.state.notification.kind||"info");
 
 
   const discovery=s.state.youtube_discovery_diagnostics||{};
