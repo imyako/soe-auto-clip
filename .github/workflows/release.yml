@@ -242,23 +242,30 @@ jobs:
 
       - name: Publish one clean stable release
         if: ${{ env.SKIP_RELEASE != 'true' }}
-        uses: softprops/action-gh-release@v3
-        with:
-          tag_name: ${{ github.event_name == 'workflow_run' && format('soe-build-{0}', github.event.workflow_run.run_number) || (github.event_name == 'workflow_dispatch' && format('soe-manual-{0}', github.run_number)) || github.ref_name }}
-          name: SOE — Stream Optimization Engine
-          target_commitish: ${{ github.event.workflow_run.head_sha || github.sha }}
-          draft: true
-          make_latest: false
-          generate_release_notes: false
-          body: |
-            SOE — Stream Optimization Engine desktop builds
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $tag = "${{ github.event_name == 'workflow_run' && format('soe-build-{0}', github.event.workflow_run.run_number) || (github.event_name == 'workflow_dispatch' && format('soe-manual-{0}', github.run_number)) || github.ref_name }}"
+          $target = "${{ github.event.workflow_run.head_sha || github.sha }}"
+          $notes = @'
+          SOE — Stream Optimization Engine desktop builds
 
-            Windows: download SOE-Setup.exe and run it. The installer includes SOE, FFmpeg, FFprobe, yt-dlp, and Deno.
-            macOS: download the matching Apple Silicon (arm64) or Intel (x64) ZIP, extract it, and move SOE.app to Applications. The app bundles yt-dlp and Deno for public YouTube discovery.
-            This page is kept to the latest complete Windows/macOS stable build. SHA-256 checksum files accompany each package.
-          files: |
-            dist/SOE-Setup.exe
-            dist/SOE-Setup.exe.sha256
+          Windows: download SOE-Setup.exe and run it. The installer includes SOE, FFmpeg, FFprobe, yt-dlp, and Deno.
+          macOS: download the matching Apple Silicon (arm64) or Intel (x64) ZIP, extract it, and move SOE.app to Applications. The app bundles yt-dlp and Deno for public YouTube discovery.
+          This page is kept to the latest complete Windows/macOS stable build. SHA-256 checksum files accompany each package.
+          '@
+          $notesPath = Join-Path $env:RUNNER_TEMP "soe-release-notes.md"
+          [System.IO.File]::WriteAllText($notesPath, $notes, [System.Text.UTF8Encoding]::new($false))
+          gh release create $tag `
+            dist/SOE-Setup.exe `
+            dist/SOE-Setup.exe.sha256 `
+            --repo "${{ github.repository }}" `
+            --title "SOE — Stream Optimization Engine" `
+            --notes-file $notesPath `
+            --draft `
+            --target $target
+          if ($LASTEXITCODE -ne 0) { throw "GitHub CLI failed to create the SOE draft release." }
 
   macos-package:
     needs: package
