@@ -3,6 +3,7 @@ from __future__ import annotations
 import base64
 import hashlib
 import json
+import mimetypes
 import os
 import re
 import secrets
@@ -43,12 +44,12 @@ YT_DOWNLOAD_ROOT = ROOT / "downloads" / "YouTube"
 UPLOAD_QUEUE_DIR = ROOT / "upload_queue"
 YT_ARCHIVE_FILE = REVIEW_DIR / "youtube_download_archive.json"
 YT_DISCOVERY_QUERIES = [
-    "GTA 6 streamer funny moments highlights",
-    "GTA 6 streamer reactions chaotic gameplay",
-    "GTA 5 RP funny streamer moments",
-    "GTA livestream rage reactions funny clips",
-    "Grand Theft Auto streamer unexpected moments",
-    "GTA 6 live stream best moments",
+    "GTA 6 funny moments and highlights",
+    "GTA 6 streamer reactions and gameplay",
+    "Grand Theft Auto VI best moments",
+    "GTA 6 fails, wins, and unexpected moments",
+    "GTA 6 roleplay and live stream highlights",
+    "GTA 6 clips and creator reactions",
 ]
 SCAN_DAYS = 7
 LOCK = threading.Lock()
@@ -241,18 +242,23 @@ def api_get(path: str, params: list[tuple[str, str]] | dict[str, str] | None = N
 
 
 def get_gta_game_ids() -> list[tuple[str, str]]:
-    names = ["Grand Theft Auto VI", "Grand Theft Auto V"]
-    ids: list[tuple[str, str]] = []
-    for name in names:
-        result = api_get("search/categories", [("query", name), ("first", "10")])
-        data = result.get("data", [])
-        exact = next((x for x in data if str(x.get("name", "")).lower() == name.lower()), None)
-        selected = exact or (data[0] if data else None)
-        if selected and selected.get("id"):
-            item = (str(selected["id"]), str(selected.get("name", name)))
-            if item not in ids:
-                ids.append(item)
-    return ids
+    """Return only the exact GTA VI Twitch category; never fall back to GTA V."""
+    name = "Grand Theft Auto VI"
+    result = api_get("search/categories", [("query", name), ("first", "10")])
+    data = result.get("data", [])
+    exact = next((x for x in data if str(x.get("name", "")).strip().casefold() == name.casefold()), None)
+    return [(str(exact["id"]), name)] if exact and exact.get("id") else []
+
+
+GTA_VI_TITLE_RE = re.compile(r"\b(?:gta\s*(?:6|vi)|grand theft auto\s*(?:6|vi))\b", re.IGNORECASE)
+GTA_V_ONLY_TITLE_RE = re.compile(r"\b(?:gta\s*(?:5|v)|grand theft auto\s*(?:5|v))\b", re.IGNORECASE)
+
+
+def is_gta6_candidate_title(title: str) -> bool:
+    """Reject titles explicitly about GTA V unless they also identify GTA VI."""
+    has_gta_vi = bool(GTA_VI_TITLE_RE.search(title or ""))
+    has_gta_v = bool(GTA_V_ONLY_TITLE_RE.search(title or ""))
+    return has_gta_vi or not has_gta_v
 
 
 def parse_date(value: str | None) -> datetime:
@@ -472,6 +478,8 @@ def search_youtube(query: str) -> list[dict[str, Any]]:
         published = parse_youtube_upload_date(entry.get("upload_date"))
         score, velocity = youtube_trend(entry)
         title = str(entry.get("title") or "Untitled YouTube video")
+        if not is_gta6_candidate_title(title):
+            continue
         url = str(entry.get("webpage_url") or f"https://www.youtube.com/watch?v={video_id}")
         found.append({
             "id": f"youtube:{video_id}", "platform": "YouTube", "external_id": video_id,
@@ -512,7 +520,18 @@ def update_youtube_reference_feed(videos: list[dict[str, Any]]) -> None:
     existing = load_json(REFERENCE_FILE, [])
     if not isinstance(existing, list):
         existing = []
-    by_id = {str(x.get("id")): x for x in existing if isinstance(x, dict) and x.get("id")}
+    by_id = {
+        str(x.get("id")): x for x in existing
+        if isinstance(x, dict) and x.get("id")
+        and not (
+            str(x.get("platform", "")).casefold() == "youtube"
+            and not is_gta6_candidate_title(str(x.get("title", "")))
+        )
+        and not (
+            str(x.get("platform", "")).casefold() == "twitch"
+            and "grand theft auto v" in str(x.get("description", "")).casefold()
+        )
+    }
     for item in videos:
         by_id[item["id"]] = item
     save_json(REFERENCE_FILE, list(by_id.values()))
@@ -886,8 +905,8 @@ def scheduler() -> None:
 
 
 def find_output_clip(clip_id: str) -> dict[str, Any] | None:
-    """Find a locally rendered SOE output by its stable clip identifier."""
-    clips_root = CLIPS_ROOT
+    """Find a rendered output under the configured clips folder."""
+    clips_root = CLIPS_ROOT.resolve()
     if not clips_root.exists():
         return None
     for manifest in clips_root.rglob("selected_clips.json"):
@@ -903,11 +922,16 @@ def find_output_clip(clip_id: str) -> dict[str, Any] | None:
             raw_path = Path(str(record.get("file") or "")).expanduser()
             if not str(raw_path):
                 continue
-            output_path = raw_path if raw_path.is_absolute() else ROOT / raw_path
+            output_path = raw_path if raw_path.is_absolute() else manifest.parent / raw_path
+            try:
+                resolved_path = output_path.resolve()
+                resolved_path.relative_to(clips_root)
+            except (OSError, ValueError):
+                continue
             generated_id = str(record.get("clip_id") or hashlib.sha256(
-                str(output_path.resolve()).encode("utf-8")
+                str(resolved_path).encode("utf-8")
             ).hexdigest()[:24])
-            if generated_id != clip_id or not output_path.is_file():
+            if generated_id != clip_id or not resolved_path.is_file():
                 continue
             try:
                 duration = max(0.0, float(record.get("end", 0)) - float(record.get("start", 0)))
@@ -915,6 +939,7 @@ def find_output_clip(clip_id: str) -> dict[str, Any] | None:
                 duration = None
             return {
                 "clip_id": generated_id,
+                "file_path": resolved_path,
                 "style_tags": record.get("style_tags") if isinstance(record.get("style_tags"), list) else [],
                 "clip_duration": duration,
                 "editorial_score": record.get("editorial_potential_score"),
@@ -959,6 +984,60 @@ class Handler(BaseHTTPRequestHandler):
             self.send_header("Content-Length", str(len(body)))
             self.end_headers()
             self.wfile.write(body)
+            return
+        if parsed.path.startswith("/media/"):
+            clip_id = urllib.parse.unquote(parsed.path[len("/media/"):]).strip("/")
+            clip = find_output_clip(clip_id)
+            if not clip:
+                self.send_error(404, "Edited video not found.")
+                return
+            video_path = Path(clip["file_path"])
+            file_size = video_path.stat().st_size
+            start_byte, end_byte = 0, file_size - 1
+            range_header = self.headers.get("Range")
+            partial = False
+            if range_header:
+                match = re.fullmatch(r"bytes=(\d*)-(\d*)", range_header.strip())
+                if not match:
+                    self.send_response(416)
+                    self.send_header("Content-Range", f"bytes */{file_size}")
+                    self.end_headers()
+                    return
+                first, last = match.groups()
+                if first:
+                    start_byte = int(first)
+                    end_byte = min(int(last), file_size - 1) if last else file_size - 1
+                elif last:
+                    suffix_length = int(last)
+                    start_byte = max(0, file_size - suffix_length)
+                    end_byte = file_size - 1
+                if start_byte > end_byte or start_byte >= file_size:
+                    self.send_response(416)
+                    self.send_header("Content-Range", f"bytes */{file_size}")
+                    self.end_headers()
+                    return
+                partial = True
+            content_type = mimetypes.guess_type(video_path.name)[0] or "video/mp4"
+            self.send_response(206 if partial else 200)
+            self.send_header("Content-Type", content_type)
+            self.send_header("Accept-Ranges", "bytes")
+            self.send_header("Content-Length", str(end_byte - start_byte + 1))
+            self.send_header("Cache-Control", "no-store")
+            if partial:
+                self.send_header("Content-Range", f"bytes {start_byte}-{end_byte}/{file_size}")
+            self.end_headers()
+            try:
+                with video_path.open("rb") as stream:
+                    stream.seek(start_byte)
+                    remaining = end_byte - start_byte + 1
+                    while remaining:
+                        chunk = stream.read(min(1024 * 1024, remaining))
+                        if not chunk:
+                            break
+                        self.wfile.write(chunk)
+                        remaining -= len(chunk)
+            except (BrokenPipeError, ConnectionResetError):
+                pass
             return
         if parsed.path == "/api/learning":
             from soe_learning import learning_summary
@@ -1058,9 +1137,10 @@ class Handler(BaseHTTPRequestHandler):
                         except (TypeError, ValueError):
                             clip_duration = None
                         outputs.append({
-                            "name": raw_path.name,
-                            "path": str(record.get("file") or ""),
+                            "name": output_path.name,
+                            "path": str(output_path),
                             "clip_id": clip_id,
+                            "video_url": f"/media/{urllib.parse.quote(clip_id, safe='')}",
                             "duration": clip_duration,
                             "score": record.get("editorial_potential_score"),
                             "source": record.get("source") or {
@@ -1341,9 +1421,10 @@ class Handler(BaseHTTPRequestHandler):
                 CLIPS_ROOT.mkdir(parents=True, exist_ok=True)
                 if os.name == "nt":
                     os.startfile(str(CLIPS_ROOT))
+                elif sys.platform == "darwin":
+                    subprocess.Popen(["open", str(CLIPS_ROOT)])
                 else:
-                    import webbrowser
-                    webbrowser.open(CLIPS_ROOT.as_uri())
+                    subprocess.Popen(["xdg-open", str(CLIPS_ROOT)])
                 self.send_json(200, {"ok": True, "path": str(CLIPS_ROOT)})
             except Exception as exc:
                 self.send_json(500, {"error": f"Could not open the clips folder: {exc}"})
