@@ -815,6 +815,51 @@ def merge_discovery_result(by_id: dict[str, dict[str, Any]], item: dict[str, Any
     by_id[video_id] = best
 
 
+DEFAULT_VISUAL_AI_MODEL = os.environ.get("SOE_OLLAMA_MODEL", "qwen3.5:9b")
+DEFAULT_OLLAMA_GENERATE_URL = os.environ.get(
+    "SOE_OLLAMA_URL", "http://localhost:11434/api/generate"
+)
+
+
+def inspect_visual_ai() -> dict[str, Any]:
+    """Check local Ollama and model readiness without launching or downloading anything."""
+    tags_url = DEFAULT_OLLAMA_GENERATE_URL.rsplit("/", 1)[0] + "/tags"
+    request = urllib.request.Request(
+        tags_url,
+        headers={"Accept": "application/json", "User-Agent": "SOE-Visual-AI-Setup-Check"},
+    )
+    setup_command = f"ollama pull {DEFAULT_VISUAL_AI_MODEL}"
+    download_url = "https://ollama.com/download"
+    try:
+        with urllib.request.urlopen(request, timeout=2.0) as response:
+            payload = json.loads(response.read().decode("utf-8"))
+        entries = payload.get("models", []) if isinstance(payload, dict) else []
+        names = [
+            str(item.get("name") or item.get("model") or "").strip()
+            for item in entries if isinstance(item, dict)
+        ]
+        installed = any(name.casefold() == DEFAULT_VISUAL_AI_MODEL.casefold() for name in names)
+        return {
+            "ready": installed,
+            "server_ready": True,
+            "model_installed": installed,
+            "model": DEFAULT_VISUAL_AI_MODEL,
+            "error": None if installed else f"Ollama is running, but {DEFAULT_VISUAL_AI_MODEL} is not installed.",
+            "setup_command": setup_command,
+            "download_url": download_url,
+        }
+    except (OSError, TimeoutError, urllib.error.URLError, json.JSONDecodeError, AttributeError, TypeError) as exc:
+        return {
+            "ready": False,
+            "server_ready": False,
+            "model_installed": False,
+            "model": DEFAULT_VISUAL_AI_MODEL,
+            "error": f"Local Ollama is not responding: {str(exc)[:180]}",
+            "setup_command": setup_command,
+            "download_url": download_url,
+        }
+
+
 def inspect_runtime_tool(name: str, candidate: Path | None) -> dict[str, Any]:
     """Check that a bundled executable exists and can actually start."""
     path = str(candidate) if candidate else None
@@ -1835,10 +1880,12 @@ class Handler(BaseHTTPRequestHandler):
                 "data_dir": str(ROOT),
                 "log_file": str(ROOT / "logs" / "soe.log"),
                 "tools": tools_status,
+                "visual_ai": inspect_visual_ai(),
                 "core": engine_status(),
                 "first_run_note": (
                     "SOE is self-contained. Deno is bundled for current YouTube challenge solving. "
-                    "The Whisper speech model downloads automatically when the first clip is edited."
+                    "The Whisper speech model downloads automatically when the first clip is edited. "
+                    "Creator-reaction visual verification requires the local Ollama vision model shown above."
                 ),
             })
             return
