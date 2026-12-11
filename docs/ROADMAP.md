@@ -38,7 +38,7 @@
 - [x] Store metric snapshots at those consistent reporting windows; partial or absent fields remain missing.
 - [x] Require at least five eligible videos and 30+ engaged views per video before audience feedback influences ranking.
 - [x] Apply bounded, sample-size-shrunk tag adjustments and expose the contributing tags in candidate explanations.
-- [ ] Normalize comparisons for clip length, topic, upload timing, and other confounders.
+- [x] Normalize comparisons by clip-length band, gameplay topic group, and coarse UTC upload-time band; peer groups require at least three examples, otherwise the learner falls back to the full cohort.
 - [ ] Add versioned learning snapshots, rollback, controlled exploration, and a repeatable evaluation cycle.
 - [ ] Evaluate on later clips that were not used to tune earlier ranking weights.
 
