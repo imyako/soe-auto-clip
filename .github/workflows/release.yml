@@ -50,7 +50,7 @@ jobs:
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force -Path dist/soe | Out-Null
-          Copy-Item README.md, .gitignore, soe_updater.py, soe_setup.py, requirements.txt, START_SOE.bat, twitch_auto.html -Destination dist/soe
+          Copy-Item README.md, .gitignore, soe_updater.py, soe_setup.py, requirements.txt, START_SOE.bat, twitch_auto.html, INSTALL_SOE.bat, INSTALL_SOE.ps1 -Destination dist/soe
           if (Test-Path soe_clip_factory.py) { Copy-Item soe_clip_factory.py dist/soe }
           if (Test-Path soe_youtube_uploader.py) { Copy-Item soe_youtube_uploader.py dist/soe }
           if (Test-Path RUN_SOE_GTA_AUTO_CLIP.bat) { Copy-Item RUN_SOE_GTA_AUTO_CLIP.bat dist/soe }
