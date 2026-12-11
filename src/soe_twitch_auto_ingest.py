@@ -1510,6 +1510,16 @@ def scan_visual_ai_preflight(*, manual: bool) -> dict[str, Any]:
     return visual
 
 
+def update_scan_processing_progress(source: str, stage: str) -> None:
+    # Progress heartbeats are for the live dashboard, not the on-disk scan
+    # journal. Never replace Cancel or update work from another edit thread.
+    with LOCK:
+        if STATE.get("status") != "processing" or STATE.get("cancel_requested"):
+            return
+        STATE["message"] = f"{stage} · {source}"
+        STATE["updated_at"] = datetime.now(timezone.utc).isoformat()
+
+
 def scan_and_process(*, mutex_acquired: bool = False, manual: bool = False) -> None:
     """Discover, download and edit sources with single-run and cancel protection."""
     global SCAN_RUNNING
@@ -1517,13 +1527,17 @@ def scan_and_process(*, mutex_acquired: bool = False, manual: bool = False) -> N
         return
     errors: list[str] = []
     downloaded = processed = total_found = 0
+    processing_source = ""
     final_state: dict[str, Any] = {"status": "error", "message": "SOE scan stopped unexpectedly."}
     try:
         with SCAN_CONTROL_LOCK:
             raise_if_cancelled()
             with LOCK:
                 SCAN_RUNNING = True
-            configure_process_control(cancel_checker=cancel_requested, process_observer=observe_active_process)
+            configure_process_control(
+                cancel_checker=cancel_requested, process_observer=observe_active_process,
+                progress_reporter=lambda stage: update_scan_processing_progress(processing_source, stage),
+            )
             set_state(status="starting", message="Checking Visual AI before scanning…",
                       youtube_discovery_diagnostics={})
         visual = scan_visual_ai_preflight(manual=manual)
@@ -1585,7 +1599,8 @@ def scan_and_process(*, mutex_acquired: bool = False, manual: bool = False) -> N
                 video = download_youtube_video(item)
                 raise_if_cancelled()
                 downloaded += 1
-                set_state(status="processing", message=f"SOE is analyzing and editing {index}/{len(queue)}: {item.get('title','')[:100]}",
+                processing_source = f"YouTube source {index}/{len(queue)}: {item.get('title','')[:100]}"
+                set_state(status="processing", message=f"Preparing to edit · {processing_source}",
                           found=total_found, downloaded=downloaded, processed=processed, errors=errors[-8:])
                 ok = process_youtube_item(item, video)
                 raise_if_cancelled()
@@ -1647,9 +1662,10 @@ def scan_and_process(*, mutex_acquired: bool = False, manual: bool = False) -> N
                         target.unlink(missing_ok=True)
                         download_twitch_public_clip(clip, target)
                         downloaded += 1
+                    processing_source = f"Twitch clip {index}/{len(eligible)}: {clip.get('title','')[:100]}"
                     set_state(
                         status="processing",
-                        message=f"Editing public Twitch clip {index}/{len(eligible)}: {clip.get('title','')[:100]}",
+                        message=f"Preparing to edit · {processing_source}",
                         found=total_found, downloaded=downloaded, processed=processed, errors=errors[-8:],
                     )
                     ok = process_twitch_clip(

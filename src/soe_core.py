@@ -21,15 +21,24 @@ class _ProcessControl(threading.local):
     def __init__(self) -> None:
         self.cancel_checker: Callable[[], bool] | None = None
         self.process_observer: Callable[[subprocess.Popen, bool], None] | None = None
+        self.progress_reporter: Callable[[str], None] | None = None
 
 
 _PROCESS_CONTROL = _ProcessControl()
 
 
-def configure_process_control(*, cancel_checker=None, process_observer=None) -> None:
+def configure_process_control(*, cancel_checker=None, process_observer=None, progress_reporter=None) -> None:
     """Bind media cancellation to this scan worker, not independent editors."""
     _PROCESS_CONTROL.cancel_checker = cancel_checker
     _PROCESS_CONTROL.process_observer = process_observer
+    _PROCESS_CONTROL.progress_reporter = progress_reporter
+
+
+def report_process_progress(message: str) -> None:
+    """Report real editing stages only to the owning worker's dashboard."""
+    reporter = _PROCESS_CONTROL.progress_reporter
+    if reporter is not None:
+        reporter(message)
 
 
 def capture_process_cancel_checker() -> Callable[[], bool]:
