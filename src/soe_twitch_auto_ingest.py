@@ -1,12 +1,10 @@
 from __future__ import annotations
 
-import base64
 import hashlib
 import json
 import mimetypes
 import os
 import re
-import secrets
 import shutil
 import signal
 import subprocess
@@ -16,7 +14,6 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
-import webbrowser
 from datetime import datetime, timedelta, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -32,13 +29,10 @@ from soe_paths import CLIPS_ROOT, ROOT, SOURCE_ROOT, TOOLS_ROOT
 from soe_core import configure_process_control, engine_status, scan_media_files
 from soe_live_stream import LiveStreamError, LiveTwitchSession, normalize_twitch_channel
 REVIEW_DIR = ROOT / "review_data"
-SETTINGS_FILE = REVIEW_DIR / "twitch_settings.json"
-AUTH_FILE = REVIEW_DIR / "twitch_auth.json"
 STATUS_FILE = REVIEW_DIR / "twitch_auto_status.json"
 REFERENCE_FILE = REVIEW_DIR / "reference_videos.json"
 INBOX = ROOT / "inbox"
 PORT = 8766
-REDIRECT_URI = f"http://localhost:{PORT}/twitch/callback"
 MAX_DOWNLOADS_PER_SCAN = 12
 YT_MAX_DOWNLOADS_PER_SCAN = 3
 YT_RESULTS_PER_QUERY = 10
@@ -62,7 +56,6 @@ ACTIVE_PROCESS: subprocess.Popen | None = None
 PROCESS_LOCK = threading.Lock()
 SCAN_FINISHED = threading.Event()
 SCAN_FINISHED.set()
-PENDING: dict[str, Any] = {}
 YOUTUBE_CONNECT_REQUEST = threading.Event()
 YOUTUBE_CLIENT_FILE = ROOT / "youtube_client_secret.json"
 YOUTUBE_TOKEN_FILE = REVIEW_DIR / "youtube_token.json"
@@ -185,10 +178,6 @@ def http_json(url: str, method: str = "GET", headers: dict[str, str] | None = No
     request = urllib.request.Request(url, data=body, headers=h, method=method)
     with urllib.request.urlopen(request, timeout=timeout) as response:
         return json.loads(response.read().decode("utf-8"))
-
-
-def twitch_headers(client_id: str, access_token: str) -> dict[str, str]:
-    return {"Client-Id": client_id, "Authorization": f"Bearer {access_token}"}
 
 
 def save_state() -> None:
