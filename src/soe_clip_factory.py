@@ -21,7 +21,7 @@ WHISPER_MODEL = "small"
 DEFAULT_CLIP_SECONDS = 45
 DEFAULT_CLIP_COUNT = 3
 from soe_paths import CLIPS_ROOT, ROOT, TOOLS_ROOT
-from soe_core import probe_media, run_ffmpeg_command, scan_media_files, score_candidates
+from soe_core import audio_profile, probe_media, run_ffmpeg_command, scan_media_files, score_candidates
 
 OUTPUT_ROOT = CLIPS_ROOT
 MUSIC_ROOT = ROOT / "music"
@@ -322,33 +322,9 @@ def extract_audio(video: Path, audio_path: Path) -> None:
 
 
 def read_audio_energy_profile(audio_path: Path) -> dict[str, Any]:
-    """Read 1-second RMS/peak energy windows from the mono 16kHz WAV."""
+    """Read one-second RMS/peak windows through Rust, with a NumPy fallback."""
     try:
-        import numpy as np
-        import wave
-        with wave.open(str(audio_path), "rb") as wav:
-            channels = wav.getnchannels()
-            sample_width = wav.getsampwidth()
-            sample_rate = wav.getframerate()
-            frames = wav.getnframes()
-            raw = wav.readframes(frames)
-        if sample_width != 2:
-            return {"rms": [], "peak": [], "p90": 0.0}
-        samples = np.frombuffer(raw, dtype=np.int16)
-        if channels > 1:
-            samples = samples.reshape(-1, channels).mean(axis=1).astype(np.int16)
-        per_second = max(1, sample_rate)
-        rms_values, peak_values = [], []
-        for offset in range(0, len(samples), per_second):
-            block = samples[offset:offset + per_second].astype(np.float32)
-            if block.size == 0:
-                continue
-            rms = float(np.sqrt(np.mean(block * block)))
-            peak = float(np.max(np.abs(block)))
-            rms_values.append(rms)
-            peak_values.append(peak)
-        p90 = float(np.percentile(rms_values, 90)) if rms_values else 0.0
-        return {"rms": rms_values, "peak": peak_values, "p90": p90}
+        return audio_profile(audio_path)
     except Exception as exc:
         print(f"Audio event analysis unavailable ({exc}); continuing with transcript analysis.")
         return {"rms": [], "peak": [], "p90": 0.0}
