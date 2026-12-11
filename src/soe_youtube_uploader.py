@@ -18,6 +18,7 @@ SCOPES = [
     "https://www.googleapis.com/auth/youtube.upload",
     "https://www.googleapis.com/auth/youtube.readonly",
     "https://www.googleapis.com/auth/yt-analytics.readonly",
+    "https://www.googleapis.com/auth/youtube.force-ssl",
 ]
 
 
@@ -141,6 +142,26 @@ def upload_one(service, item: dict[str, Any], privacy: str) -> str:
         if _status:
             print(f"Upload progress: {int(_status.progress() * 100)}%")
     video_id = response["id"]
+    caption_file = Path(str(item.get("captions_file") or "")).expanduser()
+    if caption_file.is_file():
+        try:
+            caption_request = service.captions().insert(
+                part="snippet",
+                body={"snippet": {
+                    "videoId": video_id,
+                    "language": str(item.get("language") or "en"),
+                    "name": "SOE generated captions",
+                    "isDraft": False,
+                }},
+                media_body=MediaFileUpload(
+                    str(caption_file), mimetype="application/octet-stream", resumable=True
+                ),
+            )
+            caption_request.execute()
+            print(f"Uploaded timed captions: {caption_file.name}")
+        except Exception as exc:
+            # Video upload succeeded; optional caption failure must not trigger a duplicate video retry.
+            print(f"Video uploaded, but timed caption upload failed: {str(exc)[:240]}")
     return f"https://www.youtube.com/watch?v={video_id}"
 
 
@@ -191,6 +212,15 @@ def load_upload_settings() -> dict[str, Any]:
     return defaults
 
 
+def publish_review_complete(item: dict[str, Any]) -> bool:
+    """Require both rights confirmation and final editorial approval when flagged."""
+    if item.get("rights_review_required") and item.get("rights_confirmed") is not True:
+        return False
+    if item.get("editorial_review_required") and item.get("approved_for_publish") is not True:
+        return False
+    return True
+
+
 def upload_queue_worker(status_callback=None, connect_event=None) -> None:
     """Continuously upload SOE-created queue jobs after user OAuth authorization."""
     def report(message: str) -> None:
@@ -209,6 +239,21 @@ def upload_queue_worker(status_callback=None, connect_event=None) -> None:
         connect_requested = bool(connect_event and connect_event.is_set())
         if connect_requested:
             connect_event.clear()
+        eligible_jobs = []
+        held_jobs = 0
+        for job in jobs:
+            try:
+                payload = json.loads(job.read_text(encoding="utf-8"))
+            except (OSError, json.JSONDecodeError):
+                eligible_jobs.append(job)
+                continue
+            if not isinstance(payload, dict) or publish_review_complete(payload):
+                eligible_jobs.append(job)
+            else:
+                held_jobs += 1
+        if held_jobs:
+            report(f"{held_jobs} clip(s) are held for source-rights and final editorial approval in SOE Publishing.")
+        jobs = eligible_jobs
         if settings["music_mode"] == "shorts_library" and not connect_requested:
             report(f"{len(jobs)} upload job(s) held. Official Shorts-library mode requires adding the licensed song in YouTube before publishing.")
             if connect_event:
@@ -259,6 +304,12 @@ def upload_queue_worker(status_callback=None, connect_event=None) -> None:
                 item = json.loads(job.read_text(encoding="utf-8"))
                 if not isinstance(item, dict):
                     raise ValueError("Upload job must contain a JSON object.")
+                if item.get("rights_review_required") and item.get("rights_confirmed") is not True:
+                    report(f"{str(item.get('title') or job.stem)[:70]} is held for source-rights confirmation. Review the clip and approve it in SOE Publishing.")
+                    continue
+                if item.get("editorial_review_required") and item.get("approved_for_publish") is not True:
+                    report(f"{str(item.get('title') or job.stem)[:70]} is held for final publish approval in SOE.")
+                    continue
                 privacy = load_upload_settings()["privacy"]
                 url = upload_one(service, item, privacy)
                 _record_upload_mapping(item, url)

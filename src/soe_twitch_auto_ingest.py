@@ -38,18 +38,22 @@ PORT = 8766
 REDIRECT_URI = f"http://localhost:{PORT}/twitch/callback"
 MAX_DOWNLOADS_PER_SCAN = 12
 YT_MAX_DOWNLOADS_PER_SCAN = 3
-YT_RESULTS_PER_QUERY = 10
+YT_RESULTS_PER_QUERY = 15
 YT_MAX_SOURCE_SECONDS = 20 * 60
 YT_DOWNLOAD_ROOT = ROOT / "downloads" / "YouTube"
 UPLOAD_QUEUE_DIR = ROOT / "upload_queue"
 YT_ARCHIVE_FILE = REVIEW_DIR / "youtube_download_archive.json"
 YT_DISCOVERY_QUERIES = [
-    "GTA 6 funny moments and highlights",
-    "GTA 6 streamer reactions and gameplay",
-    "Grand Theft Auto VI best moments",
-    "GTA 6 fails, wins, and unexpected moments",
-    "GTA 6 roleplay and live stream highlights",
-    "GTA 6 clips and creator reactions",
+    "GTA 6 gameplay highlights recent",
+    "GTA 6 funny moments and streamer reactions",
+    "Grand Theft Auto VI creator highlights",
+    "GTA 6 police chases and unexpected escapes",
+    "GTA 6 fails chaos and unexpected moments",
+    "GTA VI roleplay stream highlights",
+    "GTA 6 missions and heist gameplay highlights",
+    "GTA 6 secrets discoveries and easter eggs",
+    "Grand Theft Auto VI best clips this week",
+    "GTA 6 live stream best moments reactions",
 ]
 SCAN_DAYS = 7
 LOCK = threading.Lock()
@@ -70,7 +74,7 @@ AUTO_SCAN_WAKE = threading.Event()
 # read and update this dictionary under LOCK.
 STATE: dict[str, Any] = {
     "status": "idle",
-    "message": "SOE GTA Auto-Clipper is ready.",
+    "message": "SOE — Stream Optimization Engine is ready. Select Scan when you want to start.",
     "found": 0,
     "downloaded": 0,
     "processed": 0,
@@ -78,7 +82,7 @@ STATE: dict[str, Any] = {
     "cancel_requested": False,
     "updated_at": datetime.now(timezone.utc).isoformat(),
     "youtube_upload_status": "Waiting for the first finished clip.",
-    "auto_scan_enabled": True,
+    "auto_scan_enabled": False,
     "auto_scan_interval_hours": 6,
     "next_auto_scan_at": None,
     "core_engine": engine_status(),
@@ -440,9 +444,12 @@ def yt_dlp_command() -> list[str]:
     return [sys.executable, "-m", "yt_dlp"]
 
 
-def search_youtube(query: str) -> list[dict[str, Any]]:
+def search_youtube(query: str, sort_by: str = "relevance") -> list[dict[str, Any]]:
     """Search public YouTube metadata with yt-dlp; no account cookies are used."""
-    search_url = f"ytsearch{YT_RESULTS_PER_QUERY}:{query}"
+    if sort_by not in {"relevance", "date"}:
+        raise ValueError("YouTube search sort must be relevance or date.")
+    prefix = "ytsearchdate" if sort_by == "date" else "ytsearch"
+    search_url = f"{prefix}{YT_RESULTS_PER_QUERY}:{query}"
     command = yt_dlp_command() + [
         "--skip-download", "--dump-single-json",
         "--no-warnings", "--quiet", "--ignore-errors", "--no-progress",
@@ -502,23 +509,81 @@ def search_youtube(query: str) -> list[dict[str, Any]]:
     return found
 
 
+def discovery_rank_score(item: dict[str, Any]) -> float:
+    """Rank observed discovery evidence, not predicted future virality."""
+    base = max(0.0, min(100.0, float(item.get("trend_score") or 0)))
+    matched = item.get("matched_queries") if isinstance(item.get("matched_queries"), list) else []
+    coverage_bonus = min(6.0, max(0, len(set(matched)) - 1) * 1.5)
+    title = str(item.get("title") or "").casefold()
+    terms = ("highlight", "moment", "reaction", "funny", "fail", "chase", "escape", "roleplay", "heist", "secret")
+    intent_bonus = min(3.0, sum(0.5 for term in terms if term in title))
+    try:
+        duration = max(0.0, float(item.get("duration") or 0))
+    except (TypeError, ValueError):
+        duration = 0.0
+    duration_penalty = 2.0 if duration > 12 * 60 else 0.0
+    return round(max(0.0, min(100.0, base + coverage_bonus + intent_bonus - duration_penalty)), 1)
+
+
+def merge_discovery_result(by_id: dict[str, dict[str, Any]], item: dict[str, Any], query: str) -> None:
+    video_id = str(item.get("id") or "")
+    if not video_id:
+        return
+    current = by_id.get(video_id)
+    if current is None:
+        merged = dict(item)
+        merged["matched_queries"] = [query]
+        merged["query_coverage"] = 1
+        merged["raw_trend_score"] = float(item.get("trend_score") or 0)
+        merged["trend_score"] = discovery_rank_score(merged)
+        by_id[video_id] = merged
+        return
+    matched = list(current.get("matched_queries") or [])
+    if query not in matched:
+        matched.append(query)
+    best = dict(item) if float(item.get("trend_score") or 0) > float(current.get("raw_trend_score") or 0) else dict(current)
+    best["matched_queries"] = matched
+    best["query_coverage"] = len(matched)
+    best["raw_trend_score"] = max(float(item.get("trend_score") or 0), float(current.get("raw_trend_score") or 0))
+    best["trend_score"] = discovery_rank_score(best)
+    for field in ("views", "likes", "comments", "published_at", "views_per_hour", "thumbnail", "description"):
+        if best.get(field) in (None, "", 0) and current.get(field) not in (None, "", 0):
+            best[field] = current[field]
+    by_id[video_id] = best
+
+
 def discover_youtube_videos() -> list[dict[str, Any]]:
+    """Search a broad portfolio with both recent and relevance-ranked queries."""
     by_id: dict[str, dict[str, Any]] = {}
     errors: list[str] = []
-    for index, query in enumerate(YT_DISCOVERY_QUERIES, 1):
-        set_state(status="searching", message=f"YouTube discovery {index}/{len(YT_DISCOVERY_QUERIES)}: {query}")
+    recent_indexes = {0, 1, 3, 4, 8}
+    for index, query in enumerate(YT_DISCOVERY_QUERIES):
+        sort_by = "date" if index in recent_indexes else "relevance"
+        set_state(status="searching", message=f"YouTube search {index + 1}/{len(YT_DISCOVERY_QUERIES)} ({sort_by}): {query}")
         try:
-            for item in search_youtube(query):
-                existing = by_id.get(item["id"])
-                if not existing or (item.get("trend_score") or 0) > (existing.get("trend_score") or 0):
-                    by_id[item["id"]] = item
+            for item in search_youtube(query, sort_by=sort_by):
+                merge_discovery_result(by_id, item, query)
         except Exception as exc:
-            errors.append(f"YouTube search '{query}': {str(exc)[:220]}")
-    ordered = sorted(by_id.values(), key=lambda x: (x.get("trend_score") or 0, x.get("views") or 0), reverse=True)
+            errors.append(f"YouTube {sort_by} search '{query}': {str(exc)[:220]}")
+    ordered = sorted(
+        by_id.values(),
+        key=lambda row: (row.get("trend_score") or 0, row.get("views_per_hour") or 0,
+                         row.get("query_coverage") or 0, row.get("views") or 0),
+        reverse=True,
+    )
+    # Diversify the results rather than allowing one creator to fill the entire page.
+    creator_counts: dict[str, int] = {}
+    diversified = []
+    for item in ordered:
+        creator = str(item.get("creator") or "unknown").casefold()
+        if creator_counts.get(creator, 0) >= 3:
+            continue
+        creator_counts[creator] = creator_counts.get(creator, 0) + 1
+        diversified.append(item)
     if errors:
         with LOCK:
             STATE["errors"] = (STATE.get("errors") or []) + errors[:5]
-    return ordered
+    return diversified
 
 
 def update_youtube_reference_feed(videos: list[dict[str, Any]]) -> None:
@@ -626,7 +691,7 @@ def configured_shorts_music_mode() -> str:
 
 def enqueue_processed_outputs(platform: str, external_id: str, source_url: str,
                               source_title: str, creator: str = "") -> int:
-    """Create upload jobs only for modes that embed music before upload."""
+    """Create researched metadata and hold third-party sources for rights review."""
     if configured_shorts_music_mode() == "shorts_library":
         set_state(youtube_upload_status="Finished clip ready for the official Shorts Audio Picker. Choose a trending song in YouTube before publishing.")
         return 0
@@ -669,31 +734,40 @@ def enqueue_processed_outputs(platform: str, external_id: str, source_url: str,
                 continue
 
             original_title = str(record.get("source_title") or nested.get("title") or source_title or output.stem)
-            title = (original_title[:90].rstrip() + " #Shorts")[:100]
-            source_link = source_url or record_url
-            description = (
-                f"{original_title}\n\n"
-                f"Source: {source_link or 'Source link unavailable'}\n"
-                "Edited with SOE. Confirm you have the rights and permissions needed "
-                "for all footage and audio before making this video public."
-            )[:5000]
+            source_link = source_url or record_url or str(nested.get("url") or "")
             try:
                 clip_duration = max(0.0, float(record.get("end", 0)) - float(record.get("start", 0)))
             except (TypeError, ValueError):
                 clip_duration = None
+            from soe_growth import build_publish_package
+            package = build_publish_package(
+                source_title=original_title,
+                transcript=str(record.get("transcript") or ""),
+                style_tags=record.get("style_tags") if isinstance(record.get("style_tags"), list) else [],
+                source_url=source_link,
+                creator=str(record.get("creator") or creator),
+                topic="GTA 6",
+                clip_duration=clip_duration,
+                platform="YouTube",
+            )
+            caption_file = str(record.get("captions_file") or "")
+            if caption_file and not Path(caption_file).is_file():
+                caption_file = ""
             payload = {
                 "file": str(output.resolve()),
                 "clip_id": str(record.get("clip_id") or job_id),
-                "title": title,
-                "description": description,
-                "tags": ["gaming", "gta", "grand theft auto", "highlights", "shorts"],
-                "category_id": "20",
+                **package,
+                "captions_file": caption_file,
                 "source_platform": platform,
                 "source_url": source_link,
-                "creator": creator,
+                "creator": str(record.get("creator") or creator),
                 "style_tags": record.get("style_tags") if isinstance(record.get("style_tags"), list) else [],
                 "clip_duration": clip_duration,
                 "editorial_score": record.get("editorial_potential_score"),
+                "rights_review_required": bool(source_link),
+                "rights_confirmed": False,
+                "editorial_review_required": True,
+                "approved_for_publish": False,
                 "_attempts": 0
             }
             temp = job.with_suffix(".tmp")
@@ -763,6 +837,17 @@ def scan_and_process() -> None:
         raise_if_cancelled()
         youtube_videos = discover_youtube_videos()
         raise_if_cancelled()
+        try:
+            from soe_learning import record_scan_observations, personalize_scan_candidates
+            scan_learning = record_scan_observations(youtube_videos)
+            youtube_videos = personalize_scan_candidates(youtube_videos)
+            set_state(
+                learning_status=f"Scan learning updated: {scan_learning['candidates_observed']} candidates observed across {scan_learning['features_observed']} feature groups. Scan exposure is not counted as a Keep vote.",
+                learning_scan_count=scan_learning["scan_count"],
+                learning_candidates_observed=scan_learning["candidates_observed"],
+            )
+        except Exception as exc:
+            print(f"[SOE learning] Scan observation skipped safely: {str(exc)[:220]}")
         with LOCK: errors.extend([x for x in (STATE.get("errors") or []) if x not in errors])
         if not youtube_videos and errors:
             raise RuntimeError(
@@ -814,6 +899,12 @@ def scan_and_process() -> None:
             try:
                 auth = validate_auth(); raise_if_cancelled()
                 twitch_clips = discover_twitch_clips(); update_reference_feed(twitch_clips)
+                try:
+                    from soe_learning import record_scan_observations
+                    twitch_learning = record_scan_observations(twitch_clips)
+                    set_state(learning_twitch_candidates_observed=twitch_learning["candidates_observed"])
+                except Exception as exc:
+                    print(f"[SOE learning] Twitch scan observation skipped: {str(exc)[:180]}")
                 total_found += len(twitch_clips)
                 eligible = get_download_urls(twitch_clips[:60], auth)
                 from soe_clip_factory import process_twitch_clip
@@ -863,11 +954,10 @@ def scan_and_process() -> None:
 
 
 def scheduler() -> None:
-    """Run an immediate first scan, then repeat on the saved automation cadence.
+    """Run scheduled scans only after an explicit opt-in; startup never scans immediately.
 
-    The wake event makes pause/resume and interval changes take effect without
-    waiting for the previous sleep to expire. Pausing prevents future runs; it
-    does not interrupt an export already in progress.
+    Manual Scan is always available. When scheduling is explicitly enabled, the
+    first run waits the full configured interval rather than starting on launch.
     """
     last_scan_at: float | None = None
     previous_settings: dict[str, Any] | None = None
@@ -877,7 +967,7 @@ def scheduler() -> None:
         settings = load_automation_settings(AUTOMATION_SETTINGS_FILE)
         if settings != previous_settings:
             due_at = (
-                time.monotonic() + (3.0 if last_scan_at is None else settings["interval_hours"] * 3600.0)
+                time.monotonic() + settings["interval_hours"] * 3600.0
                 if settings["enabled"] else None
             )
             previous_settings = dict(settings)
@@ -893,7 +983,7 @@ def scheduler() -> None:
             continue
 
         if due_at is None:
-            due_at = time.monotonic() + 3.0
+            due_at = time.monotonic() + settings["interval_hours"] * 3600.0
 
         remaining = max(0.0, due_at - time.monotonic())
         next_run = datetime.now(timezone.utc) + timedelta(seconds=remaining)
@@ -912,6 +1002,64 @@ def scheduler() -> None:
         last_scan_at = time.monotonic()
         previous_settings = None
         due_at = None
+
+
+def delete_output_clip(clip_id: str) -> dict[str, Any] | None:
+    """Delete only the selected rendered export and its generated sidecars."""
+    clip = find_output_clip(clip_id)
+    if not clip:
+        return None
+    output_path = Path(clip["file_path"]).resolve()
+    clips_root = CLIPS_ROOT.resolve()
+    try:
+        output_path.relative_to(clips_root)
+    except ValueError:
+        raise ValueError("The selected output is outside the SOE clips directory.")
+    if not output_path.is_file():
+        return None
+    deleted_names = []
+    sidecars = [
+        Path(clip["captions_file"]) if clip.get("captions_file") else None,
+        output_path.with_suffix(".render.json"),
+        output_path.with_suffix(".publish.json"),
+        output_path.with_suffix(".ass"),
+        output_path.with_name(output_path.stem.replace("SOE_clip_", "clip_") + ".ass"),
+    ]
+    for sidecar in sidecars:
+        if not sidecar:
+            continue
+        try:
+            resolved = sidecar.resolve()
+            resolved.relative_to(clips_root)
+            if resolved.is_file() and resolved != output_path:
+                resolved.unlink()
+                deleted_names.append(resolved.name)
+        except (OSError, ValueError):
+            continue
+    output_path.unlink()
+    deleted_names.insert(0, output_path.name)
+    # Remove only the pending job associated with this exported clip.
+    for job in UPLOAD_QUEUE_DIR.glob("*.json") if UPLOAD_QUEUE_DIR.exists() else []:
+        try:
+            data = json.loads(job.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            continue
+        if isinstance(data, dict) and str(data.get("clip_id") or "") == clip_id:
+            job.unlink(missing_ok=True)
+    for manifest in clips_root.rglob("selected_clips.json"):
+        try:
+            records = json.loads(manifest.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            continue
+        if not isinstance(records, list):
+            continue
+        kept = [
+            record for record in records
+            if not isinstance(record, dict) or str(record.get("clip_id") or "") != clip_id
+        ]
+        if len(kept) != len(records):
+            manifest.write_text(json.dumps(kept, indent=2, ensure_ascii=False), encoding="utf-8")
+    return {"clip_id": clip_id, "deleted": deleted_names}
 
 
 def find_output_clip(clip_id: str) -> dict[str, Any] | None:
@@ -947,12 +1095,23 @@ def find_output_clip(clip_id: str) -> dict[str, Any] | None:
                 duration = max(0.0, float(record.get("end", 0)) - float(record.get("start", 0)))
             except (TypeError, ValueError):
                 duration = None
+            nested_source = record.get("source") if isinstance(record.get("source"), dict) else {}
+            captions = Path(str(record.get("captions_file") or "")).expanduser()
+            if not captions.is_file():
+                captions = Path(str(resolved_path.with_suffix(".srt")))
             return {
                 "clip_id": generated_id,
                 "file_path": resolved_path,
+                "captions_file": captions if captions.is_file() else None,
                 "style_tags": record.get("style_tags") if isinstance(record.get("style_tags"), list) else [],
                 "clip_duration": duration,
                 "editorial_score": record.get("editorial_potential_score"),
+                "transcript": record.get("transcript") or "",
+                "source_title": str(record.get("source_title") or nested_source.get("title") or ""),
+                "source_url": str(record.get("source_url") or nested_source.get("url") or ""),
+                "creator": str(record.get("creator") or nested_source.get("creator") or ""),
+                "source": nested_source,
+                "record": record,
             }
     return None
 
@@ -1068,10 +1227,57 @@ class Handler(BaseHTTPRequestHandler):
             summary = learning_summary()
             summary["youtube_analytics"] = analytics_summary()
             self.send_json(200, summary)
+            return        if parsed.path == "/api/skills":
+            from soe_skills import list_skills
+            skills = list_skills()
+            self.send_json(200, {"skills": skills, "count": len(skills)})
+            return
+        if parsed.path == "/api/trends":
+            from soe_growth import analyze_trends
+            references = load_json(REFERENCE_FILE, [])
+            self.send_json(200, analyze_trends(references if isinstance(references, list) else []))
+            return
+        if parsed.path == "/api/publishing/queue":
+            jobs = []
+            if UPLOAD_QUEUE_DIR.exists():
+                for job in sorted(UPLOAD_QUEUE_DIR.glob("*.json")):
+                    try:
+                        item = json.loads(job.read_text(encoding="utf-8"))
+                    except (OSError, json.JSONDecodeError):
+                        continue
+                    if not isinstance(item, dict):
+                        continue
+                    jobs.append({
+                        "job_id": job.stem, "clip_id": str(item.get("clip_id") or ""),
+                        "title": str(item.get("title") or job.stem),
+                        "rights_review_required": bool(item.get("rights_review_required")),
+                        "rights_confirmed": item.get("rights_confirmed") is True,
+                        "editorial_review_required": bool(item.get("editorial_review_required")),
+                        "approved_for_publish": item.get("approved_for_publish") is True,
+                        "source_url": str(item.get("source_url") or ""),
+                        "status": "ready" if ((not item.get("rights_review_required") or item.get("rights_confirmed") is True) and (not item.get("editorial_review_required") or item.get("approved_for_publish") is True)) else "needs review",
+                    })
+            self.send_json(200, {"jobs": jobs, "count": len(jobs)})
             return
         if parsed.path == "/api/update-settings":
             settings = load_json(UPDATE_SETTINGS_FILE, {"enabled": True})
             self.send_json(200, {"enabled": settings.get("enabled") is not False})
+            return        if parsed.path == "/api/updates/check":
+            try:
+                release = http_json("https://api.github.com/repos/imyako/soe-auto-clip/releases/latest", timeout=20)
+                latest_tag = str(release.get("tag_name") or "")
+                install_root = Path(sys.executable).resolve().parent if getattr(sys, "frozen", False) else SOURCE_ROOT
+                marker = install_root / "SOE-release.txt"
+                current_tag = marker.read_text(encoding="utf-8").strip() if marker.is_file() else "Unknown"
+                self.send_json(200, {
+                    "ok": True, "current_tag": current_tag, "latest_tag": latest_tag,
+                    "version_known": current_tag not in {"", "Unknown"},
+                    "update_available": bool(current_tag not in {"", "Unknown"} and latest_tag and latest_tag != current_tag),
+                    "release_url": str(release.get("html_url") or "https://github.com/imyako/soe-auto-clip/releases/latest"),
+                    "published_at": release.get("published_at"), "name": str(release.get("name") or latest_tag),
+                })
+            except Exception as exc:
+                self.send_json(502, {"error": f"Could not check GitHub Releases: {str(exc)[:260]}"})
             return
         if parsed.path == "/api/automation":
             settings = load_automation_settings(AUTOMATION_SETTINGS_FILE)
@@ -1203,7 +1409,12 @@ class Handler(BaseHTTPRequestHandler):
                         except (TypeError, ValueError):
                             clip_duration = None
                         output_stat = output_path.stat()
+                        captions_path = Path(str(record.get("captions_file") or "")).expanduser()
+                        if not captions_path.is_file():
+                            captions_path = output_path.with_suffix(".srt")
                         outputs.append({
+                            "captions_file": str(captions_path) if captions_path.is_file() else None,
+                            "publish_package": str(output_path.with_suffix(".publish.json")) if output_path.with_suffix(".publish.json").is_file() else None,
                             "name": output_path.name,
                             "path": str(output_path),
                             "size_bytes": output_stat.st_size,
@@ -1320,6 +1531,83 @@ class Handler(BaseHTTPRequestHandler):
                 ),
             )
             self.send_json(200, {"ok": True, **settings})
+            return
+        if path == "/api/search":
+            query = str(data.get("query") or "").strip()
+            if not 2 <= len(query) <= 100:
+                self.send_json(400, {"error": "Enter a search topic between 2 and 100 characters."})
+                return
+            sort_by = str(data.get("sort_by") or "date").lower()
+            if sort_by not in {"date", "relevance"}:
+                self.send_json(400, {"error": "Choose newest or relevance sorting."})
+                return
+            search_query = query if GTA_VI_TITLE_RE.search(query) else f"GTA 6 {query}"
+            try:
+                results = search_youtube(search_query, sort_by=sort_by)
+                for item in results:
+                    item["matched_queries"] = [search_query]
+                    item["query_coverage"] = 1
+                update_youtube_reference_feed(results)
+                self.send_json(200, {"ok": True, "query": search_query, "sort_by": sort_by, "count": len(results), "results": results, "message": f"Found {len(results)} candidates. Search did not download or edit any video; click Scan when ready."})
+            except Exception as exc:
+                self.send_json(502, {"error": f"YouTube search failed: {str(exc)[:360]}"})
+            return
+        if path == "/api/outputs/delete":
+            clip_id = str(data.get("clip_id") or "").strip()
+            if not re.fullmatch(r"[A-Za-z0-9_-]{8,64}", clip_id):
+                self.send_json(400, {"error": "Select a valid finished clip first."})
+                return
+            try:
+                deleted = delete_output_clip(clip_id)
+                if not deleted:
+                    self.send_json(404, {"error": "That finished SOE clip was not found."})
+                    return
+                set_state(message=f"Deleted SOE export {deleted['deleted'][0]}. The original source was not changed.")
+                self.send_json(200, {"ok": True, **deleted, "message": "Finished export deleted. The original source video was not changed."})
+            except Exception as exc:
+                self.send_json(500, {"error": f"Could not delete this export: {str(exc)[:260]}"})
+            return
+        if path == "/api/publishing/metadata":
+            clip_id = str(data.get("clip_id") or "").strip()
+            clip = find_output_clip(clip_id)
+            if not clip:
+                self.send_json(404, {"error": "Finished clip not found."})
+                return
+            try:
+                from soe_growth import build_publish_package
+                source = clip.get("source") if isinstance(clip.get("source"), dict) else {}
+                package = build_publish_package(source_title=clip.get("source_title") or source.get("title") or "", transcript=clip.get("transcript") or "", style_tags=clip.get("style_tags") or [], source_url=clip.get("source_url") or source.get("url") or "", creator=clip.get("creator") or source.get("creator") or "", topic="GTA 6", clip_duration=clip.get("clip_duration"))
+                sidecar = Path(str(clip["file_path"])).with_suffix(".publish.json")
+                sidecar.write_text(json.dumps(package, indent=2, ensure_ascii=False), encoding="utf-8")
+                self.send_json(200, {"ok": True, **package})
+            except Exception as exc:
+                self.send_json(500, {"error": f"Could not generate publishing metadata: {str(exc)[:300]}"})
+            return
+        if path == "/api/publishing/approve":
+            clip_id = re.sub(r"[^A-Za-z0-9_-]", "", str(data.get("clip_id") or ""))[:64]
+            if not clip_id or data.get("rights_confirmed") is not True or data.get("approved_for_publish") is not True:
+                self.send_json(400, {"error": "Confirm both source rights and final editorial approval before queuing publication."})
+                return
+            match = None
+            if UPLOAD_QUEUE_DIR.exists():
+                for job in UPLOAD_QUEUE_DIR.glob("*.json"):
+                    try:
+                        item = json.loads(job.read_text(encoding="utf-8"))
+                    except (OSError, json.JSONDecodeError):
+                        continue
+                    if isinstance(item, dict) and str(item.get("clip_id") or "") == clip_id:
+                        match = (job, item)
+                        break
+            if not match:
+                self.send_json(404, {"error": "No pending publishing job was found for that clip."})
+                return
+            job, item = match
+            item["rights_confirmed"] = True
+            item["approved_for_publish"] = True
+            item["rights_confirmed_at"] = datetime.now(timezone.utc).isoformat()
+            job.write_text(json.dumps(item, indent=2, ensure_ascii=False), encoding="utf-8")
+            set_state(youtube_upload_status=f"Publishing approved for {str(item.get('title') or clip_id)[:80]}. The private-first uploader will process it when available.")
+            self.send_json(200, {"ok": True, "clip_id": clip_id, "message": "Rights and final editorial approval recorded. The upload queue can now process this clip."})
             return
         if path == "/api/learning/feedback":
             from soe_learning import record_feedback
@@ -1442,18 +1730,18 @@ class Handler(BaseHTTPRequestHandler):
                 self.send_json(400, {"error": str(exc)[:300]})
                 return
             YOUTUBE_CONNECT_REQUEST.set()
-            set_state(youtube_upload_status="Google OAuth client saved locally. Opening Google sign-in…")
-            self.send_json(200, {"ok": True, "configured": True, "message": "OAuth file saved locally. Google sign-in is starting."})
+            message = "Google OAuth client saved on this device. Sign-in was handed to the publishing worker."
+            set_state(youtube_upload_status=message, notification={"kind": "info", "message": message})
+            self.send_json(200, {"ok": True, "configured": True, "message": message})
             return
         if path == "/api/youtube/connect":
             if not YOUTUBE_CLIENT_FILE.is_file() and not YOUTUBE_TOKEN_FILE.is_file():
-                self.send_json(400, {
-                    "error": "Add your Google OAuth Desktop app JSON beside START_SOE.bat as youtube_client_secret.json, then connect again."
-                })
+                self.send_json(400, {"error": "Import your Google OAuth Desktop app JSON in SOE first."})
                 return
             YOUTUBE_CONNECT_REQUEST.set()
-            set_state(youtube_upload_status="Opening Google sign-in or checking the saved YouTube authorization…")
-            self.send_json(202, {"ok": True, "message": "YouTube authorization requested."})
+            message = "Google sign-in request sent to the publishing worker. SOE will show the result here."
+            set_state(youtube_upload_status=message, notification={"kind": "info", "message": message})
+            self.send_json(202, {"ok": True, "message": message})
             return
         if path == "/api/youtube/settings":
             privacy = str(data.get("privacy") or "private")
@@ -1574,7 +1862,7 @@ def main() -> None:
         auto_scan_interval_hours=automation["interval_hours"],
         next_auto_scan_at=None,
     )
-    print("\nSOE AUTO-CLIP · YaKo")
+    print("\nSOE — STREAM OPTIMIZATION ENGINE · YaKo")
     core = engine_status()
     print(f"SOE Core: {core['backend']}" + (f" · v{core['version']}" if core.get("version") else ""))
     print(f"Finished edits: {CLIPS_ROOT}")

@@ -218,3 +218,10 @@ SOE is actively being developed. Windows releases are packaged as a native app a
 *Better moments. Better edits. A smarter workflow.*
 
 </div>
+
+
+## SOE Skill Library
+
+SOE includes versioned playbooks in `skills/` for discovery, editorial selection, short-form editing, captions, audio, metadata, trends, audience growth, rights and publishing, and performance learning. The desktop app bundles these resources and loads relevant skills during scanning, editing and publishing.
+
+Research sources and the current platform workflow are documented in [SOE Publishing Research](docs/SOE_PUBLISHING_RESEARCH.md).

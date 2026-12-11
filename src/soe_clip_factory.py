@@ -636,7 +636,17 @@ def ask_ollama_to_rank(candidates: list[Candidate]) -> None:
     ][:15]
     if not compact:
         return
+    try:
+        from soe_skills import skill_context
+        editorial_skills = skill_context(
+            ["clip-selection", "short-form-editor", "captions", "audio-finishing", "rights-and-publishing", "performance-learning"],
+            max_chars=4200,
+        )
+    except (ImportError, OSError, ValueError) as exc:
+        print(f"[SOE skills] Using built-in editorial rubric: {exc}")
+        editorial_skills = ""
     prompt = (
+        editorial_skills + "\n\n" +
         "You are SOE's short-form editorial judge. Rank complete moments, not catchy phrases. "
         "You receive transcript text, a rule-based initial score, style tags, and a numeric "
         "audio-energy score only. You do NOT receive video frames or actual audio; never claim "
@@ -887,9 +897,14 @@ def export_clip(video: Path, clip: Candidate, words: list[dict[str, Any]], index
     output_path = out_dir / f"SOE_clip_{index:02d}.mp4"
     source_captions = source_has_burned_in_captions(video, clip, out_dir)
     if source_captions:
-        print("Detected captions already present in the source. Skipping SOE captions to prevent duplicates.")
+        print("Detected captions already present in the source. Skipping SOE burned-in captions to prevent duplicates.")
     else:
         write_ass(words, clip, ass_path)
+    # Keep a standards-compatible sidecar track for platform upload/accessibility.
+    from soe_captions import write_srt
+    srt_path = out_dir / f"clip_{index:02d}.srt"
+    if words:
+        write_srt(words, clip.start, clip.end, srt_path)
 
     # Preserve the complete horizontal gameplay frame in a centered foreground;
     # use a blurred full-screen duplicate as the vertical background.
@@ -998,7 +1013,12 @@ def export_clip(video: Path, clip: Candidate, words: list[dict[str, Any]], index
         "source_audio_preserved": source_has_audio,
     }
     output_path.with_suffix(".render.json").write_text(
-        json.dumps({"music": music_report, "validated": True}, indent=2),
+        json.dumps({
+            "music": music_report,
+            "validated": True,
+            "captions_srt": str(srt_path) if words else None,
+            "source_captions_detected": source_captions,
+        }, indent=2),
         encoding="utf-8"
     )
     return output_path
@@ -1092,6 +1112,7 @@ def process_twitch_clip(video: Path, broadcaster_name: str, clip_id: str,
         (out_dir / "selected_clips.json").write_text(
             json.dumps([{
                 "file": str(output_path),
+                "captions_file": str(output_path.with_name(output_path.stem.replace("SOE_clip_", "clip_") + ".srt")) if output_path.with_name(output_path.stem.replace("SOE_clip_", "clip_") + ".srt").is_file() else None,
                 "start": 0.0,
                 "end": duration,
                 "editorial_potential_score": candidate.final_score,
@@ -1222,6 +1243,7 @@ def process_video(video: Path, clip_seconds: int = DEFAULT_CLIP_SECONDS,
             json.dumps([
                 {
                     "file": str(path),
+                    "captions_file": str(path.with_name(path.stem.replace("SOE_clip_", "clip_") + ".srt")) if path.with_name(path.stem.replace("SOE_clip_", "clip_") + ".srt").is_file() else None,
                     "start": clip.start,
                     "end": clip.end,
                     "editorial_potential_score": clip.final_score,

@@ -26,6 +26,11 @@ def _empty_profile() -> dict[str, Any]:
         "tags": {},
         "experiments": [],
         "feedback_by_clip": {},
+        "scan_observations": {},
+        "scan_feature_counts": {},
+        "scan_count": 0,
+        "scan_candidate_count": 0,
+        "last_scan_at": None,
         "last_updated": None,
     }
 
@@ -43,6 +48,13 @@ def load_profile(path: Path = PROFILE_FILE) -> dict[str, Any]:
             data["experiments"] = []
         if not isinstance(data.get("feedback_by_clip"), dict):
             data["feedback_by_clip"] = {}
+        if not isinstance(data.get("scan_observations"), dict):
+            data["scan_observations"] = {}
+        if not isinstance(data.get("scan_feature_counts"), dict):
+            data["scan_feature_counts"] = {}
+        data.setdefault("scan_count", 0)
+        data.setdefault("scan_candidate_count", 0)
+        data.setdefault("last_scan_at", None)
         return data
     except (OSError, json.JSONDecodeError, TypeError):
         return _empty_profile()
@@ -98,6 +110,122 @@ def score_adjustment(tags: list[str], profile: dict[str, Any]) -> tuple[float, l
         total_adjustment += (preference - 0.5) * 2 * 4.0 * confidence
         evidence.append(tag)
     return max(-MAX_TAG_ADJUSTMENT, min(MAX_TAG_ADJUSTMENT, total_adjustment)), evidence
+
+def infer_candidate_tags(candidate: dict[str, Any]) -> list[str]:
+    """Infer cautious editorial/topic features from metadata visible at scan time."""
+    text = " ".join(str(candidate.get(key) or "") for key in ("title", "description", "query")).lower()
+    tags = candidate.get("style_tags") if isinstance(candidate.get("style_tags"), list) else []
+    rules = {
+        "funny": ("funny", "lol", "lmao", "haha", "hilarious", "bruh"),
+        "reaction": ("reaction", "reacts", "no way", "oh my god", "bro", "wait"),
+        "surprise": ("surprise", "unexpected", "insane", "unbelievable"),
+        "story": ("story", "storyline", "mission", "turns out"),
+        "clutch": ("clutch", "last second", "barely", "close call", "saved"),
+        "fail": ("fail", "failed", "died", "crash", "mistake", "missed"),
+        "rage": ("rage", "angry", "mad", "furious"),
+        "suspense": ("suspense", "wait for it", "almost", "chase", "escape"),
+        "high_energy": ("chaos", "intense", "crazy", "wild", "fight", "shootout"),
+        "roleplay": ("roleplay", "role play", " rp "),
+        "discovery": ("secret", "easter egg", "hidden", "discovered"),
+        "heist": ("heist", "robbery", "bank job"),
+    }
+    for tag, terms in rules.items():
+        if any(term in text for term in terms):
+            tags.append(tag)
+    try:
+        duration = float(candidate.get("duration") or 0)
+    except (TypeError, ValueError):
+        duration = 0
+    if 0 < duration <= 60:
+        tags.append("short_form")
+    elif duration > 60:
+        tags.append("long_form")
+    platform = str(candidate.get("platform") or "").casefold()
+    if platform == "youtube":
+        tags.append("youtube_source")
+    elif platform == "twitch":
+        tags.append("twitch_source")
+    return _clean_tags(tags)
+
+
+def record_scan_observations(
+    candidates: list[dict[str, Any]], path: Path = PROFILE_FILE
+) -> dict[str, Any]:
+    """Record scan exposure separately; seeing a video is never a positive vote."""
+    profile = load_profile(path)
+    observations = profile["scan_observations"]
+    feature_counts = profile["scan_feature_counts"]
+    now = datetime.now(timezone.utc).isoformat()
+    observed = 0
+    for candidate in candidates:
+        if not isinstance(candidate, dict):
+            continue
+        clip_id = str(candidate.get("id") or candidate.get("external_id") or "").strip()[:100]
+        if not clip_id:
+            continue
+        tags = infer_candidate_tags(candidate)
+        previous = observations.get(clip_id, {})
+        if not isinstance(previous, dict):
+            previous = {}
+        observations[clip_id] = {
+            "title": str(candidate.get("title") or "")[:180],
+            "creator": str(candidate.get("creator") or candidate.get("broadcaster_name") or "")[:100],
+            "platform": str(candidate.get("platform") or "")[:24],
+            "tags": tags,
+            "seen_count": _safe_count(previous.get("seen_count")) + 1,
+            "first_seen": previous.get("first_seen") or now,
+            "last_seen": now,
+            "trend_score": max(0.0, min(100.0, float(candidate.get("trend_score") or 0))),
+        }
+        for tag in tags:
+            stat = feature_counts.setdefault(tag, {"seen": 0})
+            if not isinstance(stat, dict):
+                stat = {"seen": 0}
+                feature_counts[tag] = stat
+            stat["seen"] = _safe_count(stat.get("seen")) + 1
+        observed += 1
+    while len(observations) > 1000:
+        observations.pop(next(iter(observations)), None)
+    profile["scan_count"] = _safe_count(profile.get("scan_count")) + 1
+    profile["scan_candidate_count"] = _safe_count(profile.get("scan_candidate_count")) + observed
+    profile["last_scan_at"] = now
+    profile["experiments"].append({"kind": "scan_observation", "candidate_count": observed, "created_at": now})
+    profile["experiments"] = profile["experiments"][-500:]
+    save_profile(profile, path)
+    return {
+        "scan_count": profile["scan_count"],
+        "candidates_observed": observed,
+        "unique_candidates_observed": len(observations),
+        "features_observed": len(feature_counts),
+        "last_scan_at": now,
+    }
+
+
+def personalize_scan_candidates(
+    candidates: list[dict[str, Any]], profile: dict[str, Any] | None = None
+) -> list[dict[str, Any]]:
+    """Use creator Keep/Reject history to make small, evidence-gated scan adjustments."""
+    active_profile = profile or load_profile()
+    ranked: list[dict[str, Any]] = []
+    for candidate in candidates:
+        if not isinstance(candidate, dict):
+            continue
+        item = dict(candidate)
+        tags = infer_candidate_tags(item)
+        adjustment, evidence = score_adjustment(tags, active_profile)
+        base = max(0.0, min(100.0, float(item.get("trend_score") or 0)))
+        item["learning_tags"] = tags
+        item["learning_adjustment"] = round(adjustment, 2)
+        item["learning_evidence"] = evidence
+        item["personalized_score"] = round(max(0.0, min(100.0, base + adjustment)), 1)
+        ranked.append(item)
+    ranked.sort(key=lambda row: (
+        row.get("personalized_score", 0),
+        row.get("views_per_hour") or 0,
+        row.get("views") or row.get("view_count") or 0,
+    ), reverse=True)
+    return ranked
+
 
 def record_feedback(tags: list[str], choice: str, reason: str = "",
                     path: Path = PROFILE_FILE, clip_id: str | None = None) -> dict[str, Any]:
@@ -209,6 +337,18 @@ def learning_summary(profile: dict[str, Any] | None = None) -> dict[str, Any]:
         tags.append({"tag": tag, "kept": positive, "rejected": negative,
                      "samples": positive + negative})
     tags.sort(key=lambda x: x["samples"], reverse=True)
-    return {"scope": "gta", "feedback_count": int(profile.get("feedback_count", 0)),
-            "tags": tags[:20], "last_updated": profile.get("last_updated"),
-            "mode": "local_preference_learning"}
+    scan_features = []
+    for tag, stat in profile.get("scan_feature_counts", {}).items():
+        seen = _safe_count(stat.get("seen")) if isinstance(stat, dict) else 0
+        scan_features.append({"tag": tag, "seen": seen})
+    scan_features.sort(key=lambda row: row["seen"], reverse=True)
+    return {
+        "scope": "gta", "feedback_count": int(profile.get("feedback_count", 0)),
+        "tags": tags[:20], "scan_count": _safe_count(profile.get("scan_count")),
+        "scan_candidate_count": _safe_count(profile.get("scan_candidate_count")),
+        "unique_candidates_observed": len(profile.get("scan_observations", {})),
+        "scan_features": scan_features[:12], "last_scan_at": profile.get("last_scan_at"),
+        "last_updated": profile.get("last_updated"),
+        "mode": "scan_exposure_plus_local_preference_learning",
+        "learning_note": "Scans record features but never count as positive feedback. Only Keep/Reject and mature authorized channel results can change preference rankings.",
+    }
