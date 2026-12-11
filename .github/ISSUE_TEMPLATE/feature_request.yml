@@ -1,0 +1,40 @@
+name: Feature request
+description: Suggest a creator-focused improvement.
+title: "[Feature]: "
+labels: ["enhancement", "needs-triage"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What creator problem should SOE solve?
+      description: Describe the workflow friction or unmet need.
+    validations:
+      required: true
+  - type: textarea
+    id: outcome
+    attributes:
+      label: What should SOE do?
+      description: Describe the behavior and what a successful result looks like.
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives considered
+      description: Any existing workaround or other approach?
+    validations:
+      required: false
+  - type: dropdown
+    id: area
+    attributes:
+      label: Product area
+      options:
+        - Automatic scouting
+        - Clip analysis and editing
+        - Learning and analytics
+        - Dashboard and usability
+        - Music and publishing
+        - Setup, updates, and reliability
+        - Other
+    validations:
+      required: true
