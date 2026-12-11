@@ -121,6 +121,37 @@ class UploadQueueTests(unittest.TestCase):
                 messages
             )
 
+    def test_google_oauth_desktop_json_validation(self) -> None:
+        valid = {
+            "installed": {
+                "client_id": "1234567890-example.apps.googleusercontent.com",
+                "client_secret": "example-client-secret",
+                "auth_uri": "https://accounts.google.com/o/oauth2/auth",
+                "token_uri": "https://oauth2.googleapis.com/token",
+            }
+        }
+        self.assertEqual(uploader.validate_oauth_client_json(json.dumps(valid)), valid)
+        with self.assertRaises(ValueError):
+            uploader.validate_oauth_client_json(json.dumps({"web": valid["installed"]}))
+        with self.assertRaises(ValueError):
+            uploader.validate_oauth_client_json(json.dumps({
+                "installed": {**valid["installed"], "token_uri": "https://example.com/token"}
+            }))
+
+    def test_google_oauth_json_is_saved_only_after_validation(self) -> None:
+        valid = {
+            "installed": {
+                "client_id": "1234567890-example.apps.googleusercontent.com",
+                "client_secret": "example-client-secret",
+                "auth_uri": "https://accounts.google.com/o/oauth2/auth",
+                "token_uri": "https://oauth2.googleapis.com/token",
+            }
+        }
+        with tempfile.TemporaryDirectory() as folder:
+            target = Path(folder) / "youtube_client_secret.json"
+            uploader.save_oauth_client_json(json.dumps(valid), target)
+            self.assertEqual(json.loads(target.read_text(encoding="utf-8")), valid)
+
     def test_youtube_settings_default_to_private(self) -> None:
         settings_path = self.root / "youtube_settings.json"
         with patch.object(uploader, "SETTINGS_FILE", settings_path):
