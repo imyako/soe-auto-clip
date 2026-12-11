@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1440" height="500" viewBox="0 0 1440 500" role="img" aria-labelledby="title desc">
+<title id="title">SOE by YaKo — Stream Optimization Engine</title>
+<desc id="desc">Static graphite and violet creator-studio banner with an SOE wordmark and editing timeline details.</desc>
+<defs>
+ <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#09070f"/><stop offset=".52" stop-color="#171022"/><stop offset="1" stop-color="#09070f"/></linearGradient>
+ <linearGradient id="silver" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#fff"/><stop offset=".48" stop-color="#c9c6d1"/><stop offset="1" stop-color="#777181"/></linearGradient>
+ <linearGradient id="violet" x1="0" y1="0" x2="1" y2="0"><stop stop-color="#7c49c8"/><stop offset=".52" stop-color="#c39aff"/><stop offset="1" stop-color="#7142b3"/></linearGradient>
+ <radialGradient id="halo"><stop stop-color="#8c50cc" stop-opacity=".30"/><stop offset="1" stop-color="#8c50cc" stop-opacity="0"/></radialGradient>
+ <filter id="glow" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="12"/></filter>
+</defs>
+<rect width="1440" height="500" rx="22" fill="url(#bg)"/>
+<ellipse cx="720" cy="190" rx="510" ry="290" fill="url(#halo)"/>
+<g opacity=".18" stroke="#a66bff" fill="none"><path d="M36 44h70M36 44v70M1404 44h-70M1404 44v70M36 456h70M36 456v-70M1404 456h-70M1404 456v-70" stroke-width="2"/><path d="M0 400H1440M0 412H1440" stroke-dasharray="2 12"/></g>
+<g opacity=".55" fill="#171020" stroke="#62458a"><rect x="54" y="102" width="260" height="200" rx="12"/><rect x="1126" y="102" width="260" height="200" rx="12"/></g>
+<g opacity=".75" stroke="#a66bff" fill="none"><rect x="72" y="122" width="224" height="150" rx="7"/><path d="M88 235h32l16-20 18 30 17-15 18 4 19-36 19 26 17-10 15 9 18-22" stroke-width="2"/><rect x="1144" y="122" width="224" height="150" rx="7"/><path d="M1159 245h185" stroke-width="3"/></g>
+<g fill="#b8a6d1" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="10" letter-spacing="2"><text x="84" y="142">SOURCE TIMELINE</text><text x="1158" y="142">CLIP INSPECTOR</text><text x="84" y="289">DISCOVER · ANALYZE</text><text x="1158" y="289">REVIEW · EXPORT</text></g>
+<ellipse cx="720" cy="183" rx="270" ry="116" fill="none" stroke="#a66bff" stroke-opacity=".26" stroke-width="3" filter="url(#glow)"/>
+<path d="M478 194c65-111 412-148 502-10" fill="none" stroke="url(#violet)" stroke-width="5" stroke-linecap="round"/><path d="M505 224c70 84 343 108 441 21" fill="none" stroke="url(#violet)" stroke-width="5" stroke-linecap="round" opacity=".9"/>
+<text x="720" y="224" text-anchor="middle" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="164" font-weight="900" letter-spacing="-9" fill="url(#silver)">SOE</text>
+<text x="720" y="294" text-anchor="middle" fill="#e9e1f5" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="23" font-weight="600" letter-spacing="8">STREAM OPTIMIZATION ENGINE</text>
+<rect x="432" y="318" width="576" height="3" rx="2" fill="url(#violet)"/>
+<text x="720" y="358" text-anchor="middle" fill="#d0c7df" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="17" letter-spacing="2">FINDS · EDITS · ENHANCES · ADDS MUSIC · POSTS · GROWS</text>
+<g transform="translate(420 405)" fill="none" stroke="#a66bff" stroke-width="2" opacity=".8"><path d="M0 0h88l10-18 10 36 10-18h95M292 0h87l10-18 10 36 10-18h95M584 0h88l10-18 10 36 10-18h95"/></g>
+<text x="720" y="466" text-anchor="middle" fill="#9686ac" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="12" letter-spacing="5">A YAKO PRODUCT</text>
+</svg>
