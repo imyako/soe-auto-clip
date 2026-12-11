@@ -92,7 +92,7 @@ footer{max-width:1280px;margin:18px auto;padding:0 24px 34px;font-size:11px;colo
 </section>
 <section class="panel wide">
  <h2>6 · Finished edits</h2>
- <div class="muted">Finished edits are saved in your system media library: <b id="outputFolder">Videos\\clips</b>. SOE shows each exported file path below. Select Play to preview a rendered edit right here.</div><div class="actionrow"><button onclick="openClipsFolder()">Open clips folder</button></div>
+ <div class="muted">Finished edits are saved in your system media library: <b id="outputFolder">Loading output folder…</b>. SOE shows each exported file path below. Select Play to preview a rendered edit right here.</div><div class="actionrow"><button onclick="openClipsFolder()">Open clips folder</button></div>
  <div class="status" id="outputs">Checking finished clips…</div>
 </section>
 <section class="panel wide">
@@ -294,6 +294,7 @@ async function openClipsFolder(){
 async function loadOutputs(){
  try{
   const r=await fetch("/api/outputs",{cache:"no-store"});const d=await r.json();
+  if(d.output_dir)el("outputFolder").textContent=d.output_dir;
   const clips=(d.clips||[]);
   el("outputs").innerHTML=clips.length?clips.slice(0,30).map(c=>{
    const tags=encodeURIComponent(JSON.stringify(c.style_tags||[]));
@@ -367,7 +368,7 @@ async function loadLearning(){
    ?"Audience learning: active ("+a.performance_cohort+" eligible clips)"
    :"Audience learning: waiting for "+Math.max(0,(a.minimum_cohort||5)-(a.performance_cohort||0))+" more eligible clips";
   const analyticsLine="Linked YouTube videos: "+(a.linked_videos||0)+" · completed reports: "+(a.completed_windows||0)+" · pending: "+(a.pending_windows||0);
-  el("learningStatus").textContent="Learning scope: GTA only\nMode: local preference + audience-performance learning\nCreator reviews: "+(d.feedback_count||0)+"\n"+analyticsLine+"\n"+audienceState+"\n"+(tags||"No creator feedback yet. Review finished clips to teach SOE your preferences.\n")+(d.last_updated?"\nLast learned: "+new Date(d.last_updated).toLocaleString():"")+(a.last_sync?"\nLast analytics sync: "+new Date(a.last_sync).toLocaleString():"");
+  el("learningStatus").textContent="Learning scope: GTA 6 only\nMode: local preference + audience-performance learning\nCreator reviews: "+(d.feedback_count||0)+"\n"+analyticsLine+"\n"+audienceState+"\n"+(tags||"No creator feedback yet. Review finished clips to teach SOE your preferences.\n")+(d.last_updated?"\nLast learned: "+new Date(d.last_updated).toLocaleString():"")+(a.last_sync?"\nLast analytics sync: "+new Date(a.last_sync).toLocaleString():"");
  }catch(e){el("learningStatus").textContent="Learning profile unavailable: "+e.message}
 }
 loadAutomationSettings();loadUploadSettings();loadMusicSettings();loadMusicTrends();loadUpdateSettings();loadLearning();refreshStatus();setInterval(refreshStatus,5000);
