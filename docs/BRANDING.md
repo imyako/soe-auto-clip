@@ -1,22 +1,31 @@
-# SOE brand assets
+# SOE brand system
 
-SOE uses a dark graphite base with metallic silver typography and restrained violet energy accents. The brand language is motion, editing, signal, and a clean finished result.
+SOE uses a dark graphite foundation, high-contrast silver typography, and a restrained violet accent. The visual language should feel like a polished creator workstation: precise, calm, cinematic, and easy to scan.
 
-## Asset guide
+## Static assets
 
-- \`assets/soe-mark.svg\` is the square static mark used by the desktop app and generated Windows/macOS app icons.
-- \`assets/soe-wordmark.svg\` is the scalable static horizontal wordmark for documentation and other surfaces.
-- \`assets/soe-logo-animation.gif\` is the animated logo reveal used in the GitHub README.
-- \`assets/soe-workflow-animation.gif\` illustrates the real product pipeline: public-source discovery, Rust Core indexing/probing/scoring, AI-assisted editing, then review and publishing.
+- `assets/soe-mark.svg` — square static mark for app icons and compact placements.
+- `assets/soe-wordmark.svg` — scalable static wordmark.
+- `assets/soe-readme-hero.svg` — static repository hero artwork.
+- `assets/soe-studio-preview.svg` — static illustration of the desktop workspace.
+- `assets/soe-workflow.svg` — static four-stage product pipeline.
 
-GitHub displays GIF animation in Markdown. SVG remains the crisp vector format for static marks; GitHub does not animate SVG content inline. Keep the app icon static so it stays sharp at small operating-system sizes.
+## Palette
 
-## Rebuild the workflow animation
+| Token | Default | Use |
+| --- | --- | --- |
+| Graphite | `#08070C` | Main canvas |
+| Panel | `#14111C` | Cards and work surfaces |
+| Violet | `#A66BFF` | Main accent, focus and selection |
+| Silver | `#F3EFF9` | Primary text |
+| Muted lavender | `#A79DB8` | Supporting text |
 
-From the repository root:
+The desktop app exposes a custom accent-color picker. The selected color is stored locally on the device and applied to primary controls, focus rings, and selected items.
 
-\`\`\`bash
-python scripts/build_github_showcase.py
-\`\`\`
+## Design rules
 
-The generated GIF is intentionally short and compact for repository visitors and for users cloning the source.
+- Use static images only. No animated GIFs, animated SVGs, autoplaying video, or decorative motion in repository artwork.
+- Prefer one strong hero, one honest interface preview, and a small feature summary over repeated banners and oversized badges.
+- Keep feature names and download links factual. Do not imply that unsupported platforms or publishing integrations are already available.
+- Keep product screenshots and illustrations visually distinct from real application captures. Label conceptual illustrations accurately.
+- Preserve whitespace, consistent card radii, readable type, and accessible contrast.

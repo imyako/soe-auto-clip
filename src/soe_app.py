@@ -1,4 +1,4 @@
-"""Cross-platform packaged entry point for SOE Auto-Clip."""
+"""Cross-platform packaged entry point for SOE Stream Optimization Engine."""
 from __future__ import annotations
 
 import json
@@ -134,7 +134,7 @@ def main() -> int:
         if os.name == "nt":
             try:
                 import ctypes
-                ctypes.windll.user32.MessageBoxW(0, detail, "SOE Auto-Clip", 0x10)
+                ctypes.windll.user32.MessageBoxW(0, detail, "SOE Stream Optimization Engine", 0x10)
             except Exception:
                 pass
         return 1

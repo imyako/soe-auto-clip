@@ -14,8 +14,10 @@ from soe_automation import (
 
 
 class AutomationSettingsTests(unittest.TestCase):
-    def test_missing_file_defaults_to_enabled_six_hour_schedule(self):
+    def test_missing_file_defaults_to_manual_scans(self):
         with tempfile.TemporaryDirectory() as folder:
+            self.assertFalse(DEFAULT_AUTOMATION_SETTINGS["enabled"])
+            self.assertEqual(DEFAULT_AUTOMATION_SETTINGS["interval_hours"], 6)
             self.assertEqual(load_automation_settings(Path(folder) / "automation.json"), DEFAULT_AUTOMATION_SETTINGS)
 
     def test_settings_round_trip_and_pause_are_persistent(self):

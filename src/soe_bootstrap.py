@@ -31,7 +31,7 @@ def fetch(url: str) -> bytes:
     request = urllib.request.Request(
         url,
         headers={
-            "User-Agent": "SOE-Auto-Clip-Updater",
+            "User-Agent": "SOE-Stream-Optimization-Engine-Updater",
             "Accept": "application/vnd.github+json",
         },
     )

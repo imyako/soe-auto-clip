@@ -1,32 +1,96 @@
-<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>SOE Auto-Clip · Made by YaKo</title>
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>SOE — Stream Optimization Engine · YaKo</title>
 <style>
-:root{color-scheme:dark;--bg:#080d14;--panel:#111b29;--line:#29394e;--mint:#7ae3c7;--muted:#9dafc4;--red:#f17d92;--text:#edf4fb}
+:root{color-scheme:dark;--bg:#080d14;--panel:#111b29;--line:#29394e;--mint:#b58aff;--muted:#9dafc4;--red:#f17d92;--text:#edf4fb}
 *{box-sizing:border-box}body{margin:0;min-height:100vh;background:radial-gradient(ellipse at 50% -20%,#244158 0,#0a111b 43%,#080d14 76%);color:var(--text);font-family:Inter,Segoe UI,Arial,sans-serif;letter-spacing:.005em}
 header{height:74px;border-bottom:1px solid #26384c;background:#080e18ef;backdrop-filter:blur(18px);display:flex;align-items:center;justify-content:space-between;padding:0 max(26px,calc((100vw - 1240px)/2));position:sticky;top:0;z-index:10}
 .brand{display:flex;gap:11px;align-items:center;font-weight:850;letter-spacing:.06em}.logo{width:42px;height:42px;display:block;object-fit:contain;flex:none;filter:drop-shadow(0 4px 10px #0005)}.sub{font-size:11px;color:var(--muted);letter-spacing:0;font-weight:500}
 main{max-width:1280px;margin:34px auto;padding:0 24px}.hero{display:flex;align-items:center;justify-content:space-between;gap:20px;margin-bottom:20px}.hero h1{margin:0 0 6px;font-size:29px}.hero p{margin:0;color:var(--muted);font-size:13px}
 .grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px}.panel{background:linear-gradient(155deg,#121e2d 0%,#0e1724 100%);border:1px solid #2a3c52;border-radius:19px;padding:21px;box-shadow:0 18px 50px #0003;min-width:0;transition:border-color .2s}.panel:hover{border-color:#3b5870}.panel h2{letter-spacing:.015em}.panel h2{font-size:16px;margin:0 0 11px}.muted{font-size:12px;color:var(--muted);line-height:1.55}
-input{width:100%;background:#080f19;border:1px solid #394a60;color:#eef;padding:12px;border-radius:10px;margin:10px 0;font-size:13px}input[type=checkbox]{width:auto;margin:0 8px 0 0;accent-color:#79e3c6}input[type=range]{padding:0;accent-color:#79e3c6}select{width:100%;background:#080f19;border:1px solid #394a60;color:#eef;padding:12px;border-radius:10px;margin:10px 0;font-size:13px}
-button{border:1px solid #40536d;background:linear-gradient(180deg,#25364c,#1b293b);color:#eff;border-radius:11px;padding:11px 15px;font-size:12px;font-weight:800;cursor:pointer;transition:transform .15s,border-color .15s,filter .15s}button:hover:not(:disabled){transform:translateY(-1px);border-color:#6c8aa6;filter:brightness(1.08)}button.primary{background:linear-gradient(135deg,#8af0d1,#69cdb7);color:#071710;border-color:#79e3c6;box-shadow:0 5px 20px #79e3c622}button:disabled{opacity:.5;cursor:wait;transform:none}button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid var(--mint);outline-offset:2px}
-.actionrow{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}.badge{display:inline-block;border:1px solid #3d665f;background:#102923;color:#8ce7d0;padding:6px 9px;border-radius:99px;font-size:11px}
+input{width:100%;background:#080f19;border:1px solid #394a60;color:#eef;padding:12px;border-radius:10px;margin:10px 0;font-size:13px}input[type=checkbox]{width:auto;margin:0 8px 0 0;accent-color:#a66bff}input[type=range]{padding:0;accent-color:#a66bff}select{width:100%;background:#080f19;border:1px solid #394a60;color:#eef;padding:12px;border-radius:10px;margin:10px 0;font-size:13px}
+button{border:1px solid #40536d;background:linear-gradient(180deg,#25364c,#1b293b);color:#eff;border-radius:11px;padding:11px 15px;font-size:12px;font-weight:800;cursor:pointer;transition:transform .15s,border-color .15s,filter .15s}button:hover:not(:disabled){transform:translateY(-1px);border-color:#6c8aa6;filter:brightness(1.08)}button.primary{background:linear-gradient(135deg,#b98cff,#7142b3);color:#ffffff;border-color:#a66bff;box-shadow:0 5px 20px #a66bff22}button:disabled{opacity:.5;cursor:wait;transform:none}button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid var(--mint);outline-offset:2px}
+.actionrow{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}.badge{display:inline-block;border:1px solid #60458a;background:#211630;color:#d9c5ff;padding:6px 9px;border-radius:99px;font-size:11px}
 .status{padding:15px;border:1px solid #2a3a50;background:#0b131e;border-radius:12px;font-size:13px;line-height:1.55;color:#c8d5e4;white-space:pre-wrap}
-.cards{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin-top:14px}.clip{background:linear-gradient(150deg,#0e1927,#0b1420);border:1px solid #26394f;border-radius:14px;padding:14px;min-width:0;transition:border-color .2s,transform .2s}.clip:hover{border-color:#52718a;transform:translateY(-2px)}.clip h3{font-size:13px;line-height:1.3;margin:0 0 6px}.clip .meta{font-size:11px;color:var(--muted);line-height:1.5}.clip a{color:#9bbcff;text-decoration:none}
+.cards{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin-top:14px}.clip{background:linear-gradient(150deg,#0e1927,#0b1420);border:1px solid #26394f;border-radius:14px;padding:14px;min-width:0;transition:border-color .2s,transform .2s}.clip:hover{border-color:#52718a;transform:translateY(-2px)}.clip h3{font-size:13px;line-height:1.3;margin:0 0 6px}.clip .meta{font-size:11px;color:var(--muted);line-height:1.5}.clip a{color:#c9adff;text-decoration:none}
 .steps{display:grid;gap:7px;margin-top:12px}.step{font-size:12px;color:#c4d1e0;padding:9px 10px;background:#0b131e;border-radius:9px;border:1px solid #202d40}
 .clip-preview{display:block;width:100%;max-height:520px;aspect-ratio:9/16;object-fit:contain;background:#05080d;border:1px solid #26394c;border-radius:12px;margin:10px 0}.wide{grid-column:1/-1}.small{font-size:11px;color:#8194ab;margin-top:10px;line-height:1.55}
 footer{max-width:1280px;margin:18px auto;padding:0 24px 34px;font-size:11px;color:#8497ad;line-height:1.65}.automation-controls{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin:0 0 12px}.automation-controls .actionrow{margin:0}.automation-meta{font-size:11px;color:var(--muted)}.hero{padding:25px 27px;border:1px solid #29445a;border-radius:21px;background:linear-gradient(105deg,#152b3bdf,#111c2bcb 62%,#102b29b8);box-shadow:0 18px 48px #0003}.hero h1{font-size:clamp(26px,3vw,35px);letter-spacing:-.03em}.hero p{max-width:700px;line-height:1.6}.status{border-color:#2b3f56;background:linear-gradient(145deg,#0c1724,#0a121d)}
 
-.oauth-guide{display:grid;gap:8px;margin:13px 0}.oauth-guide .oauth-step{display:grid;grid-template-columns:26px 1fr;gap:10px;align-items:start;padding:10px 11px;border:1px solid #26384c;background:#0a1420;border-radius:11px;font-size:12px;line-height:1.5;color:#c8d6e5}.oauth-step .step-number{width:23px;height:23px;border-radius:50%;display:grid;place-items:center;background:#17382f;color:#91efd1;font-weight:800}.oauth-guide a{color:#a8c8ff}.oauth-drop{margin-top:12px;padding:20px;border:1px dashed #527c86;border-radius:14px;background:linear-gradient(135deg,#0e252b,#0a1721);text-align:center;cursor:pointer;transition:border-color .2s,background .2s}.oauth-drop.drag-over{border-color:#83efd1;background:#12332f}.oauth-drop strong{display:block;font-size:13px;margin-bottom:5px}.oauth-drop span{font-size:11px;color:var(--muted)}.oauth-drop:focus-visible{outline:2px solid var(--mint);outline-offset:3px}
-.studio-workspace{display:grid;grid-template-columns:minmax(0,1.7fr) minmax(260px,.8fr);gap:14px;margin-top:14px}.studio-viewer{min-height:420px;background:#05090f;border:1px solid #2a3d52;border-radius:15px;display:grid;place-items:center;overflow:hidden;position:relative}.studio-player{display:block;width:100%;height:min(68vh,650px);object-fit:contain;background:#05090f}.studio-player:not(.is-loaded){display:none}.studio-empty{padding:30px;text-align:center;color:#8297ae;font-size:13px;line-height:1.6}.studio-timeline{margin-top:11px;padding:12px 14px;background:#0a1420;border:1px solid #25364b;border-radius:12px}.studio-timeline-head{display:flex;align-items:center;justify-content:space-between;gap:10px;font-size:10px;letter-spacing:.12em;color:#9eb1c7;font-weight:800}.studio-timeline input[type=range]{width:100%;margin:9px 0 2px;padding:0;accent-color:#7ae3c7}.studio-inspector{padding:17px;border:1px solid #2b4058;border-radius:15px;background:linear-gradient(160deg,#101e2d,#0a1420);min-width:0}.studio-inspector h3{margin:0 0 13px;font-size:12px;letter-spacing:.12em;color:#a9bed2}.inspector-title{font-size:16px;font-weight:800;line-height:1.35;overflow-wrap:anywhere}.inspector-meta{margin-top:8px;font-size:11px;line-height:1.6;color:#91a7bd;white-space:pre-wrap}.inspector-block{margin-top:15px;padding-top:13px;border-top:1px solid #27384b}.inspector-label{font-size:10px;letter-spacing:.1em;text-transform:uppercase;color:#829ab0;font-weight:800;margin-bottom:6px}.inspector-value{font-size:12px;line-height:1.55;color:#d3dfeb;overflow-wrap:anywhere}.studio-clip-rail{display:grid;grid-template-columns:repeat(auto-fill,minmax(185px,1fr));gap:10px;margin-top:14px}.studio-clip-card{border:1px solid #283a50;background:#0b1521;border-radius:12px;overflow:hidden}.studio-clip-card.selected{border-color:#7ae3c7;box-shadow:0 0 0 1px #7ae3c733}.studio-clip-card button{width:100%;height:100%;min-height:82px;text-align:left;border:0;border-radius:0;background:transparent;padding:12px;display:flex;flex-direction:column;gap:7px}.studio-clip-card button:hover:not(:disabled){transform:none;background:#142334;border-color:transparent}.studio-clip-card strong{font-size:12px;line-height:1.35;overflow-wrap:anywhere}.studio-clip-card span{font-size:10px;line-height:1.4;color:#91a6bc}.studio-library-heading{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-top:19px}.studio-library-heading strong{font-size:12px;letter-spacing:.08em;color:#b8c8d9}
+.oauth-guide{display:grid;gap:8px;margin:13px 0}.oauth-guide .oauth-step{display:grid;grid-template-columns:26px 1fr;gap:10px;align-items:start;padding:10px 11px;border:1px solid #26384c;background:#0a1420;border-radius:11px;font-size:12px;line-height:1.5;color:#c8d6e5}.oauth-step .step-number{width:23px;height:23px;border-radius:50%;display:grid;place-items:center;background:#302044;color:#ddc8ff;font-weight:800}.oauth-guide a{color:#cfbaff}.oauth-drop{margin-top:12px;padding:20px;border:1px dashed #75539d;border-radius:14px;background:linear-gradient(135deg,#0e252b,#0a1721);text-align:center;cursor:pointer;transition:border-color .2s,background .2s}.oauth-drop.drag-over{border-color:#83efd1;background:#241637}.oauth-drop strong{display:block;font-size:13px;margin-bottom:5px}.oauth-drop span{font-size:11px;color:var(--muted)}.oauth-drop:focus-visible{outline:2px solid var(--mint);outline-offset:3px}
+.studio-workspace{display:grid;grid-template-columns:minmax(0,1.7fr) minmax(260px,.8fr);gap:14px;margin-top:14px}.studio-viewer{min-height:420px;background:#05090f;border:1px solid #2a3d52;border-radius:15px;display:grid;place-items:center;overflow:hidden;position:relative}.studio-player{display:block;width:100%;height:min(68vh,650px);object-fit:contain;background:#05090f}.studio-player:not(.is-loaded){display:none}.studio-empty{padding:30px;text-align:center;color:#8297ae;font-size:13px;line-height:1.6}.studio-timeline{margin-top:11px;padding:12px 14px;background:#0a1420;border:1px solid #25364b;border-radius:12px}.studio-timeline-head{display:flex;align-items:center;justify-content:space-between;gap:10px;font-size:10px;letter-spacing:.12em;color:#9eb1c7;font-weight:800}.studio-timeline input[type=range]{width:100%;margin:9px 0 2px;padding:0;accent-color:#b58aff}.studio-inspector{padding:17px;border:1px solid #2b4058;border-radius:15px;background:linear-gradient(160deg,#101e2d,#0a1420);min-width:0}.studio-inspector h3{margin:0 0 13px;font-size:12px;letter-spacing:.12em;color:#a9bed2}.inspector-title{font-size:16px;font-weight:800;line-height:1.35;overflow-wrap:anywhere}.inspector-meta{margin-top:8px;font-size:11px;line-height:1.6;color:#91a7bd;white-space:pre-wrap}.inspector-block{margin-top:15px;padding-top:13px;border-top:1px solid #27384b}.inspector-label{font-size:10px;letter-spacing:.1em;text-transform:uppercase;color:#829ab0;font-weight:800;margin-bottom:6px}.inspector-value{font-size:12px;line-height:1.55;color:#d3dfeb;overflow-wrap:anywhere}.studio-clip-rail{display:grid;grid-template-columns:repeat(auto-fill,minmax(185px,1fr));gap:10px;margin-top:14px}.studio-clip-card{border:1px solid #283a50;background:#0b1521;border-radius:12px;overflow:hidden}.studio-clip-card.selected{border-color:#b58aff;box-shadow:0 0 0 1px #b58aff33}.studio-clip-card button{width:100%;height:100%;min-height:82px;text-align:left;border:0;border-radius:0;background:transparent;padding:12px;display:flex;flex-direction:column;gap:7px}.studio-clip-card button:hover:not(:disabled){transform:none;background:#142334;border-color:transparent}.studio-clip-card strong{font-size:12px;line-height:1.35;overflow-wrap:anywhere}.studio-clip-card span{font-size:10px;line-height:1.4;color:#91a6bc}.studio-library-heading{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-top:19px}.studio-library-heading strong{font-size:12px;letter-spacing:.08em;color:#b8c8d9}
 @media(max-width:760px){.grid{grid-template-columns:1fr}.studio-workspace{grid-template-columns:1fr}.studio-viewer{min-height:330px}.studio-player{height:min(58vh,520px)}.studio-clip-rail{grid-template-columns:repeat(2,minmax(0,1fr))}.wide{grid-column:auto}.hero{align-items:flex-start;flex-direction:column;padding:21px}.hero .actionrow{width:100%}header{padding:0 14px}main{margin:20px auto;padding:0 13px}.panel{padding:17px}.cards{grid-template-columns:1fr}footer{padding:0 14px 28px}}
+
+:root{--soe-accent:#a66bff;--soe-accent-soft:#2b1b46}
+.primary{background:linear-gradient(135deg,var(--soe-accent),#5a35a5)!important;border-color:var(--soe-accent)!important;color:#fff!important;box-shadow:0 8px 28px color-mix(in srgb,var(--soe-accent) 28%,transparent)!important}
+button{transition:transform .18s ease,filter .18s ease,border-color .18s ease,box-shadow .18s ease}
+button:hover:not(:disabled){transform:translateY(-1px);filter:brightness(1.08)}
+.panel,.studio-clip-card,.clip{transition:transform .22s ease,border-color .22s ease,box-shadow .22s ease}
+.panel:hover,.studio-clip-card:hover,.clip:hover{transform:translateY(-2px)}
+.soe-toast{position:fixed;right:24px;top:88px;z-index:40;max-width:min(440px,calc(100vw - 32px));padding:14px 18px;border-radius:14px;border:1px solid color-mix(in srgb,var(--soe-accent) 55%,#29394e);background:#11101cf2;box-shadow:0 18px 50px #0009;opacity:0;transform:translateY(-10px);pointer-events:none;transition:opacity .25s ease,transform .25s ease}
+.soe-toast.visible{opacity:1;transform:translateY(0)}
+.review-actions{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:7px;width:100%;margin:4px 0 9px}
+.review-actions button{padding:11px 8px;font-weight:750;min-width:0}
+.review-actions .reject{border-color:#74414e;color:#ffb2bd;background:#29151e}
+.review-actions .delete{border-color:#66506b;color:#e5c5ff;background:#21182b}
+.review-actions .keep{border-color:#4c7666;color:#e4d6ff;background:#142a22}
+@media(max-width:560px){.review-actions{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.feature-card{background:linear-gradient(145deg,#17172a,#111827);border:1px solid #31334b;border-radius:14px;padding:14px;min-width:0}
+.feature-card b{display:block;margin-bottom:6px;color:#e7dcff}.feature-card p{font-size:12px;color:var(--muted);margin:0;line-height:1.5}
+.queue-job{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px;border:1px solid #33445b;border-radius:12px;margin:8px 0;background:#0c1420}
+.queue-job .queue-title{font-weight:700;font-size:13px}.queue-job .queue-meta{font-size:11px;color:var(--muted);margin-top:4px}
+.publish-preview{white-space:pre-wrap;overflow-wrap:anywhere;font-size:12px;line-height:1.55;background:#0b1320;border:1px solid #2c3d55;border-radius:12px;padding:12px;max-height:260px;overflow:auto}
+@media(max-width:760px){.queue-job{align-items:flex-start;flex-direction:column}.soe-toast{left:16px;right:16px;top:76px}}
+</style>
+<style id="soe-static-brand-system">
+:root{--bg:#08070c;--panel:#14111c;--line:#30263d;--muted:#a79db8;--text:#f3eff9;--soe-accent:#a66bff;--soe-accent-soft:#28183b;--mint:var(--soe-accent)}
+*,*::before,*::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}
+body{background:radial-gradient(ellipse at 48% -24%,#2a1742 0,#100c17 44%,#08070c 78%);color:var(--text)}
+header{background:#09070ff2;border-bottom:1px solid #342644;box-shadow:0 8px 28px #0006}
+.brand{letter-spacing:.045em}.brand .sub{letter-spacing:.11em;color:#9e92b3}
+main{max-width:1380px;margin:28px auto}
+.hero{border:1px solid #493265;background:linear-gradient(112deg,#21152f 0%,#15101d 63%,#100d16 100%);box-shadow:0 18px 44px #0005}
+.hero h1{font-size:clamp(27px,3vw,36px);letter-spacing:-.035em}.hero p{color:#c2b7d2}
+.panel{background:linear-gradient(155deg,#17131f 0%,#100d16 100%);border:1px solid #30263d;border-radius:16px;box-shadow:0 16px 40px #0004}
+.panel h2{color:#f0e9fb;font-size:15px;letter-spacing:.01em}
+.muted,.small,.automation-meta{color:#a79db8}
+input,select,textarea{background:#0b0910!important;border:1px solid #3a2e49!important;color:#f3eff9!important}
+input[type=checkbox],input[type=range]{accent-color:var(--soe-accent)!important}
+button{background:linear-gradient(180deg,#211a2c,#17121f);border:1px solid #40334f;color:#eee7f8;border-radius:10px;font-weight:750}
+button.primary,.primary{background:linear-gradient(135deg,var(--soe-accent),#60369e)!important;border:1px solid var(--soe-accent)!important;color:#fff!important;box-shadow:0 7px 22px color-mix(in srgb,var(--soe-accent) 25%,transparent)!important}
+button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid var(--soe-accent)!important}
+.badge{border-color:#60458a;background:#211630;color:#d9c5ff}
+.status{border:1px solid #342943;background:linear-gradient(145deg,#120f19,#0c0a11);color:#d6cde1}
+.clip,.feature-card,.queue-job{background:linear-gradient(145deg,#181321,#100d16);border-color:#332740}
+.feature-card b{color:#e5d5ff}.clip a,.oauth-guide a,a{color:#c9adff}
+.steps .step,.oauth-guide .oauth-step{background:#100d16;border-color:#30263d;color:#d3c9e0}
+.oauth-step .step-number{background:#302044;color:#ddc8ff}
+.oauth-drop{border-color:#75539d;background:linear-gradient(135deg,#21152f,#0d0a13)}
+.studio-viewer{border-color:#46315f;background:#07060a}
+.studio-timeline,.studio-inspector{border-color:#3b2b50;background:linear-gradient(160deg,#171120,#0d0a13)}
+.studio-timeline input[type=range]{accent-color:var(--soe-accent)}
+.studio-inspector h3,.inspector-label{color:#c3addd}
+.studio-clip-card{background:#100d16;border-color:#332740}
+.studio-clip-card.selected{border-color:var(--soe-accent);box-shadow:0 0 0 1px color-mix(in srgb,var(--soe-accent) 35%,transparent)}
+.review-actions{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;width:100%;margin:12px 0 7px}
+.review-actions button{min-height:48px;padding:11px 8px;font-size:12px;font-weight:800}
+.review-actions .reject{border-color:#70404c;color:#ffc0c9;background:#28141b}
+.review-actions .delete{border-color:#6d4b8f;color:#e5d2ff;background:#261934}
+.review-actions .keep{border-color:var(--soe-accent);color:#fff;background:linear-gradient(135deg,#8d5ad0,#51317e)}
+.review-hint{font-size:10px;line-height:1.5;color:#a79db8;text-align:center}
+.soe-toast{transition:none!important;transform:none!important;border-color:color-mix(in srgb,var(--soe-accent) 55%,#342943);background:#130f1cf5}
+.soe-toast.visible{transform:none!important}
+.auto-schedule-badge{border-color:#64468e!important;background:#211630!important;color:#dbc7ff!important}
+footer{color:#9287a5}
+@media(max-width:760px){main{margin:18px auto}.hero{padding:20px}.studio-workspace{grid-template-columns:1fr}}
+@media(max-width:560px){.review-actions{grid-template-columns:repeat(3,minmax(0,1fr))}.review-actions button{font-size:11px;padding:10px 4px}}
 </style></head><body>
-<header><div class="brand"><img class="logo" src="/brand.svg" alt="SOE Auto-Clip logo"><div>SOE <span style="color:#7ae3c7">MULTI-SOURCE AUTO-CLIPPER · v0.8</span><div class="sub">DISCOVER · DOWNLOAD · ANALYZE · EDIT LOCALLY</div></div></div><span id="conn" class="badge">Not connected</span></header>
-<main>
-<div class="hero"><div><h1>GTA 6 Clip Factory</h1><p>SOE focuses on Grand Theft Auto VI: it discovers GTA 6 gameplay and creator moments, analyzes the strongest sections, and produces vertical edits. GTA V-only results are filtered out.</p></div><div class="actionrow"><button class="primary" id="scan" onclick="scan()">↻ Scan and edit now</button><button id="cancel" onclick="cancelScan()" disabled>Cancel scan</button></div></div>
+<header><div class="brand"><img class="logo" src="/brand.svg" alt="SOE Stream Optimization Engine logo"><div>SOE <span style="color:#b48aff">STREAM OPTIMIZATION ENGINE</span><div class="sub">RESEARCH · DISCOVER · EDIT · PUBLISH · LEARN</div></div></div><span id="conn" class="badge">Not connected</span></header>
+<div id="soeToast" class="soe-toast" role="status" aria-live="polite"></div><main>
+<div class="hero"><div><h1>SOE Creator Studio</h1><p>Your local AI workspace for video research, clip discovery, editing, publishing, and audience learning. Scanning starts only when you press Scan.</p></div><div class="actionrow"><button class="primary" id="scan" onclick="scan()">Scan now</button><button id="cancel" onclick="cancelScan()" disabled>Cancel scan</button></div></div>
 <div class="grid">
 <section class="panel">
  <h2>1 · Sources and optional Twitch link</h2>
- <div class="muted">GTA 6 YouTube discovery and downloading run automatically without linking an account. Twitch is optional and searches the Grand Theft Auto VI category only.</div>
- <a href="https://dev.twitch.tv/console/apps" target="_blank" style="color:#9bbcff;font-size:12px">Open Twitch Developer Console ↗</a>
+ <div class="muted">Search and scan sources when you choose. SOE never starts a scan automatically on launch. Twitch is optional and searches the Grand Theft Auto VI category only.</div>
+ <a href="https://dev.twitch.tv/console/apps" target="_blank" style="color:#c9adff;font-size:12px">Open Twitch Developer Console ↗</a>
  <div class="steps">
   <div class="step">App type: <b>Public</b></div>
   <div class="step">OAuth Redirect URL: <b>http://localhost:8766/twitch/callback</b></div>
@@ -39,19 +103,19 @@ footer{max-width:1280px;margin:18px auto;padding:0 24px 34px;font-size:11px;colo
 <section class="panel">
  <h2>2 · Automatic scouting and editing status</h2>
  <div class="automation-controls">
-  <div><span class="badge" id="autoScanBadge">AUTO ON · every 6h</span><div class="automation-meta" id="autoScanNext">First automatic scan shortly after launch.</div></div>
+  <div><span class="badge" id="autoScanBadge">MANUAL · ON DEMAND</span><div class="automation-meta" id="autoScanNext">Scheduled scans paused. Manual Scan is ready.</div></div>
   <div class="actionrow">
    <select id="autoScanInterval" aria-label="Automatic scan interval" style="width:auto;min-width:150px;margin:0">
     <option value="1">Every hour</option><option value="3">Every 3 hours</option><option value="6" selected>Every 6 hours</option><option value="12">Every 12 hours</option><option value="24">Every 24 hours</option>
    </select>
    <button onclick="saveAutomationSettings()">Save interval</button>
-   <button id="autoScanToggle" onclick="toggleAutoScan()">Pause automation</button>
+   <button id="autoScanToggle" onclick="toggleAutoScan()">Enable schedule</button>
   </div>
  </div>
  <div class="status" id="status">Checking SOE…</div>
  <div class="actionrow"><button onclick="refreshStatus()">Refresh status</button><button onclick="openClipsFolder()">Open Videos\\clips</button><span class="muted">Live status shows what SOE is currently doing.</span></div> <div class="status" id="setupHealth" style="margin-top:12px">Checking Mac app setup…</div>
  <div class="actionrow"><button onclick="refreshHealth()">Check SOE setup</button><span class="muted">Checks the bundled tools; no manual installation should be needed.</span></div>
- <div class="small">SOE starts scouting automatically when the app opens, then repeats on this schedule. The scan checks YouTube first and Twitch when connected. Pause only affects future scheduled scans; an active export is allowed to finish.</div>
+ <div class="small">Manual Scan is the default. Scheduled scans are optional and stay paused until you explicitly enable them. The scan checks YouTube and Twitch when connected.</div>
 </section>
 <section class="panel">
  <h2>3 · YouTube automatic publishing</h2>
@@ -126,6 +190,7 @@ footer{max-width:1280px;margin:18px auto;padding:0 24px 34px;font-size:11px;colo
    <div class="inspector-block"><div class="inspector-label">AI scorecard</div><div id="studioClipBreakdown" class="inspector-value">Dimension scores appear when available.</div></div>
    <div class="inspector-block"><div class="inspector-label">Soundtrack &amp; audio QA</div><div id="studioClipMusic" class="inspector-value">Music diagnostics appear with new exports.</div></div>
    <div class="actionrow" id="studioClipActions"></div>
+   <div class="inspector-block"><div class="inspector-label">Publishing research &amp; metadata</div><div id="studioPublishPackage" class="publish-preview">Generate a title, description, tags, and hashtags from this clip's actual transcript.</div></div>
   </aside>
  </div>
  <div class="studio-library-heading"><strong>FINISHED CLIP LIBRARY</strong><span class="muted">Select any clip to load it in the player.</span></div>
@@ -139,16 +204,38 @@ footer{max-width:1280px;margin:18px auto;padding:0 24px 34px;font-size:11px;colo
  <div class="small">SOE refreshes linked YouTube Analytics automatically once per day after channel permission is granted. Use Sync now only to request an early refresh. Normal uploads are linked automatically; past Shorts published manually can be linked as an optional exception after SOE verifies channel ownership. Audience-based ranking needs at least 5 eligible clips with 30+ engaged views each.</div>
 </section>
 <section class="panel wide">
- <h2>8 · Updates and rollback</h2>
- <div class="muted">Windows checks GitHub for verified updates when SOE launches. Pause automatic updates before installing an older release so SOE stays on that version while you test a rollback. macOS packages are updated manually.</div>
- <label style="display:block;margin:14px 0 8px;font-size:13px"><input id="autoUpdateEnabled" type="checkbox" checked> Automatically install verified Windows updates at launch</label>
- <div class="actionrow"><button class="primary" onclick="saveUpdateSettings()">Save update preference</button><a href="https://github.com/imyako/soe-auto-clip/releases" target="_blank" rel="noopener">View all previous releases ↗</a></div>
- <div class="status" id="updateInfo">Loading update preference…</div>
- <div class="small">Rollback: pause automatic updates here, open all releases, download the earlier SOE-Setup.exe, and install it. Launch the older build with Start Menu → SOE Auto-Clip (No update check), which opens SOE.exe directly instead of running its updater. Use the normal shortcut again when you are ready to update.</div>
+ <h2>8 · Research &amp; AI Trend Analyzer</h2>
+ <div class="muted">Search a GTA 6 angle manually, compare newest versus relevance results, and inspect trend clusters from independent creators. Search never downloads anything until you start Scan.</div>
+ <div class="actionrow"><input id="researchQuery" placeholder="Search a topic: police chase, funny fails, heists…" style="flex:1;min-width:220px"><select id="researchSort" style="max-width:170px"><option value="date">Newest first</option><option value="relevance">Most relevant</option></select><button class="primary" onclick="searchVideos()">Search videos</button><button onclick="loadTrendReport()">Refresh trends</button></div>
+ <div class="status" id="researchStatus">Research is ready. Use a custom topic or refresh observed trend clusters.</div>
+ <div id="researchResults" class="cards"></div>
+ <div id="trendReport" class="cards"></div>
 </section>
+<section class="panel wide">
+ <h2>9 · SOE Skill Library</h2>
+ <div class="muted">These separate, versioned skills guide discovery, story editing, caption timing, audio, metadata, rights, audience strategy, trend analysis, and learning. SOE loads relevant skills inside the editing and publishing pipeline.</div>
+ <div id="skillsLibrary" class="cards"><div class="status">Loading SOE skills…</div></div>
+</section>
+<section class="panel wide">
+ <h2>10 · Publishing review queue</h2>
+ <div class="muted">SOE generates metadata and prepares uploads, but third-party source clips stay held until you confirm usage rights and approve the finished edit. This avoids silently republishing material you may not have permission to use.</div>
+ <div id="publishingQueue" class="cards"><div class="status">Loading publishing queue…</div></div>
+ <div class="actionrow"><button onclick="loadPublishingQueue()">Refresh queue</button></div>
+</section>
+<section class="panel wide">
+ <h2>11 · Updates &amp; appearance</h2>
+ <div class="muted">Check for new builds, keep previous releases available for rollback, and personalize the dashboard accent color.</div>
+ <div class="actionrow"><label for="accentColor" class="muted">Accent color</label><input id="accentColor" type="color" value="#a66bff" style="width:52px;min-width:52px;height:36px;padding:3px" oninput="previewAccentColor(this.value)"><button onclick="saveAccentColor()">Save accent color</button><button onclick="checkUpdates()">Check for updates</button></div>
+ <div id="updateCheckResult" class="status">Update check has not run yet.</div>
+ <label style="display:block;margin:14px 0 8px;font-size:13px"><input id="autoUpdateEnabled" type="checkbox" checked> Automatically install verified Windows updates at launch</label>
+ <div class="actionrow"><button class="primary" onclick="saveUpdateSettings()">Save update preference</button><a href="https://github.com/imyako/soe-auto-clip/releases" target="_blank" rel="noopener">View previous releases ↗</a></div>
+ <div class="status" id="updateInfo">Loading update preference…</div>
+ <div class="small">Rollback: pause automatic updates here, install an earlier Windows release, and use the “No update check” Start Menu shortcut while testing it. macOS updates are installed from the release ZIP.</div>
+</section>
+
 </div>
 </main>
-<footer><div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:8px"><strong style="color:#dce9f5;letter-spacing:.04em">SOE <span style="color:#7ae3c7">BY YAKO</span></strong><span>Made by YaKo · <a href="https://github.com/imyako/soe-auto-clip" target="_blank" rel="noopener noreferrer" style="color:#9bbcff;text-decoration:none">GitHub ↗</a></span></div>SOE's discovery score is a relative heuristic, not a promise of viral views. It does not use login cookies or bypass private, age-gated, DRM-protected, or sign-in-only videos. Use sources you are allowed to download and process; review applicable rights before publishing.</footer>
+<footer><div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:8px"><strong style="color:#dce9f5;letter-spacing:.04em">SOE <span style="color:#b58aff">BY YAKO</span></strong><span>Made by YaKo · <a href="https://github.com/imyako/soe-auto-clip" target="_blank" rel="noopener noreferrer" style="color:#c9adff;text-decoration:none">GitHub ↗</a></span></div>SOE's discovery score is a relative heuristic, not a promise of viral views. It does not use login cookies or bypass private, age-gated, DRM-protected, or sign-in-only videos. Use sources you are allowed to download and process; review applicable rights before publishing.</footer>
 <script>
 const el=id=>document.getElementById(id);
 const outputRecords=new Map();
@@ -193,6 +280,8 @@ async function connectYoutube(trigger){
    el("oauthFileInfo").textContent="Using the Google OAuth file already saved locally. Starting Google sign-in…";
   }
   el("uploadInfo").textContent=d.message||"Google sign-in requested. Your browser should open shortly.";
+  showToast(d.message||"Google sign-in request was sent to SOE.","success");
+
  }catch(e){el("uploadInfo").textContent=e.message}
  finally{
   button.textContent=originalLabel;
@@ -220,18 +309,16 @@ function setupOAuthDrop(){
  });
 }
 
-let autoScanEnabled = true;
+let autoScanEnabled = false;
 function renderAutomation(data){
- autoScanEnabled = data.enabled !== false;
+ autoScanEnabled = data.enabled === true;
  const hours = Number(data.interval_hours || 6);
- el("autoScanBadge").textContent = autoScanEnabled ? "AUTO ON · every "+hours+"h" : "AUTO PAUSED";
- el("autoScanBadge").style.borderColor = autoScanEnabled ? "#3d665f" : "#75545b";
- el("autoScanBadge").style.background = autoScanEnabled ? "#102923" : "#2a171d";
- el("autoScanBadge").style.color = autoScanEnabled ? "#8ce7d0" : "#f2a8b2";
- el("autoScanToggle").textContent = autoScanEnabled ? "Pause automation" : "Resume automation";
+ el("autoScanBadge").textContent = autoScanEnabled ? "SCHEDULED · EVERY "+hours+"H" : "MANUAL · ON DEMAND";
+ el("autoScanBadge").classList.add("auto-schedule-badge");
+ el("autoScanToggle").textContent = autoScanEnabled ? "Pause schedule" : "Enable schedule";
  el("autoScanNext").textContent = data.next_scan_at
-  ? "Next automatic scan: "+new Date(data.next_scan_at).toLocaleString()
-  : (autoScanEnabled ? "First automatic scan shortly after launch." : "Scheduled scans are paused.");
+  ? "Next scheduled scan: "+new Date(data.next_scan_at).toLocaleString()
+  : (autoScanEnabled ? "Schedule enabled. The first run waits the full "+hours+"-hour interval." : "Manual Scan is ready. SOE will not scan until you click Scan.");
  if([1,3,6,12,24].includes(hours))el("autoScanInterval").value=String(hours);
 }
 async function loadAutomationSettings(){
@@ -246,7 +333,7 @@ async function saveAutomationSettings(){
   const r=await fetch("/api/automation",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({enabled:autoScanEnabled,interval_hours:Number(el("autoScanInterval").value)})});
   const d=await r.json();if(!r.ok)throw new Error(d.error||"Could not save automation settings");
   renderAutomation({...d,next_scan_at:null});
-  el("autoScanNext").textContent=d.enabled ? "Saved. The new interval applies after the current run." : "Automatic scouting paused.";
+  el("autoScanNext").textContent=d.enabled ? "Saved. The first scheduled scan waits the full selected interval." : "Saved. Manual Scan is ready; no automatic scans will run.";
  }catch(e){el("autoScanNext").textContent="Could not save: "+e.message}
 }
 async function toggleAutoScan(){
@@ -254,7 +341,7 @@ async function toggleAutoScan(){
   const r=await fetch("/api/automation",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({enabled:!autoScanEnabled,interval_hours:Number(el("autoScanInterval").value)})});
   const d=await r.json();if(!r.ok)throw new Error(d.error||"Could not change automation");
   renderAutomation({...d,next_scan_at:null});
-  el("autoScanNext").textContent=d.enabled ? "Automatic scouting resumed." : "Automatic scouting paused. Manual scans still work.";
+  el("autoScanNext").textContent=d.enabled ? "Schedule enabled. The first run waits the full selected interval." : "Schedule paused. Manual scans still work.";
  }catch(e){el("autoScanNext").textContent="Could not update automation: "+e.message}
 }
 async function loadUploadSettings(){
@@ -370,6 +457,8 @@ async function refreshStatus(){
   el("conn").textContent=s.connected?`Connected: ${s.login||"Twitch"}`:"Not connected";
   renderAutomation({enabled:s.state.auto_scan_enabled,interval_hours:s.state.auto_scan_interval_hours,next_scan_at:s.state.next_auto_scan_at});
   el("uploadInfo").textContent=s.state.youtube_upload_status||"Waiting for YouTube upload status…";
+  if(s.state.notification?.message&&s.state.notification.message!==lastToastMessage)showToast(s.state.notification.message,s.state.notification.kind||"info");
+
   el("status").textContent=`${s.state.message}\n\nPublic videos/clips found: ${s.state.found||0}\nDownloaded: ${s.state.downloaded||0}\nEdited: ${s.state.processed||0}\nTwitch: ${s.connected?"connected (optional source)":"not connected (optional)"}\nLast updated: ${s.state.updated_at?new Date(s.state.updated_at).toLocaleString():"—"}${s.state.errors?.length?"\n\nNotes:\n"+s.state.errors.join("\n"):""}`;
   const activeScan=["running","searching","downloading","processing","cancelling"].includes(s.state.status);
   el("scan").disabled=activeScan;
@@ -436,7 +525,13 @@ function selectOutput(encodedClipId){
  const manual=el("musicMode").value==="shorts_library"
   ? '<div class="actionrow" style="margin-top:9px"><input id="ytlink_'+safeId+'" type="text" placeholder="Published YouTube URL or video ID" aria-label="YouTube video URL or ID" style="flex:1;min-width:160px;margin:0"><button onclick="linkYoutubeVideo(\''+encoded+'\')">Link published Short</button></div>'
   : "";
- el("studioClipActions").innerHTML='<button onclick="clipFeedback(\'keep\',\''+tags+'\',\''+encoded+'\')">Keep this style</button><button onclick="clipFeedback(\'reject\',\''+tags+'\',\''+encoded+'\')">Reject this style</button>'+manual;
+  el("studioClipActions").innerHTML=
+  el("studioClipActions").innerHTML =
+   `<div class="review-actions" aria-label="Clip review controls">
+    <button type="button" class="reject" onclick="clipFeedback('reject','${tags}','${encoded}')" title="Reject and move to the next clip">✕ Reject</button>
+    <button type="button" class="delete" onclick="deleteOutput('${encoded}')" title="Delete this SOE export only">⌫ Delete</button>
+    <button type="button" class="keep" onclick="clipFeedback('keep','${tags}','${encoded}')" title="Keep and move to the next clip">♥ Keep</button>
+   </div><div class="review-hint">← Reject · Delete removes the SOE export only · Keep →</div>`+manual;
  document.querySelectorAll(".studio-clip-card").forEach(card=>card.classList.toggle("selected",card.dataset.outputId===encodeURIComponent(clipId)));
  updateStudioTimeline();
 }
@@ -464,6 +559,41 @@ async function loadOutputs(force=false){
  }catch(e){el("outputs").textContent="Could not read finished clips from the local backend. Check the clips folder path above."}
 }
 
+function handleClipReviewKeys(event){
+ const target=event.target;
+ if(event.altKey||event.ctrlKey||event.metaKey||!selectedOutputId)return;
+ if(target&&(/INPUT|TEXTAREA|SELECT|VIDEO|BUTTON/.test(target.tagName)||target.isContentEditable))return;
+ const clip=outputRecords.get(selectedOutputId);if(!clip)return;
+ const tags=encodeURIComponent(JSON.stringify(clip.style_tags||[]));
+ const id=encodeURIComponent(selectedOutputId);
+ if(event.key==="ArrowLeft"){event.preventDefault();clipFeedback("reject",tags,id);}
+ else if(event.key==="ArrowRight"){event.preventDefault();clipFeedback("keep",tags,id);}
+ else if(event.key==="Delete"){event.preventDefault();deleteOutput(id);}
+}
+document.addEventListener("keydown",handleClipReviewKeys);
+
+function advanceReview(){
+ const ids=Array.from(outputRecords.keys());
+ if(!ids.length){showToast("There are no finished clips to review.");return}
+ const index=ids.indexOf(selectedOutputId);
+ const next=ids[(index+1+ids.length)%ids.length];
+ selectOutput(encodeURIComponent(next));
+}
+async function deleteOutput(encodedClipId){
+ const clip_id=decodeURIComponent(encodedClipId||"");
+ if(!window.confirm("Delete this finished SOE export and its generated caption/metadata sidecars? The original source video will remain untouched."))return;
+ try{
+  const r=await fetch("/api/outputs/delete",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({clip_id})});
+  const d=await r.json();if(!r.ok)throw new Error(d.error||"Delete failed");
+  const player=el("studioPlayer");player.pause();player.removeAttribute("src");player.load();player.classList.remove("is-loaded");
+  selectedOutputId=null;el("studioEmptyViewer").hidden=false;
+  el("studioClipTitle").textContent="No clip selected";el("studioClipMeta").textContent="";
+  el("studioClipReason").textContent="";el("studioClipBreakdown").textContent="";el("studioClipMusic").textContent="";
+  el("studioClipActions").innerHTML="";el("studioPublishPackage").textContent="";
+  showToast(d.message||"Finished SOE export deleted.","success");
+  await loadOutputs(true);await loadPublishingQueue();
+ }catch(e){showToast("Could not delete the export: "+e.message,"error")}
+}
 async function clipFeedback(choice,encodedTags,encodedClipId){
  try{
   const tags=JSON.parse(decodeURIComponent(encodedTags));
@@ -471,7 +601,8 @@ async function clipFeedback(choice,encodedTags,encodedClipId){
   const r=await fetch("/api/learning/feedback",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({choice,tags,clip_id})});
   const d=await r.json();if(!r.ok)throw new Error(d.error||"Feedback failed");
   el("learningStatus").textContent=d.duplicate?"That clip's review was already counted. No duplicate learning update was added.":"Saved "+choice+" feedback for this clip. "+d.feedback_count+" total reviewed clips. Ranking adjustment for these tags: "+d.adjustment+".";
-  await loadLearning();
+  showToast(d.duplicate?"This review was already counted.":"Saved "+choice+" feedback; moving to the next clip.","success");
+  await loadLearning();advanceReview();
  }catch(e){el("learningStatus").textContent="Could not save feedback: "+e.message}
 }
 async function linkYoutubeVideo(encodedClipId){
@@ -515,6 +646,91 @@ async function saveUpdateSettings(){
   el("updateInfo").textContent=d.message||"Update preference saved.";
  }catch(e){el("updateInfo").textContent="Could not save update preference: "+e.message}
 }
+
+let lastToastMessage="";
+let accentColor="#a66bff";
+function showToast(message,kind="info"){
+ const toast=el("soeToast");if(!toast)return;
+ toast.textContent=message;toast.dataset.kind=kind;toast.classList.add("visible");
+ lastToastMessage=message;
+ window.clearTimeout(showToast._timer);
+ showToast._timer=window.setTimeout(()=>toast.classList.remove("visible"),5200);
+}
+function previewAccentColor(value){
+ accentColor=value;
+ document.documentElement.style.setProperty("--soe-accent",value);
+}
+function saveAccentColor(){
+ try{localStorage.setItem("soe-accent-color",accentColor);showToast("Accent color saved on this device.","success")}
+ catch(e){showToast("Could not save accent color: "+e.message,"error")}
+}
+function loadAccentColor(){
+ try{const stored=localStorage.getItem("soe-accent-color");if(stored&&/^#[0-9a-fA-F]{6}$/.test(stored)){el("accentColor").value=stored;previewAccentColor(stored)}}
+ catch(e){/* Keep the default accent when local storage is unavailable. */}
+}
+async function searchVideos(){
+ const query=el("researchQuery").value.trim();
+ if(query.length<2){showToast("Enter at least two characters for video research.","warning");return}
+ const panel=el("researchResults");panel.innerHTML='<div class="status">Searching YouTube metadata…</div>';
+ try{
+  const r=await fetch("/api/search",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({query,sort_by:el("researchSort").value})});
+  const d=await r.json();if(!r.ok)throw new Error(d.error||"Video search failed");
+  panel.innerHTML=(d.results||[]).slice(0,12).map(item=>'<div class="feature-card"><b>'+esc(item.title||"Untitled")+'</b><p>'+esc(item.creator||"Creator")+' · '+compact(item.views||0)+' views · '+Math.round(Number(item.duration)||0)+' sec · '+esc(item.published_at||"Date unavailable")+'</p><p>Observed velocity: '+esc(item.views_per_hour??"Unavailable")+' views/hour · Evidence score: '+esc(item.trend_score??"—")+'</p><p><a target="_blank" rel="noopener" href="'+esc(item.url||"#")+'">Open source ↗</a></p></div>').join("")||'<div class="status">No matching videos were found.</div>';
+  el("researchStatus").textContent=d.message||"Research completed.";
+ }catch(e){panel.textContent="Search failed: "+e.message;el("researchStatus").textContent="Search failed."}
+}
+async function loadTrendReport(){
+ const target=el("trendReport");target.innerHTML='<div class="status">Analyzing observed source clusters…</div>';
+ try{
+  const r=await fetch("/api/trends",{cache:"no-store"});const d=await r.json();if(!r.ok)throw new Error(d.error||"Trend analysis failed");
+  target.innerHTML=(d.topics||[]).map(t=>'<div class="feature-card"><b>'+esc(t.topic)+' · '+esc(t.confidence)+' confidence</b><p>'+t.sample_size+' candidate observations · '+t.independent_creators+' independent creators</p><p>Median velocity: '+esc(t.median_views_per_hour??"Not enough data")+' views/hour</p><p>'+((t.examples||[]).map(e=>esc(e.title)).join(" · "))+'</p></div>').join("")||'<div class="status">No trend clusters yet. Run a scan or search to build an evidence set.</div>';
+  el("researchStatus").textContent="Trend sample: "+d.sample_size+" source candidates. Confidence reflects sample breadth, not predicted views.";
+ }catch(e){target.textContent="Trend analysis unavailable: "+e.message}
+}
+async function loadSkills(){
+ const target=el("skillsLibrary");
+ try{
+  const r=await fetch("/api/skills",{cache:"no-store"});const d=await r.json();if(!r.ok)throw new Error(d.error||"Could not load skills");
+  target.innerHTML=(d.skills||[]).map(s=>'<div class="feature-card"><b>'+esc(s.title)+'</b><p>'+esc(s.path)+'</p><p>Loaded by the SOE pipeline when this capability runs.</p></div>').join("")||'<div class="status">No skills are installed.</div>';
+ }catch(e){target.textContent="SOE skill library could not load: "+e.message}
+}
+async function loadPublishingQueue(){
+ const target=el("publishingQueue");
+ try{
+  const r=await fetch("/api/publishing/queue",{cache:"no-store"});const d=await r.json();if(!r.ok)throw new Error(d.error||"Could not load publishing queue");
+  target.innerHTML=(d.jobs||[]).map(job=>{
+   const ready=job.status==="ready";
+   return '<div class="queue-job"><div><div class="queue-title">'+esc(job.title)+'</div><div class="queue-meta">'+esc(job.status)+' · Rights '+(job.rights_confirmed?"confirmed":"not confirmed")+' · Final edit '+(job.approved_for_publish?"approved":"not approved")+'</div></div><button '+(ready?"disabled":"")+' onclick="approvePublishingJob(\''+encodeURIComponent(job.clip_id)+'\')">'+(ready?"Approved":"Confirm rights &amp; approve")+'</button></div>';
+  }).join("")||'<div class="status">No clips are waiting in the publishing queue.</div>';
+ }catch(e){target.textContent="Publishing queue unavailable: "+e.message}
+}
+async function approvePublishingJob(encodedClipId){
+ const clip_id=decodeURIComponent(encodedClipId||"");
+ if(!window.confirm("Confirm that you own this source or have permission to reuse it, and that you approve the final edited clip for upload?"))return;
+ try{
+  const r=await fetch("/api/publishing/approve",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({clip_id,rights_confirmed:true,approved_for_publish:true})});
+  const d=await r.json();if(!r.ok)throw new Error(d.error||"Approval failed");
+  showToast(d.message||"Publishing approval saved.","success");await loadPublishingQueue();
+ }catch(e){showToast("Could not approve publishing: "+e.message,"error")}
+}
+async function generatePublishPackage(encodedClipId){
+ const clip_id=decodeURIComponent(encodedClipId||"");
+ const target=el("studioPublishPackage");target.textContent="Generating evidence-based title, description, tags, and hashtags…";
+ try{
+  const r=await fetch("/api/publishing/metadata",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({clip_id})});
+  const d=await r.json();if(!r.ok)throw new Error(d.error||"Metadata generation failed");
+  target.textContent="TITLE\n"+d.title+"\n\nDESCRIPTION\n"+d.description+"\n\nTAGS\n"+(d.tags||[]).join(", ")+"\n\nHASHTAGS\n"+(d.hashtags||[]).join(" ")+"\n\nQA\n"+(d.qa?.notes||[]).join(" ");
+  showToast("Publishing metadata generated for this clip.","success");
+ }catch(e){target.textContent="Could not generate metadata: "+e.message}
+}
+async function checkUpdates(){
+ const target=el("updateCheckResult");target.textContent="Checking the latest signed SOE release…";
+ try{
+  const r=await fetch("/api/updates/check",{cache:"no-store"});const d=await r.json();if(!r.ok)throw new Error(d.error||"Update check failed");
+  target.textContent="Installed: "+d.current_tag+" · Latest: "+d.latest_tag+" · "+(!d.version_known?"Could not identify the installed build; compare with the release page.":d.update_available?"Update available.":"SOE is on the latest published tag.")+"\\n"+(d.release_url||"");
+  if(d.update_available)showToast("A new SOE build is available.","success");
+ }catch(e){target.textContent="Update check failed: "+e.message}
+}
 async function loadLearning(){
  try{
   const r=await fetch("/api/learning",{cache:"no-store"});const d=await r.json();
@@ -524,8 +740,10 @@ async function loadLearning(){
    ?"Audience learning: active ("+a.performance_cohort+" eligible clips)"
    :"Audience learning: waiting for "+Math.max(0,(a.minimum_cohort||5)-(a.performance_cohort||0))+" more eligible clips";
   const analyticsLine="Linked YouTube videos: "+(a.linked_videos||0)+" · completed reports: "+(a.completed_windows||0)+" · pending: "+(a.pending_windows||0);
-  el("learningStatus").textContent="Learning scope: GTA 6 only\nMode: local preference + audience-performance learning\nCreator reviews: "+(d.feedback_count||0)+"\n"+analyticsLine+"\n"+audienceState+"\n"+(tags||"No creator feedback yet. Review finished clips to teach SOE your preferences.\n")+(d.last_updated?"\nLast learned: "+new Date(d.last_updated).toLocaleString():"")+(a.last_sync?"\nLast analytics sync: "+new Date(a.last_sync).toLocaleString():"");
+  const scanLine="Scan learning: "+(d.scan_count||0)+" scans · "+(d.scan_candidate_count||0)+" candidate observations · "+(d.unique_candidates_observed||0)+" unique sources";
+  const features=(d.scan_features||[]).slice(0,8).map(x=>x.tag+" "+x.seen+" seen").join(" · ");
+  el("learningStatus").textContent="Learning scope: GTA 6 only\\nMode: live scan observations + Keep/Reject preferences + mature audience analytics\\nCreator reviews: "+(d.feedback_count||0)+"\\n"+scanLine+"\\nObserved features: "+(features||"Building the first scan profile.")+"\\n"+analyticsLine+"\\n"+audienceState+"\\n"+(tags||"No creator feedback yet. Review finished clips to teach SOE your preferences.\\n")+(d.last_updated?"\\nLast learned: "+new Date(d.last_updated).toLocaleString():"")+(a.last_sync?"\\nLast analytics sync: "+new Date(a.last_sync).toLocaleString():"");
  }catch(e){el("learningStatus").textContent="Learning profile unavailable: "+e.message}
 }
-setupOAuthDrop();refreshHealth();loadGoogleOAuthStatus();el("studioPlayer").addEventListener("timeupdate",updateStudioTimeline);el("studioPlayer").addEventListener("loadedmetadata",updateStudioTimeline);loadAutomationSettings();loadUploadSettings();loadMusicSettings();loadMusicTrends();loadUpdateSettings();loadLearning();refreshStatus();setInterval(refreshStatus,5000);
+loadAccentColor();setupOAuthDrop();refreshHealth();loadGoogleOAuthStatus();el("studioPlayer").addEventListener("timeupdate",updateStudioTimeline);el("studioPlayer").addEventListener("loadedmetadata",updateStudioTimeline);loadAutomationSettings();loadUploadSettings();loadMusicSettings();loadMusicTrends();loadUpdateSettings();loadLearning();loadSkills();loadTrendReport();loadPublishingQueue();refreshStatus();setInterval(refreshStatus,5000);
 </script></body></html>

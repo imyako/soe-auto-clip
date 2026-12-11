@@ -1,4 +1,4 @@
-#define MyAppName "SOE Auto-Clip"
+#define MyAppName "SOE Stream Optimization Engine"
 #define MyAppPublisher "YaKo"
 #define MyAppExeName "SOE-Updater.exe"
 #define MyAppVersion GetEnv("SOE_VERSION")
@@ -9,7 +9,7 @@ AppName={#MyAppName}
 AppVersion={#MyAppVersion}
 AppPublisher={#MyAppPublisher}
 DefaultDirName={localappdata}\Programs\YaKo\SOE
-DefaultGroupName=YaKo\SOE Auto-Clip
+DefaultGroupName=YaKo\SOE Stream Optimization Engine
 DisableProgramGroupPage=yes
 PrivilegesRequired=lowest
 OutputDir=..\dist
@@ -36,9 +36,9 @@ Source: "..\dist\tools\ffmpeg\*"; DestDir: "{app}\tools\ffmpeg"; Flags: ignoreve
 Source: "..\THIRD_PARTY_NOTICES.txt"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]
-Name: "{autoprograms}\YaKo\SOE Auto-Clip"; Filename: "{app}\{#MyAppExeName}"; WorkingDir: "{app}"
-Name: "{autoprograms}\YaKo\SOE Auto-Clip (No update check)"; Filename: "{app}\SOE.exe"; WorkingDir: "{app}"
-Name: "{autodesktop}\SOE Auto-Clip"; Filename: "{app}\{#MyAppExeName}"; WorkingDir: "{app}"; Tasks: desktopicon
+Name: "{autoprograms}\YaKo\SOE Stream Optimization Engine"; Filename: "{app}\{#MyAppExeName}"; WorkingDir: "{app}"
+Name: "{autoprograms}\YaKo\SOE Stream Optimization Engine (No update check)"; Filename: "{app}\SOE.exe"; WorkingDir: "{app}"
+Name: "{autodesktop}\SOE Stream Optimization Engine"; Filename: "{app}\{#MyAppExeName}"; WorkingDir: "{app}"; Tasks: desktopicon
 
 [Run]
-Filename: "{app}\{#MyAppExeName}"; Description: "Launch SOE Auto-Clip"; WorkingDir: "{app}"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\{#MyAppExeName}"; Description: "Launch SOE Stream Optimization Engine"; WorkingDir: "{app}"; Flags: nowait postinstall skipifsilent

@@ -73,7 +73,7 @@ jobs:
         run: |
           $files = @(
             "src/soe_app.py", "src/soe_bootstrap.py", "src/soe_paths.py",
-            "src/soe_twitch_auto_ingest.py", "src/soe_clip_factory.py",
+            "src/soe_twitch_auto_ingest.py", "src/soe_clip_factory.py", "src/soe_growth.py", "src/soe_skills.py", "src/soe_captions.py",
             "src/soe_youtube_uploader.py", "src/soe_youtube_analytics.py",
             "src/soe_music_trends.py", "src/soe_learning.py", "src/soe_automation.py"
           )

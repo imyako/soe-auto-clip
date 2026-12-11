@@ -170,3 +170,8 @@ Track a balanced scorecard:
 - confidence and sample size for every claimed improvement.
 
 Never promise virality. Use controlled comparisons and later holdout clips to test whether a change actually helped. If evidence is weak, say "not enough data yet."
+
+
+## Runtime Skill Library
+
+This editorial rubric is supported by individual runtime skills in `skills/`: Discovery Scout, Story and Moment Editor, Short-form Video Editor, Caption Designer, Audio Finishing, Metadata Packager, Audience Growth Analyst, Trend Analyzer, Rights and Publishing QA, Performance Learning, and Platform Research and Publishing Strategist. See [SOE Publishing Research](SOE_PUBLISHING_RESEARCH.md) for the research baseline and source references.

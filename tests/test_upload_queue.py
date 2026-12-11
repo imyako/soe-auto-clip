@@ -74,6 +74,24 @@ class UploadQueueTests(unittest.TestCase):
             "GTA highlight", "Creator"
         ), 0)
 
+    def test_delete_output_removes_export_and_generated_sidecars_only(self) -> None:
+        source = self.root / "original.mp4"
+        source.write_bytes(b"original source")
+        self.make_manifest(
+            "youtube_delete",
+            {"clip_id": "clip-delete-123", "source": {"platform": "YouTube", "url": "https://example.com"}},
+        )
+        output = next(self.clips.rglob("finished.mp4"))
+        caption = output.with_suffix(".srt")
+        caption.write_text("caption sidecar", encoding="utf-8")
+        result = backend.delete_output_clip("clip-delete-123")
+        self.assertIsNotNone(result)
+        self.assertFalse(output.exists())
+        self.assertFalse(caption.exists())
+        self.assertTrue(source.exists())
+        records = json.loads((output.parent / "selected_clips.json").read_text(encoding="utf-8"))
+        self.assertEqual(records, [])
+
     def test_official_shorts_music_mode_holds_api_upload_jobs(self) -> None:
         self.make_manifest(
             "youtube_shorts_mode",

@@ -5,7 +5,7 @@ import json
 from pathlib import Path
 from typing import Any
 
-DEFAULT_AUTOMATION_SETTINGS = {"enabled": True, "interval_hours": 6}
+DEFAULT_AUTOMATION_SETTINGS = {"enabled": False, "interval_hours": 6}
 ALLOWED_SCAN_INTERVALS = (1, 3, 6, 12, 24)
 
 
