@@ -780,6 +780,21 @@ class Handler(BaseHTTPRequestHandler):
                 privacy = "private"
             self.send_json(200, {"auto_upload": bool(settings.get("auto_upload", True)), "privacy": privacy})
             return
+        if parsed.path == "/api/music/settings":
+            preferences = load_json(REVIEW_DIR / "preferences.json", {})
+            try:
+                volume = float(preferences.get("music_volume", 0.14))
+            except (TypeError, ValueError):
+                volume = 0.14
+            volume = max(0.0, min(0.5, volume))
+            music_root = ROOT / "music"
+            extensions = {".mp3", ".wav", ".m4a", ".aac", ".flac", ".ogg"}
+            track_count = sum(
+                1 for item in music_root.iterdir()
+                if item.is_file() and item.suffix.lower() in extensions
+            ) if music_root.exists() else 0
+            self.send_json(200, {"volume": volume, "track_count": track_count})
+            return
         if parsed.path == "/api/status":
             auth = auth_data()
             try:
@@ -919,6 +934,20 @@ class Handler(BaseHTTPRequestHandler):
                 f"Auto-upload {'enabled' if settings['auto_upload'] else 'paused'}; new uploads will be {privacy}."
             ))
             self.send_json(200, {"ok": True, **settings})
+            return
+        if path == "/api/music/settings":
+            try:
+                volume = float(data.get("volume", 0.14))
+            except (TypeError, ValueError):
+                self.send_json(400, {"error": "Music volume must be a number from 0 to 0.5."})
+                return
+            if not 0.0 <= volume <= 0.5:
+                self.send_json(400, {"error": "Music volume must be between 0 and 0.5."})
+                return
+            preferences = load_json(REVIEW_DIR / "preferences.json", {})
+            preferences["music_volume"] = round(volume, 3)
+            save_json(REVIEW_DIR / "preferences.json", preferences)
+            self.send_json(200, {"ok": True, "volume": round(volume, 3)})
             return
         if path == "/api/scan":
             if SCAN_MUTEX.locked():
