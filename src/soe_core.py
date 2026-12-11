@@ -76,7 +76,11 @@ def _run_observed_command(
     started = time.monotonic()
     try:
         while True:
-            check_process_cancelled()
+            if _CANCEL_CHECKER is not None and _CANCEL_CHECKER():
+                _stop_command_tree(proc)
+                try: proc.communicate(timeout=2)
+                except Exception: pass
+                raise InterruptedError("Scan cancelled by user.")
             remaining = None if timeout is None else timeout - (time.monotonic() - started)
             if remaining is not None and remaining <= 0:
                 _stop_command_tree(proc)
@@ -254,6 +258,8 @@ def probe_media(path: str | Path) -> dict[str, Any]:
         if not isinstance(details, dict) or not isinstance(details.get("streams"), list):
             raise ValueError("FFprobe returned an invalid media description.")
         return details
+    except InterruptedError:
+        raise
     except (OSError, subprocess.SubprocessError, json.JSONDecodeError, TypeError, ValueError) as exc:
         raise RuntimeError(f"Could not validate rendered media: {exc}") from exc
 
