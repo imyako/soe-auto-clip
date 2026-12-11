@@ -15,7 +15,7 @@
 - [x] Written GTA editorial skill with story, caption, audio, rights, and technical QA standards.
 - [x] CI checks and verified Windows package workflow.
 - [x] Native Windows SOE executable and single-file installer build pipeline.
-- [ ] Validate Intel and Apple Silicon macOS app packaging workflow.
+- [x] Build and CI-smoke-test Intel and Apple Silicon macOS app bundles, including bundled runtimes and manual-only startup.
 - [x] Bundle FFmpeg, FFprobe, and yt-dlp so users do not install them separately.
 - [x] Separate installed binaries from user data; add checksum-verified automatic update bootstrap.
 - [x] Default to generated original music and automatic authorized upload; retain official Shorts music as an optional manual exception.
@@ -23,6 +23,7 @@
 ## P0 — Reliability before more features
 
 - [ ] Complete end-to-end Windows and macOS editing tests with representative permitted GTA 6 sources.
+- [ ] Verify live YouTube source discovery on physical Windows/macOS machines; hosted CI receives YouTube anti-bot challenges.
 - [x] Add a per-output technical QA record (ffprobe, duration, aspect ratio, audio, caption-safe bounds, duplicate check).
 - [x] Persist candidate-level score breakdowns, stable output IDs, and edit recipes for every clip.
 - [ ] Fix all processing failure classes surfaced by diagnostic logs.

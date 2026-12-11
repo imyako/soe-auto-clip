@@ -8,9 +8,9 @@
 | `src/soe_clip_factory.py` | Transcription, candidate generation, ranking, clip selection, rendering, output manifests. |
 | `src/soe_learning.py` | Local GTA creator-review profile and bounded preference adjustments. |
 | `src/soe_youtube_analytics.py` | Verifies linked SOE outputs, stores per-video daily analytics windows, and calculates cohort-backed ranking adjustments. |
-| `src/soe_paths.py` | Shared source/install path resolution for source runs and the packaged Windows application. |
-| `rust/soe-core` + `src/soe_core.py` | Native Rust file indexing, FFprobe-backed media inspection, PCM16 WAV energy profiling, batched deterministic candidate scoring, candidate-window assembly, and FFmpeg orchestration. Python is a tested fallback bridge and hosts integrations that are not yet native. |
-| `src/soe_app.py` | Native Windows app entry point; configures writable user-data locations and launches the local dashboard backend. |
+| `src/soe_paths.py` | Shared source/install path resolution for source runs and packaged Windows/macOS applications. |
+| `rust/soe-core` + `src/soe_core.py` | Focused Rust acceleration for selected deterministic media operations: file indexing, FFprobe-backed inspection, PCM16 WAV energy profiling, transcript scoring, candidate-window assembly, and FFmpeg orchestration. The wider SOE application and its discovery, editing workflow, APIs, AI/OAuth integrations, analytics, and publishing remain Python-led; the bridge retains tested Python fallbacks. |
+| `src/soe_app.py` | Cross-platform Windows/macOS desktop entry point; configures writable user-data locations and launches the local dashboard backend. |
 | `src/soe_bootstrap.py` | Verifies release installer checksums and applies updates before launching SOE. |
 | `src/soe_music_trends.py` | Shorts chart retrieval, caching, song metadata, clip-style recommendations. |
 | `src/soe_youtube_uploader.py` | OAuth client validation and authorized YouTube upload queue/worker. |
@@ -21,7 +21,7 @@
 
 - Runtime user data is stored under `review_data/`, `downloads/`, `clips/`, `music/`, `upload_queue/`, and related local folders.
 - OAuth credentials and tokens remain local. Never add them to Git.
-- Rust SOE Core is the primary engine for local media indexing, structured media inspection (by invoking FFprobe), PCM16 WAV RMS/peak profiling, deterministic transcript-window scoring, and overlap-aware candidate-window preparation. The Python bridge calls Rust first and falls back to equivalent dependency-free Python/FFprobe operations only when the native command is unavailable, rejects an unsupported WAV format, or fails.
+- SOE is a Python-led application. For selected deterministic, performance-sensitive media tasks—indexing, FFprobe-backed inspection, PCM16 WAV profiling, transcript-window scoring, and overlap-aware candidate preparation—the Python bridge prefers the native Rust helper and keeps compatible Python/FFprobe fallbacks for unsupported or failed cases.
 - Faster-Whisper, local Ollama, OAuth, and platform APIs remain Python integration boundaries for now. FFmpeg/FFprobe remain the optimized media decode/encode tools invoked by SOE Core or its compatibility adapter; they are not reimplemented in Rust.
 - FFmpeg remains responsible for audio/video decoding and clip rendering; Rust SOE Core launches FFmpeg and returns its exit status and diagnostics. Python executes FFmpeg directly only when the native core is unavailable or fails to launch.
 - Learning profile is stored in `review_data/clipping_learning.json`; SOE-to-YouTube output links and reporting windows are stored in `review_data/youtube_uploads.json`.
@@ -45,14 +45,14 @@
 10. Successful uploads are automatically linked to their returned YouTube video IDs. For the optional official Shorts Audio Picker workflow, the user may link a manually published Short after SOE verifies that it belongs to the connected channel.
 11. SOE collects finalized reporting windows and only lets a mature cohort influence later candidate rankings. Creator feedback updates the local preference profile.
 
-## Rust-first migration contract
+## Python-led application with selective Rust acceleration
 
-- New deterministic media, timing, scoring, file, and rendering orchestration belongs in `rust/soe-core` by default.
-- Python calls the Rust executable through `src/soe_core.py`; Python implementations are compatibility fallbacks, not the primary path.
-- FFprobe is called by Rust for primary metadata inspection; Rust also computes one-second RMS/peak windows from PCM16 WAV data and builds overlapping clip windows in one pass, while NumPy/Python remain tested compatibility fallbacks; the Python bridge invokes FFprobe directly only if the Rust command cannot run or returns invalid data.
-- FFmpeg remains the specialized codec implementation but Rust launches it for normal rendering. Direct Python subprocess execution is fallback-only.
-- Python remains appropriate at integration boundaries for Faster-Whisper, Ollama, Google/Twitch OAuth, and external platform APIs until an equivalent native integration is justified.
-- Every migration must have Rust unit tests plus Python bridge/fallback tests before the Python primary implementation is removed.
+- Python remains the default for product features and orchestration: the desktop app, dashboard/backend, source discovery, downloads, AI integrations, editing control flow, OAuth, analytics, publishing, and user-data workflows.
+- Rust is used selectively for measured, performance-sensitive deterministic media tasks where native code provides a clear speed or resource-use benefit.
+- The Python bridge in `src/soe_core.py` prefers the native helper for the supported operations and retains tested Python/FFprobe compatibility paths when the helper is unavailable, input is unsupported, or native output is invalid.
+- FFmpeg and FFprobe remain dedicated media tools. The Rust helper may orchestrate them for supported operations; Python retains the compatibility path and owns the broader editing workflow.
+- Do not port unrelated features or integrations to Rust just to increase Rust usage. Any new Rust work should be justified by a measured bottleneck and should preserve the Python-led architecture.
+- Every Rust addition needs Rust unit tests plus Python bridge/fallback tests. Existing Python implementations should not be removed unless the native path is proven equivalent.
 
 ## Design principles
 

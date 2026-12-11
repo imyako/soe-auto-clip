@@ -43,7 +43,7 @@ SOE brings source discovery, assisted editing, finished-clip review, publishing 
 | **Clip review** | Review one finished clip at a time. Keep and reject actions teach local style preferences; Delete removes the SOE export and generated sidecars, not the original source. |
 | **Publishing** | Prepares titles, descriptions, tags, and hashtags. YouTube uploads use the channel owner's own OAuth authorization and publishing approval checks. |
 | **Learning** | Separates creator keep/reject feedback from scan observations and mature, linked YouTube Analytics. Missing metrics are not treated as zero. |
-| **Native desktop** | Ships as a Windows installer and self-contained macOS app ZIPs, with bundled media utilities, Deno-backed YouTube discovery, and a Rust-first media core. |
+| **Native desktop** | Ships as a Windows installer and self-contained macOS app ZIPs, with bundled media utilities and Deno-backed YouTube discovery. The product remains Python-led, with a native Rust helper for selected performance-sensitive media tasks. |
 
 ## Manual scan by default
 
@@ -74,7 +74,7 @@ macOS packages are currently not notarized with a Developer ID certificate. On f
 
 <img src="assets/soe-workflow.svg" alt="Static SOE product workflow: discover, analyze, edit, then review and publish" width="100%" />
 
-The Rust core handles media indexing, FFprobe inspection, one-second PCM audio-energy profiling, batched transcript scoring, and FFmpeg orchestration. The desktop package also includes a pinned, checksum-verified Deno runtime for yt-dlp's current YouTube challenge-solving path. Python remains the integration layer for Whisper, local AI, OAuth, and platform APIs.
+SOE's desktop application, dashboard backend, source discovery, orchestration, AI-assisted editing, publishing, analytics, and integration logic are Python-led. The native Rust helper accelerates selected deterministic media tasks: media indexing, FFprobe inspection, PCM audio-energy profiling, batched transcript scoring, and FFmpeg orchestration. The Python bridge keeps compatible fallbacks so SOE remains usable if the native helper is missing or cannot process an input. Deno is bundled only as the JavaScript runtime yt-dlp uses for current YouTube discovery; it does not change SOE's main implementation language.
 
 ## Project structure
 
