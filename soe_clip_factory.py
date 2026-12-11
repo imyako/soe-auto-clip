@@ -187,33 +187,41 @@ def transcribe(audio_path: Path) -> tuple[list[SpeechSegment], list[dict[str, An
             "Activate the SOE virtual environment and install requirements."
         ) from exc
 
-    print(f"\nLoading Faster-Whisper '{WHISPER_MODEL}' on CPU (int8)...")
-    print("The first run downloads the Whisper model. This is separate from Ollama.")
-    model = WhisperModel(WHISPER_MODEL, device="cpu", compute_type="int8")
-    segments_iter, info = model.transcribe(
-        str(audio_path),
-        beam_size=3,
-        word_timestamps=True,
-        vad_filter=True,
-        condition_on_previous_text=False
-    )
-    segments: list[SpeechSegment] = []
-    word_rows: list[dict[str, Any]] = []
-    # Iterating the generator performs the actual transcription.
-    for seg in segments_iter:
-        text = (seg.text or "").strip()
-        if text:
-            segments.append(SpeechSegment(float(seg.start), float(seg.end), text))
-        for word in (seg.words or []):
-            token = (word.word or "").strip()
-            if token:
-                word_rows.append({
-                    "start": float(word.start),
-                    "end": float(word.end),
-                    "word": token
-                })
-    language = getattr(info, "language", "unknown")
-    return segments, word_rows, language
+    def run_model(model) -> tuple[list[SpeechSegment], list[dict[str, Any]], str]:
+        segments_iter, info = model.transcribe(
+            str(audio_path),
+            beam_size=3,
+            word_timestamps=True,
+            vad_filter=True,
+            condition_on_previous_text=False
+        )
+        segments: list[SpeechSegment] = []
+        word_rows: list[dict[str, Any]] = []
+        # Iterating the generator performs the actual transcription.
+        for seg in segments_iter:
+            text = (seg.text or "").strip()
+            if text:
+                segments.append(SpeechSegment(float(seg.start), float(seg.end), text))
+            for word in (seg.words or []):
+                token = (word.word or "").strip()
+                if token:
+                    word_rows.append({
+                        "start": float(word.start),
+                        "end": float(word.end),
+                        "word": token
+                    })
+        language = getattr(info, "language", "unknown")
+        return segments, word_rows, language
+
+    print(f"\nLoading Faster-Whisper '{WHISPER_MODEL}'. The first run downloads the model.")
+    try:
+        print("Trying NVIDIA CUDA acceleration (float16)...")
+        gpu_model = WhisperModel(WHISPER_MODEL, device="cuda", compute_type="float16")
+        return run_model(gpu_model)
+    except Exception as exc:
+        print(f"CUDA transcription unavailable ({str(exc)[:180]}). Falling back to CPU int8.")
+        cpu_model = WhisperModel(WHISPER_MODEL, device="cpu", compute_type="int8")
+        return run_model(cpu_model)
 
 
 def scene_boundaries(video: Path) -> list[float]:
