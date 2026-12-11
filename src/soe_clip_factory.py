@@ -322,7 +322,7 @@ def extract_audio(video: Path, audio_path: Path) -> None:
 
 
 def read_audio_energy_profile(audio_path: Path) -> dict[str, Any]:
-    """Read one-second RMS/peak energy windows through Rust, with NumPy fallback."""
+    """Read one-second RMS/peak energy windows through Rust, with a standard-library fallback."""
     try:
         return audio_profile(audio_path)
     except Exception as exc:
