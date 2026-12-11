@@ -208,10 +208,28 @@ def _record_upload_mapping(item: dict[str, Any], url: str) -> None:
         print(f"[SOE Analytics] Upload succeeded, but video mapping was not saved: {exc}")
 
 
-def load_upload_settings() -> dict[str, Any]:
-    defaults = {"auto_upload": True, "privacy": "private", "music_mode": "original"}
+AUTO_UPLOAD_CONSENT_VERSION = 1
+AUTO_UPLOAD_CONSENT_KEY = "auto_upload_consent_version"
+
+
+def auto_upload_opted_in(settings: dict[str, Any]) -> bool:
+    marker = settings.get(AUTO_UPLOAD_CONSENT_KEY)
+    # Old UI versions checked the box by default, so even a stored boolean
+    # true could have come from an ordinary visibility save.
+    return settings.get("auto_upload") is True and type(marker) is int and marker == AUTO_UPLOAD_CONSENT_VERSION
+
+
+def pending_upload_jobs() -> list[Path]:
+    return sorted(
+        job for job in QUEUE_DIR.glob("*.json")
+        if not job.name.endswith((".uploaded.json", ".failed.json"))
+    )
+
+
+def load_upload_settings(settings_path: Path | None = None) -> dict[str, Any]:
+    defaults = {"auto_upload": False, "privacy": "private", "music_mode": "original"}
     try:
-        stored = json.loads(SETTINGS_FILE.read_text(encoding="utf-8"))
+        stored = json.loads((settings_path if settings_path is not None else SETTINGS_FILE).read_text(encoding="utf-8"))
         if isinstance(stored, dict):
             defaults.update(stored)
     except (OSError, json.JSONDecodeError):
@@ -221,11 +239,13 @@ def load_upload_settings() -> dict[str, Any]:
         defaults["music_mode"] = preferences.get("music_mode", "original")
     except (OSError, json.JSONDecodeError, AttributeError):
         pass
-    if defaults.get("privacy") not in {"private", "unlisted", "public"}:
+    if defaults.get("privacy") not in ("private", "unlisted", "public"):
         defaults["privacy"] = "private"
-    if defaults.get("music_mode") not in {"shorts_library", "local", "original"}:
+    if defaults.get("music_mode") not in ("shorts_library", "local", "original"):
         defaults["music_mode"] = "original"
-    defaults["auto_upload"] = bool(defaults.get("auto_upload", True))
+    effective = auto_upload_opted_in(defaults)
+    defaults["auto_upload_reconfirmation_required"] = defaults.get("auto_upload") is True and not effective
+    defaults["auto_upload"] = effective
     return defaults
 
 
@@ -278,10 +298,10 @@ def upload_queue_worker(status_callback=None, connect_event=None) -> None:
                 pass
 
     QUEUE_DIR.mkdir(parents=True, exist_ok=True)
-    report("Auto-upload worker is ready. New finished clips will be queued.")
+    report("YouTube publishing worker is ready. Finished clips wait in the review queue.")
     while True:
         settings = load_upload_settings()
-        jobs = sorted(QUEUE_DIR.glob("*.json"))
+        jobs = pending_upload_jobs()
         connect_requested = bool(connect_event and connect_event.is_set())
         destination_owner = youtube_destination_owner()
         if destination_owner == "upload_post":
@@ -316,7 +336,7 @@ def upload_queue_worker(status_callback=None, connect_event=None) -> None:
             else:
                 time.sleep(8)
             continue
-        if not settings["auto_upload"] and not connect_requested:
+        if settings["auto_upload"] is not True and not connect_requested:
             report(f"Automatic uploads are paused. {len(jobs)} clip(s) waiting.")
             if connect_event:
                 connect_event.wait(8)
@@ -352,11 +372,16 @@ def upload_queue_worker(status_callback=None, connect_event=None) -> None:
 
         if connect_requested:
             report("YouTube channel authorization is complete.")
-        if load_upload_settings()["music_mode"] == "shorts_library":
-            report("Official Shorts-library mode is active. SOE keeps edited clips ready for the Shorts audio picker and will not upload a version without your selected song.")
+            # A connection is permission to use the account, not a publish
+            # instruction. The next iteration independently checks opt-in.
             continue
 
         for job in jobs:
+            # Recheck immediately before work on each approved job, since
+            # settings can change while obtaining OAuth or uploading another.
+            current_settings = load_upload_settings()
+            if current_settings["auto_upload"] is not True or current_settings["music_mode"] == "shorts_library":
+                break
             item = {}
             try:
                 item = json.loads(job.read_text(encoding="utf-8"))
@@ -368,7 +393,7 @@ def upload_queue_worker(status_callback=None, connect_event=None) -> None:
                 if item.get("editorial_review_required") and item.get("approved_for_publish") is not True:
                     report(f"{str(item.get('title') or job.stem)[:70]} is held for final publish approval in SOE.")
                     continue
-                privacy = load_upload_settings()["privacy"]
+                privacy = current_settings["privacy"]
                 url = upload_one(service, item, privacy)
                 _record_upload_mapping(item, url)
                 job.rename(job.with_suffix(".uploaded.json"))
@@ -401,7 +426,7 @@ def main() -> int:
     done: set[str] = set()
     while True:
         service = youtube_service()
-        jobs = sorted(QUEUE_DIR.glob("*.json"))
+        jobs = pending_upload_jobs()
         for job in jobs:
             if str(job.resolve()) in done:
                 continue

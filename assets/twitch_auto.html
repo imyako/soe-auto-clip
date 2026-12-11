@@ -667,9 +667,9 @@ body[data-workspace-view="dashboard"] .hero p{font-size:12px;line-height:1.4;mar
  <div class="small">Manual Scan is the default. Scheduled scans are optional and stay paused until you explicitly enable them. The scan checks YouTube and Twitch when connected.</div>
 </section>
 <section class="panel" id="youtubePublishingPanel" data-view="publish">
- <h2>YouTube automatic publishing</h2>
- <div class="muted">Finished edits can be queued and uploaded automatically through the official YouTube Data API after you authorize your own channel. New uploads default to Private.</div>
- <label style="display:block;margin:14px 0 4px;font-size:13px"><input id="autoUpload" type="checkbox" checked> Automatically upload finished clips</label>
+ <h2>YouTube publishing</h2>
+ <div class="muted">Finished edits stay in the review queue. Automatic uploads through the YouTube Data API are off by default. Connecting Google does not turn them on, and uploads default to Private.</div>
+ <label style="display:block;margin:14px 0 4px;font-size:13px"><input id="autoUpload" type="checkbox" onchange="noteAutoUploadChoice(this.checked)"> Automatically upload approved clips to YouTube</label>
  <label for="uploadPrivacy" class="muted">Default visibility for new uploads</label>
  <select id="uploadPrivacy">
   <option value="private">Private — only you can view</option>
@@ -677,6 +677,7 @@ body[data-workspace-view="dashboard"] .hero p{font-size:12px;line-height:1.4;mar
   <option value="public">Public — publish to your channel</option>
  </select>
  <div class="actionrow"><button class="primary" onclick="saveUploadSettings()">Save publishing settings</button><button id="connectYoutubeQuick" onclick="connectYoutube(this)" disabled>Connect saved Google account</button></div>
+ <div class="small" id="autoUploadSettingStatus" role="status">Automatic uploads: off unless explicitly enabled.</div>
  <div class="status" id="uploadInfo">Waiting for YouTube upload status…</div>
  <div class="small" id="youtubeDestinationRoute" role="status">Checking the active YouTube publishing destination…</div>
  <div class="status youtube-connection-status" id="youtubeConnectionStatus" role="status" aria-live="polite">YouTube account: not connected</div>
@@ -713,7 +714,7 @@ body[data-workspace-view="dashboard"] .hero p{font-size:12px;line-height:1.4;mar
 </section>
 <section class="panel" id="musicPanel" data-view="audio">
  <h2>Music for Shorts</h2>
- <div class="muted">Default: SOE generates original instrumental music and can automatically upload finished edits through your authorized YouTube channel. Choose Official Shorts music only when you want the licensed music picker; that workflow requires you to add the track in YouTube.</div>
+ <div class="muted">Default: SOE generates original instrumental music. Upload settings are managed separately in Publishing. Choose Official Shorts music only when you want the licensed music picker; that workflow requires you to add the track in YouTube.</div>
  <label for="musicMode" class="muted">Music workflow</label>
  <select id="musicMode" onchange="updateUploadModeControls()">
   <option value="shorts_library">Official YouTube Shorts music (manual recommended option)</option>
@@ -727,7 +728,7 @@ body[data-workspace-view="dashboard"] .hero p{font-size:12px;line-height:1.4;mar
  <div class="actionrow" style="margin-top:10px"><label class="muted" for="musicCountry">Market</label><select id="musicCountry"><option value="US">United States</option><option value="GB">United Kingdom</option><option value="CA">Canada</option><option value="AU">Australia</option><option value="IN">India</option></select><label class="muted" for="musicPeriod">Chart</label><select id="musicPeriod"><option value="daily">Daily</option><option value="weekly">Weekly</option></select><a id="musicChartLink" href="https://chartex.com/charts/youtube-shorts/daily/united-states" target="_blank" rel="noopener">Open chart ↗</a></div>
  <div class="cards" id="musicPicks"></div>
  <div class="small">SOE ranks songs from the YouTube Shorts Top Songs chart, then matches candidates to the clip's style. Tap <b>Find song</b> to open the song search; add the official sound from YouTube's Shorts Audio Picker. The picker is not exposed by the upload API, so Shorts-library clips stay local until you finish them in YouTube. Song availability and permitted duration can vary by track and channel.</div>
- <div class="small">Other modes can auto-upload through your authorized channel. For local music, use only music you own or have a license to use.</div>
+ <div class="small">Other modes allow automatic YouTube uploads only if you turn them on in Publishing. For local music, use only music you own or have a license to use.</div>
 </section>
 <section class="panel wide" id="recentDiscoveriesPanel" data-view="discover">
  <h2>Recent GTA 6 discoveries across sources</h2>
@@ -962,7 +963,7 @@ async function watchYoutubeConnection(){
  while(Date.now()<deadline){
   try{
    const r=await fetch("/api/status",{cache:"no-store"});const d=await r.json();
-   const message=String(d.state?.youtube_upload_status||"");
+   const message=youtubeWorkerMessage(d.state?.youtube_upload_status);
    if(message){
     target.textContent="YouTube account: "+message;
     if(message.toLowerCase().includes("authorization is complete")){
@@ -982,7 +983,7 @@ async function watchYoutubeConnection(){
 async function refreshYoutubeConnectionStatus(){
  try{
   const r=await fetch("/api/status",{cache:"no-store"});const d=await r.json();
-  const message=String(d.state?.youtube_upload_status||"");
+  const message=youtubeWorkerMessage(d.state?.youtube_upload_status);
   if(message){el("youtubeConnectionStatus").textContent="YouTube account: "+message;
    el("youtubeConnectionStatus").dataset.connected=message.toLowerCase().includes("authorization is complete")?"true":"false";}
  }catch(error){/* The connection status will refresh on the next poll. */}
@@ -1043,10 +1044,31 @@ async function toggleAutoScan(){
   el("autoScanNext").textContent=d.enabled ? "Schedule enabled. The first run waits the full selected interval." : "Schedule paused. Manual scans still work.";
  }catch(e){el("autoScanNext").textContent="Could not update automation: "+e.message}
 }
+let savedAutoUpload=false, autoUploadEnableRequested=false, savingUploadSettings=false;
+function noteAutoUploadChoice(checked){
+ autoUploadEnableRequested=checked===true&&!savedAutoUpload;
+}
+function youtubeWorkerMessage(message){
+ const text=String(message||"");
+ if(!savedAutoUpload&&/^(?:Auto-upload enabled|Automatic uploads are on)/i.test(text))return "Automatic uploads are off.";
+ return text;
+}
+function applyUploadSettings(data){
+ savedAutoUpload=data.auto_upload===true;
+ autoUploadEnableRequested=false;
+ el("uploadPrivacy").value=data.privacy||"private";
+ el("autoUpload").checked=savedAutoUpload;
+ updateUploadModeControls();
+ const status=el("autoUploadSettingStatus");
+ status.textContent=data.auto_upload_reconfirmation_required===true
+  ?"Automatic uploads are off. To use an older setting again, select the box, save, and confirm."
+  :(savedAutoUpload?"Automatic uploads are on for approved clips only.":"Automatic uploads are off.");
+}
 async function loadUploadSettings(){
  try{
   const r=await fetch("/api/youtube/settings",{cache:"no-store"});const d=await r.json();
-  el("autoUpload").checked=!!d.auto_upload;el("uploadPrivacy").value=d.privacy||"private";updateUploadModeControls();
+  if(!r.ok)throw new Error(d.error||"Could not load publishing settings");
+  applyUploadSettings(d);
   const route=el("youtubeDestinationRoute");
   if(route)route.textContent=d.destination==="upload_post"
    ?"YouTube publisher: Upload-Post. Native YouTube auto-upload is paused for these queued clips to prevent duplicate videos."
@@ -1054,30 +1076,48 @@ async function loadUploadSettings(){
  }catch(e){el("uploadInfo").textContent="Could not load publishing settings: "+e.message}
 }
 async function saveUploadSettings(){
+ if(savingUploadSettings)return;
+ savingUploadSettings=true;
  try{
   const shortsMode=el("musicMode").value==="shorts_library";
-  const autoUpload=!shortsMode&&el("autoUpload").checked;
-  const r=await fetch("/api/youtube/settings",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({auto_upload:autoUpload,privacy:el("uploadPrivacy").value})});
+  const upload=el("autoUpload");
+  const autoUpload=!shortsMode&&upload.checked;
+  const data={auto_upload:autoUpload,privacy:el("uploadPrivacy").value};
+  if(autoUpload&&!savedAutoUpload){
+   if(!autoUploadEnableRequested){
+    upload.checked=false;
+    el("uploadInfo").textContent="Select Automatic upload before enabling it.";
+    return;
+   }
+   if(!await confirmSOE("Enable automatic YouTube uploads?","SOE will send clips to your connected YouTube channel automatically after you approve them for publishing. This includes any approved clips already waiting in the queue.","Enable automatic uploads")){
+    upload.checked=false;
+    autoUploadEnableRequested=false;
+    return;
+   }
+   data.confirm_auto_upload=true;
+  }
+  const r=await fetch("/api/youtube/settings",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(data)});
   const d=await r.json();if(!r.ok)throw new Error(d.error||"Could not save settings");
+  applyUploadSettings(d);
   el("uploadInfo").textContent=shortsMode
    ?"Saved. API uploads are held while you add an official Shorts song in YouTube."
-   :"Saved. Automatic uploads "+(d.auto_upload?"enabled":"paused")+". Visibility: "+d.privacy+".";
+   :"Saved. Automatic uploads "+(d.auto_upload?"enabled":"off")+". Visibility: "+d.privacy+".";
+  if(!d.auto_upload&&/^YouTube account: (?:Auto-upload enabled|Automatic uploads are on)/i.test(el("youtubeConnectionStatus").textContent)){
+   el("youtubeConnectionStatus").textContent="Automatic uploads are off. Account connection is managed separately.";
+  }
  }catch(e){el("uploadInfo").textContent="Could not save publishing settings: "+e.message}
+ finally{savingUploadSettings=false}
 }
 function updateUploadModeControls(){
  const shorts=el("musicMode").value==="shorts_library";
  const upload=el("autoUpload");
  if(shorts){
-  if(!upload.disabled&&upload.checked)upload.dataset.restoreAfterShorts="true";
-  upload.disabled=true;
   upload.checked=false;
- }else{
-  upload.disabled=false;
-  if(upload.dataset.restoreAfterShorts==="true"){
-   upload.checked=true;
-   delete upload.dataset.restoreAfterShorts;
-  }
+  autoUploadEnableRequested=false;
+ }else if(upload.disabled){
+  upload.checked=savedAutoUpload;
  }
+ upload.disabled=shorts;
 }
 function updateMusicVolumeLabel(){el("musicVolumeLabel").textContent=el("musicVolume").value+"%"}
 async function loadMusicSettings(){
@@ -1361,8 +1401,8 @@ async function refreshStatus(){
   lastScanStatusApplied=request;
   el("conn").textContent="Twitch · Public source ready";
   renderAutomation({enabled:s.state.auto_scan_enabled,interval_hours:s.state.auto_scan_interval_hours,next_scan_at:s.state.next_auto_scan_at});
-  el("uploadInfo").textContent=s.state.youtube_upload_status||"Waiting for YouTube upload status…";
-  const youtubeMessage=String(s.state.youtube_upload_status||"");if(youtubeMessage){el("youtubeConnectionStatus").textContent="YouTube account: "+youtubeMessage;el("youtubeConnectionStatus").dataset.connected=youtubeMessage.toLowerCase().includes("authorization is complete")?"true":"false";}
+  const youtubeMessage=youtubeWorkerMessage(s.state.youtube_upload_status);
+  el("uploadInfo").textContent=youtubeMessage||"Waiting for YouTube upload status…";if(youtubeMessage){el("youtubeConnectionStatus").textContent="YouTube account: "+youtubeMessage;el("youtubeConnectionStatus").dataset.connected=youtubeMessage.toLowerCase().includes("authorization is complete")?"true":"false";}
   const notificationMessage=String(s.state.notification?.message||"");
   const isLegacyGoogleNotice=/google|oauth|sign[ -]?in|youtube authorization/i.test(notificationMessage);
   if(notificationMessage&&!isLegacyGoogleNotice&&notificationMessage!==lastToastMessage)showToast(notificationMessage,s.state.notification.kind||"info");

@@ -319,13 +319,13 @@ class UploadQueueTests(unittest.TestCase):
         with patch("soe_upload_post.load_settings", side_effect=RuntimeError("Keychain unavailable")):
             self.assertEqual(uploader.youtube_destination_owner(), "youtube_api")
 
-    def test_youtube_settings_default_to_private(self) -> None:
+    def test_youtube_settings_default_to_off_and_private(self) -> None:
         settings_path = self.root / "youtube_settings.json"
         review_dir = self.root / "review_settings"
         review_dir.mkdir()
         with patch.object(uploader, "SETTINGS_FILE", settings_path), patch.object(uploader, "REVIEW_DIR", review_dir):
             settings = uploader.load_upload_settings()
-        self.assertTrue(settings["auto_upload"])
+        self.assertIs(settings["auto_upload"], False)
         self.assertEqual(settings["privacy"], "private")
         self.assertEqual(settings["music_mode"], "original")
 

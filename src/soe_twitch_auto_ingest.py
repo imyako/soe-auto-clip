@@ -35,6 +35,8 @@ INBOX = ROOT / "inbox"
 PORT = 8766
 MAX_DOWNLOADS_PER_SCAN = 12
 YT_MAX_DOWNLOADS_PER_SCAN = 3
+YT_SHORT_EDITOR_MAX_SECONDS = 65
+YT_SHORT_PRIORITY_FRESHNESS = timedelta(days=1)
 YT_RESULTS_PER_QUERY = 10
 YT_MAX_SOURCE_SECONDS = 20 * 60
 MAX_YOUTUBE_AGE_DAYS = 30
@@ -1241,6 +1243,35 @@ def download_youtube_video(item: dict[str, Any]) -> Path:
     return target
 
 
+def prioritize_recent_short_source(queue: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Move one comparable-age short to the front without replacing any pick."""
+    def is_short(item: dict[str, Any]) -> bool:
+        try:
+            return 8 <= float(item.get("duration") or 0) <= YT_SHORT_EDITOR_MAX_SECONDS
+        except (TypeError, ValueError, OverflowError):
+            return False
+
+    def published_at(item: dict[str, Any]) -> datetime | None:
+        try:
+            timestamp = datetime.fromisoformat(str(item.get("published_at") or ""))
+            return timestamp if timestamp.tzinfo is not None else None
+        except (TypeError, ValueError, OverflowError):
+            return None
+
+    if len(queue) < 2 or is_short(queue[0]):
+        return queue
+    first_published = published_at(queue[0])
+    if first_published is None:
+        return queue
+    for index, item in enumerate(queue[1:], 1):
+        if not is_short(item):
+            continue
+        published = published_at(item)
+        if published is not None and abs(published - first_published) <= YT_SHORT_PRIORITY_FRESHNESS:
+            return [item, *queue[:index], *queue[index + 1:]]
+    return queue
+
+
 def process_youtube_item(item: dict[str, Any], video: Path) -> bool:
     from soe_clip_factory import ffprobe_duration, process_twitch_clip, process_video
     duration = ffprobe_duration(video)
@@ -1250,7 +1281,7 @@ def process_youtube_item(item: dict[str, Any], video: Path) -> bool:
         "creator": creator, "video_id": item.get("external_id"),
         "views_at_discovery": item.get("views"), "trend_score_at_discovery": item.get("trend_score")
     }
-    if duration <= 65:
+    if duration <= YT_SHORT_EDITOR_MAX_SECONDS:
         return process_twitch_clip(
             video, creator, str(item.get("external_id") or video.stem),
             str(item.get("url") or ""), str(item.get("title") or ""),
@@ -1387,7 +1418,7 @@ def enqueue_processed_outputs(platform: str, external_id: str, source_url: str,
             temp.replace(job)
             queued += 1
     if queued:
-        set_state(youtube_upload_status=f"Queued {queued} finished clip(s) for YouTube auto-upload.")
+        set_state(youtube_upload_status=f"Added {queued} finished clip(s) to Publishing for review.")
     return queued
 
 
@@ -1576,7 +1607,9 @@ def scan_and_process(*, mutex_acquired: bool = False, manual: bool = False) -> N
         set_state(status="downloading", message=f"Found {total_found} YouTube candidates. Fetching up to {YT_MAX_DOWNLOADS_PER_SCAN} new videos…", found=total_found)
         archive = load_youtube_archive()
         unprocessed = [x for x in youtube_videos if str(x["external_id"]) not in archive]
-        queue = unprocessed[:YT_MAX_DOWNLOADS_PER_SCAN]
+        ranked_queue = unprocessed[:YT_MAX_DOWNLOADS_PER_SCAN]
+        queue = prioritize_recent_short_source(ranked_queue)
+        short_source_prioritized = queue is not ranked_queue
         already_processed = len(youtube_videos) - len(unprocessed)
         with LOCK:
             discovery_diagnostics = dict(STATE.get("youtube_discovery_diagnostics") or {})
@@ -1584,6 +1617,7 @@ def scan_and_process(*, mutex_acquired: bool = False, manual: bool = False) -> N
             already_processed=already_processed,
             new_candidates=len(unprocessed),
             queued_for_download=len(queue),
+            short_source_prioritized=short_source_prioritized,
         )
         if youtube_videos and not unprocessed:
             errors.append(
@@ -1593,7 +1627,8 @@ def scan_and_process(*, mutex_acquired: bool = False, manual: bool = False) -> N
         set_state(youtube_discovery_diagnostics=discovery_diagnostics, errors=errors[-12:])
         for index, item in enumerate(queue, 1):
             raise_if_cancelled()
-            set_state(status="downloading", message=f"Downloading YouTube source {index}/{len(queue)}: {item.get('title','')[:100]}",
+            source_kind = "short " if index == 1 and short_source_prioritized else ""
+            set_state(status="downloading", message=f"Downloading {source_kind}YouTube source {index}/{len(queue)}: {item.get('title','')[:100]}",
                       found=total_found, downloaded=downloaded, processed=processed, errors=errors[-8:])
             try:
                 video = download_youtube_video(item)
@@ -2192,19 +2227,13 @@ class Handler(BaseHTTPRequestHandler):
                 self.send_json(502, {"error": str(exc)[:500]})
             return
         if parsed.path == "/api/youtube/settings":
-            settings = load_json(REVIEW_DIR / "youtube_settings.json", {"auto_upload": True, "privacy": "private"})
-            privacy = settings.get("privacy")
-            if privacy not in {"private", "unlisted", "public"}:
-                privacy = "private"
-            try:
-                from soe_youtube_uploader import youtube_destination_owner
-                destination = youtube_destination_owner()
-            except Exception:
-                destination = "youtube_api"
+            from soe_youtube_uploader import load_upload_settings, youtube_destination_owner
+            settings = load_upload_settings(REVIEW_DIR / "youtube_settings.json")
             self.send_json(200, {
-                "auto_upload": bool(settings.get("auto_upload", True)),
-                "privacy": privacy,
-                "destination": destination,
+                "auto_upload": settings["auto_upload"],
+                "auto_upload_reconfirmation_required": settings["auto_upload_reconfirmation_required"],
+                "privacy": settings["privacy"],
+                "destination": youtube_destination_owner(),
             })
             return
         if parsed.path == "/api/music/trends":
@@ -2678,8 +2707,8 @@ class Handler(BaseHTTPRequestHandler):
             item["approved_for_publish"] = True
             item["rights_confirmed_at"] = datetime.now(timezone.utc).isoformat()
             job.write_text(json.dumps(item, indent=2, ensure_ascii=False), encoding="utf-8")
-            set_state(youtube_upload_status=f"Publishing approved for {str(item.get('title') or clip_id)[:80]}. The private-first uploader will process it when available.")
-            self.send_json(200, {"ok": True, "clip_id": clip_id, "message": "Rights and final editorial approval recorded. The upload queue can now process this clip."})
+            set_state(youtube_upload_status=f"Publishing approved for {str(item.get('title') or clip_id)[:80]}. This clip is ready in the review queue.")
+            self.send_json(200, {"ok": True, "clip_id": clip_id, "message": "Rights and final editorial approval recorded. Automatic YouTube upload only runs if enabled in Publishing settings."})
             return
         if path == "/api/learning/feedback":
             from soe_learning import record_feedback
@@ -2822,16 +2851,42 @@ class Handler(BaseHTTPRequestHandler):
             self.send_json(202, {"ok": True, "message": message})
             return
         if path == "/api/youtube/settings":
-            privacy = str(data.get("privacy") or "private")
-            if privacy not in {"private", "unlisted", "public"}:
+            from soe_youtube_uploader import (
+                AUTO_UPLOAD_CONSENT_KEY, AUTO_UPLOAD_CONSENT_VERSION, auto_upload_opted_in,
+            )
+            path = REVIEW_DIR / "youtube_settings.json"
+            stored = load_json(path, {})
+            if not isinstance(stored, dict):
+                stored = {}
+            privacy = data.get("privacy", stored.get("privacy") or "private")
+            if privacy not in ("private", "unlisted", "public"):
                 self.send_json(400, {"error": "Privacy must be private, unlisted, or public."})
                 return
-            settings = {"auto_upload": bool(data.get("auto_upload", True)), "privacy": privacy}
-            save_json(REVIEW_DIR / "youtube_settings.json", settings)
+            if "auto_upload" in data:
+                enabled = data["auto_upload"]
+                if type(enabled) is not bool:
+                    self.send_json(400, {"error": "Automatic uploads must be explicitly enabled or disabled."})
+                    return
+                if enabled and not auto_upload_opted_in(stored) and data.get("confirm_auto_upload") is not True:
+                    self.send_json(409, {"error": "Confirm that SOE may automatically send approved clips before enabling uploads."})
+                    return
+                stored["auto_upload"] = enabled
+                if enabled:
+                    stored[AUTO_UPLOAD_CONSENT_KEY] = AUTO_UPLOAD_CONSENT_VERSION
+                else:
+                    stored.pop(AUTO_UPLOAD_CONSENT_KEY, None)
+            stored["privacy"] = privacy
+            save_json(path, stored)
+            effective = auto_upload_opted_in(stored)
             set_state(youtube_upload_status=(
-                f"Auto-upload {'enabled' if settings['auto_upload'] else 'paused'}; new uploads will be {privacy}."
+                f"Automatic uploads are {'on for approved clips' if effective else 'off'}; new uploads will be {privacy}."
             ))
-            self.send_json(200, {"ok": True, **settings})
+            self.send_json(200, {
+                "ok": True,
+                "auto_upload": effective,
+                "auto_upload_reconfirmation_required": stored.get("auto_upload") is True and not effective,
+                "privacy": privacy,
+            })
             return
         if path == "/api/music/recommendations":
             from soe_music_trends import get_chart, recommend_songs
