@@ -8,7 +8,7 @@
 
 # SOE — Stream Optimization Engine
 
-**A YaKo creator-studio product**
+**A YaKo product**
 
 *Find the moment. Shape the story. Publish with confidence.*
 
