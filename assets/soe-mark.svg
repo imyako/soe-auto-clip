@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" role="img" aria-labelledby="title">
-<title id="title">SOE Auto-Clip</title>
+<title id="title">SOE Auto-Clip — Made by YaKo</title>
 <defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#7ae3c7"/><stop offset="1" stop-color="#7d9cff"/></linearGradient><linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#17283a"/><stop offset="1" stop-color="#0b111b"/></linearGradient></defs>
 <rect x="10" y="10" width="236" height="236" rx="58" fill="url(#bg)" stroke="#30465e" stroke-width="4"/>
 <path d="M170 59H104c-28 0-46 16-46 40 0 24 17 37 43 42l53 10c12 2 18 7 18 16 0 10-8 16-22 16H65v30h89c34 0 54-17 54-46 0-25-16-39-46-45l-49-9c-12-2-18-7-18-15 0-8 7-13 19-13h56z" fill="url(#g)"/>
