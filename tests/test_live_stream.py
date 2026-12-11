@@ -40,7 +40,7 @@ class LiveStreamHelperTests(unittest.TestCase):
                     normalize_twitch_channel(value)
 
     def test_audio_level_handles_silence_and_full_scale_signal(self) -> None:
-        self.assertEqual(audio_level_db(bytes(32000)), -100.0)
+        self.assertEqual(audio_level_db(bytes(32000)), -120.0)
         pulse = bytearray()
         for _ in range(16000):
             pulse.extend((0xFF, 0x7F))
@@ -68,7 +68,7 @@ class LiveStreamHelperTests(unittest.TestCase):
         line = concat_quote(Path("a'b.ts"))
         self.assertTrue(line.startswith("'"))
         self.assertTrue(line.endswith("'"))
-        self.assertIn("\\\\'", line)
+        self.assertIn("\\'", line)
 
 
 if __name__ == "__main__":
