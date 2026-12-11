@@ -9,7 +9,7 @@
 | `src/soe_learning.py` | Local GTA creator-review profile and bounded preference adjustments. |
 | `src/soe_youtube_analytics.py` | Verifies linked SOE outputs, stores per-video daily analytics windows, and calculates cohort-backed ranking adjustments. |
 | `src/soe_paths.py` | Shared source/install path resolution for source runs and the packaged Windows application. |
-| `rust/soe-core` + `src/soe_core.py` | Native Rust file indexing, FFprobe-backed media inspection, and batched deterministic candidate scoring. Python is a fallback bridge and hosts integrations that are not yet native. |
+| `rust/soe-core` + `src/soe_core.py` | Native Rust file indexing, FFprobe-backed media inspection, PCM16 WAV RMS/peak profiling, candidate-window assembly, batched transcript/audio scoring, and FFmpeg orchestration. Python provides tested fallbacks and hosts integrations that are not yet native. |
 | `src/soe_app.py` | Native Windows app entry point; configures writable user-data locations and launches the local dashboard backend. |
 | `src/soe_bootstrap.py` | Verifies release installer checksums and applies updates before launching SOE. |
 | `src/soe_music_trends.py` | Shorts chart retrieval, caching, song metadata, clip-style recommendations. |
@@ -21,7 +21,7 @@
 
 - Runtime user data is stored under `review_data/`, `downloads/`, `clips/`, `music/`, `upload_queue/`, and related local folders.
 - OAuth credentials and tokens remain local. Never add them to Git.
-- Rust SOE Core is the primary engine for local media indexing, structured media inspection (by invoking FFprobe), and deterministic transcript-window scoring. The Python bridge calls Rust first and falls back to equivalent Python/FFprobe operations only when the native command is unavailable or fails.
+- Rust SOE Core 0.4.0 is the primary engine for local media indexing, structured media inspection (by invoking FFprobe), PCM16 WAV RMS/peak profiling, candidate-window assembly, and deterministic transcript/audio scoring. The Python bridge calls Rust first and falls back to equivalent Python/NumPy/FFprobe operations when the native command is unavailable, rejects an unsupported WAV format, or fails.
 - Faster-Whisper, local Ollama, OAuth, and platform APIs remain Python integration boundaries for now. FFmpeg/FFprobe remain the optimized media decode/encode tools invoked by SOE Core or its compatibility adapter; they are not reimplemented in Rust.
 - FFmpeg remains responsible for audio/video decoding and clip rendering; Rust SOE Core launches FFmpeg and returns its exit status and diagnostics. Python executes FFmpeg directly only when the native core is unavailable or fails to launch.
 - Learning profile is stored in `review_data/clipping_learning.json`; SOE-to-YouTube output links and reporting windows are stored in `review_data/youtube_uploads.json`.
@@ -34,7 +34,7 @@
 ## Runtime flow
 
 1. The dashboard sends a scan request to the local backend.
-2. The Python adapter invokes the bundled Rust core first for media indexing, metadata probing, and batched transcript scoring; compatible Python fallbacks are used only when the native core is unavailable or fails.
+2. The Python adapter invokes the bundled Rust core first for media indexing, metadata probing, PCM16 audio profiling, candidate-window assembly, and batched transcript/audio scoring; compatible Python fallbacks are used when the native core is unavailable or fails.
 3. The backend discovers and ranks eligible public sources.
 4. A bounded number of new sources are downloaded.
 5. The editor analyzes audio, transcript, and scene information to create candidate moments.
@@ -49,7 +49,7 @@
 
 - New deterministic media, timing, scoring, file, and rendering orchestration belongs in `rust/soe-core` by default.
 - Python calls the Rust executable through `src/soe_core.py`; Python implementations are compatibility fallbacks, not the primary path.
-- FFprobe is called by Rust for primary metadata inspection; the Python bridge invokes FFprobe directly only if the Rust command cannot run or returns invalid data.
+- FFprobe is called by Rust for primary metadata inspection. Rust also computes one-second PCM16 WAV RMS/peak windows and percentile baselines; the NumPy implementation remains a tested fallback for missing/incompatible native binaries and unsupported WAV data.
 - FFmpeg remains the specialized codec implementation but Rust launches it for normal rendering. Direct Python subprocess execution is fallback-only.
 - Python remains appropriate at integration boundaries for Faster-Whisper, Ollama, Google/Twitch OAuth, and external platform APIs until an equivalent native integration is justified.
 - Every migration must have Rust unit tests plus Python bridge/fallback tests before the Python primary implementation is removed.
