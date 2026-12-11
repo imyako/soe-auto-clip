@@ -38,3 +38,12 @@ Notable user-facing changes are recorded here. Dates use UTC.
 - The desktop app must remain open for its background scheduler to run.
 - Pausing automation prevents future scheduled runs; it does not interrupt an active download or render.
 - Automatic YouTube publishing remains subject to the creator's authorization and selected music workflow.
+
+## YouTube discovery reliability
+
+- Bundle Deno v2.9.9 with Windows, macOS Apple Silicon, and macOS Intel builds for current yt-dlp YouTube challenge solving.
+- Verify the Deno release archive against its published SHA-256 checksum during packaging.
+- Pass the bundled JavaScript runtime explicitly to YouTube metadata search and source downloads.
+- Stop silently suppressing extractor errors and show discovery diagnostics when no eligible candidates are found.
+- Add a metadata-only **Test YouTube discovery** button and show yt-dlp/Deno versions in setup health.
+- Keep startup manual: the diagnostic button does not download or edit media; only **Scan** starts the full workflow.
