@@ -502,6 +502,7 @@ class LiveTwitchSession:
         except Exception as exc:
             self._set_state("error", "Live capture stopped because of an unexpected error.", str(exc))
         finally:
+            self._stop.set()
             self._ingest_done.set()
             self._clip_queue.put(None)
             with self._lock:
@@ -591,7 +592,12 @@ class LiveTwitchSession:
                 self._clip_history.popleft()
             if len(self._clip_history) >= self.max_clips_per_hour:
                 return
-            start, end = build_live_clip_window(elapsed - 3, elapsed, before=DEFAULT_CLIP_BEFORE, after=DEFAULT_CLIP_AFTER)
+            start, end = build_live_clip_window(
+                elapsed - 3,
+                elapsed + DEFAULT_CLIP_AFTER,
+                before=DEFAULT_CLIP_BEFORE,
+                after=DEFAULT_CLIP_AFTER,
+            )
             if any(abs(start - float(item["start"])) < DEFAULT_COOLDOWN_SECONDS for item in self._pending_windows):
                 return
             self._pending_windows.append({
@@ -634,6 +640,8 @@ class LiveTwitchSession:
                 self._clip_queue.task_done()
 
     def _make_clip(self, window: dict[str, Any]) -> None:
+        list_path: Path | None = None
+        source_path: Path | None = None
         with self._lock:
             self._active_windows.append(window)
             segments = [
@@ -697,6 +705,10 @@ class LiveTwitchSession:
                 self._last_clip_at = time.time()
                 self._message = f"Created live clip {self._clips_created}. SOE added it to the editor and publishing review."
         finally:
+            if list_path is not None:
+                list_path.unlink(missing_ok=True)
+            if source_path is not None:
+                source_path.unlink(missing_ok=True)
             with self._lock:
                 self._active_windows = [item for item in self._active_windows if item is not window]
 
