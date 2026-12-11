@@ -678,6 +678,23 @@ def make_candidates(
             score = min(100.0, score + audio_score)
             if audio_score >= 7:
                 reason += ", strong audio events"
+        reaction = {"score": 0.0, "signals": []}
+        if transcript:
+            try:
+                from soe_live_stream import score_live_transcript
+                reaction = score_live_transcript(transcript)
+            except Exception:
+                reaction = {"score": 0.0, "signals": []}
+        reaction_score = float(reaction.get("score") or 0.0)
+        style_tags = infer_style_tags(
+            transcript, float(window["end"]) - float(window["start"]), cuts
+        )
+        if reaction_score >= 2.4:
+            score = min(100.0, score + reaction_score * 2.5)
+            reaction_label = ", ".join(str(value) for value in reaction.get("signals", [])[:3])
+            reason = "streamer reaction" + (f": {reaction_label}" if reaction_label else "") + "; " + reason
+            if "streamer_reaction" not in style_tags:
+                style_tags.append("streamer_reaction")
         if score <= 0:
             continue
         candidates.append(Candidate(
@@ -689,7 +706,7 @@ def make_candidates(
             final_score=round(score, 1),
             reason=reason,
             transcript=transcript,
-            style_tags=infer_style_tags(transcript, float(window["end"]) - float(window["start"]), cuts),
+            style_tags=style_tags,
             audio_score=audio_score
         ))
 
@@ -1273,6 +1290,7 @@ def export_clip(
     index: int,
     out_dir: Path,
     facecam_region: dict[str, Any] | None = None,
+    reaction_context: dict[str, Any] | None = None,
 ) -> Path:
     check_process_cancelled()
     ass_name = f"clip_{index:02d}.ass"
@@ -1419,7 +1437,7 @@ def export_clip(
             "region": facecam_region,
             "layout": "gameplay_with_facecam_inset" if facecam_region else "gameplay_center_crop",
         },
-        "reaction_context": reaction_context,
+        "reaction_context": reaction_context or {},
         "video_layers": 2 if facecam_region else 1,
         "blurred_background": False,
         "captions": {
@@ -1587,7 +1605,13 @@ def process_twitch_clip(
         except Exception as face_error:
             print(f"Face-camera detection unavailable; keeping the gameplay-only layout: {str(face_error)[:180]}")
         output_path = export_clip(
-            video, candidate, words, 1, out_dir, facecam_region=facecam_region
+            video,
+            candidate,
+            words,
+            1,
+            out_dir,
+            facecam_region=facecam_region,
+            reaction_context=reaction_context,
         )
         check_process_cancelled()
         (out_dir / "selected_clips.json").write_text(
@@ -1740,10 +1764,24 @@ def process_video(video: Path, clip_seconds: int = DEFAULT_CLIP_SECONDS,
             )
 
         print("\nRendering vertical clips with timed captions and NVENC...")
+        facecam_region = None
+        try:
+            from soe_facecam import detect_facecam_region
+            facecam_region = detect_facecam_region(video, start_seconds=0.0, end_seconds=duration)
+            if facecam_region:
+                print(
+                    "SOE found a stable streamer face camera "
+                    f"({facecam_region.get('face_hits')}/{facecam_region.get('sample_count')} samples); "
+                    "adding a reaction inset to selected clips."
+                )
+            else:
+                print("No stable streamer face camera detected in this source.")
+        except Exception as face_error:
+            print(f"Face-camera detection unavailable: {str(face_error)[:180]}")
         exported = []
         for i, candidate in enumerate(selected, 1):
             check_process_cancelled()
-            result = export_clip(video, candidate, words, i, out_dir)
+            result = export_clip(video, candidate, words, i, out_dir, facecam_region=facecam_region)
             check_process_cancelled()
             exported.append(result)
             print(f"  Created: {result}")
