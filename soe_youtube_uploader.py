@@ -10,6 +10,7 @@ ROOT = Path(__file__).resolve().parent
 REVIEW_DIR = ROOT / "review_data"
 QUEUE_DIR = ROOT / "upload_queue"
 TOKEN_FILE = REVIEW_DIR / "youtube_token.json"
+SETTINGS_FILE = REVIEW_DIR / "youtube_settings.json"
 CLIENT_FILE = ROOT / "youtube_client_secret.json"
 SCOPES = ["https://www.googleapis.com/auth/youtube.upload"]
 
@@ -40,6 +41,7 @@ def youtube_service():
         flow = InstalledAppFlow.from_client_secrets_file(str(CLIENT_FILE), SCOPES)
         creds = flow.run_local_server(port=0, open_browser=True)
         TOKEN_FILE.write_text(creds.to_json(), encoding="utf-8")
+    TOKEN_FILE.write_text(creds.to_json(), encoding="utf-8")
     return build("youtube", "v3", credentials=creds)
 
 
@@ -75,6 +77,82 @@ def upload_one(service, item: dict[str, Any], privacy: str) -> str:
             print(f"Upload progress: {int(_status.progress() * 100)}%")
     video_id = response["id"]
     return f"https://www.youtube.com/watch?v={video_id}"
+
+
+
+def load_upload_settings() -> dict[str, Any]:
+    defaults = {"auto_upload": True, "privacy": "private"}
+    try:
+        stored = json.loads(SETTINGS_FILE.read_text(encoding="utf-8"))
+        if isinstance(stored, dict):
+            defaults.update(stored)
+    except (OSError, json.JSONDecodeError):
+        pass
+    if defaults.get("privacy") not in {"private", "unlisted", "public"}:
+        defaults["privacy"] = "private"
+    defaults["auto_upload"] = bool(defaults.get("auto_upload", True))
+    return defaults
+
+
+def upload_queue_worker(status_callback=None) -> None:
+    """Continuously upload SOE-created queue jobs after user OAuth authorization."""
+    def report(message: str) -> None:
+        print("[SOE YouTube] " + message)
+        if status_callback:
+            try:
+                status_callback(message)
+            except Exception:
+                pass
+
+    QUEUE_DIR.mkdir(parents=True, exist_ok=True)
+    report("Auto-upload worker is ready. New finished clips will be queued.")
+    while True:
+        settings = load_upload_settings()
+        jobs = sorted(QUEUE_DIR.glob("*.json"))
+        if not settings["auto_upload"]:
+            report(f"Automatic uploads are paused. {len(jobs)} clip(s) waiting.")
+            time.sleep(8)
+            continue
+        if not jobs:
+            time.sleep(5)
+            continue
+        if not CLIENT_FILE.is_file() and not TOKEN_FILE.is_file():
+            report("Waiting for youtube_client_secret.json beside START_SOE.bat before connecting your channel.")
+            time.sleep(15)
+            continue
+
+        try:
+            service = youtube_service()
+        except Exception as exc:
+            report(f"YouTube authorization/setup needed: {str(exc)[:260]}")
+            time.sleep(20)
+            continue
+
+        for job in jobs:
+            try:
+                item = json.loads(job.read_text(encoding="utf-8"))
+                if not isinstance(item, dict):
+                    raise ValueError("Upload job must contain a JSON object.")
+                privacy = load_upload_settings()["privacy"]
+                url = upload_one(service, item, privacy)
+                job.rename(job.with_suffix(".uploaded.json"))
+                report(f"Uploaded {str(item.get('title') or job.stem)[:80]} ({privacy}): {url}")
+            except Exception as exc:
+                try:
+                    item
+                except UnboundLocalError:
+                    item = {}
+                attempts = int(item.get("_attempts", 0)) + 1
+                item["_attempts"] = attempts
+                item["_last_error"] = str(exc)[:700]
+                if attempts >= 3:
+                    job.rename(job.with_suffix(".failed.json"))
+                    report(f"{job.name} failed three times and was moved aside: {str(exc)[:220]}")
+                else:
+                    job.write_text(json.dumps(item, indent=2, ensure_ascii=False), encoding="utf-8")
+                    report(f"Upload attempt {attempts}/3 failed for {job.name}: {str(exc)[:220]}")
+                time.sleep(12)
+
 
 
 def main() -> int:
