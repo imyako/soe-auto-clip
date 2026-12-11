@@ -50,7 +50,7 @@ jobs:
       - name: Compile Windows runtime sources
         shell: pwsh
         run: |
-          $files = @("soe_updater.py", "soe_setup.py", "soe_twitch_auto_ingest.py", "soe_clip_factory.py", "soe_youtube_uploader.py", "soe_music_trends.py", "soe_learning.py")
+          $files = @("soe_updater.py", "soe_setup.py", "soe_twitch_auto_ingest.py", "soe_clip_factory.py", "soe_youtube_uploader.py", "soe_music_trends.py", "soe_learning.py", "soe_automation.py")
           foreach ($file in $files) {
             if (-not (Test-Path $file)) { throw "Missing release file: $file" }
             python -m py_compile $file
@@ -69,11 +69,11 @@ jobs:
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force -Path dist/soe | Out-Null
-          Copy-Item README.md, .gitignore, soe_updater.py, soe_setup.py, requirements.txt, START_SOE.bat, twitch_auto.html, soe_clip_factory.py, soe_youtube_uploader.py, soe_twitch_auto_ingest.py, soe_music_trends.py, soe_learning.py, SOE_CLIPPING_SKILL.md, INSTALL_SOE.bat, INSTALL_SOE.ps1 -Destination dist/soe
+          Copy-Item README.md, .gitignore, soe_updater.py, soe_setup.py, requirements.txt, START_SOE.bat, twitch_auto.html, soe_clip_factory.py, soe_youtube_uploader.py, soe_twitch_auto_ingest.py, soe_music_trends.py, soe_learning.py, soe_automation.py, SOE_CLIPPING_SKILL.md, INSTALL_SOE.bat, INSTALL_SOE.ps1 -Destination dist/soe
           Compress-Archive -Path dist/soe/* -DestinationPath dist/SOE-windows.zip -Force
           $hash = (Get-FileHash dist/SOE-windows.zip -Algorithm SHA256).Hash.ToLower()
           if ($hash.Length -ne 64) { throw "Invalid SHA-256 digest." }
-          $required = @("START_SOE.bat", "soe_setup.py", "soe_twitch_auto_ingest.py", "soe_clip_factory.py", "soe_youtube_uploader.py", "soe_music_trends.py", "soe_learning.py", "twitch_auto.html", "INSTALL_SOE.bat", "INSTALL_SOE.ps1")
+          $required = @("START_SOE.bat", "soe_setup.py", "soe_twitch_auto_ingest.py", "soe_clip_factory.py", "soe_youtube_uploader.py", "soe_music_trends.py", "soe_learning.py", "soe_automation.py", "twitch_auto.html", "INSTALL_SOE.bat", "INSTALL_SOE.ps1")
           Add-Type -AssemblyName System.IO.Compression.FileSystem
           $zip = [System.IO.Compression.ZipFile]::OpenRead((Resolve-Path dist/SOE-windows.zip))
           try {
