@@ -17,7 +17,7 @@ from soe_paths import SOURCE_ROOT
 
 
 _CANCEL_CHECKER: Callable[[], bool] | None = None
-_PROCESS_OBSERVER: Callable[[subprocess.Popen | None], None] | None = None
+_PROCESS_OBSERVER: Callable[[subprocess.Popen, bool], None] | None = None
 
 
 def configure_process_control(*, cancel_checker=None, process_observer=None) -> None:
@@ -70,7 +70,7 @@ def _run_observed_command(
         encoding="utf-8", errors="replace", **options,
     )
     if _PROCESS_OBSERVER:
-        try: _PROCESS_OBSERVER(proc)
+        try: _PROCESS_OBSERVER(proc, True)
         except Exception: pass
     pending_input = input_text
     started = time.monotonic()
@@ -100,7 +100,7 @@ def _run_observed_command(
                 pending_input = None
     finally:
         if _PROCESS_OBSERVER:
-            try: _PROCESS_OBSERVER(None)
+            try: _PROCESS_OBSERVER(proc, False)
             except Exception: pass
 
 
