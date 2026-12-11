@@ -66,9 +66,10 @@ class DiscoveryTests(unittest.TestCase):
                 backend.search_youtube('GTA 6 funny moments')
 
     def test_search_diagnostics_identify_filtered_non_gta_results(self):
+        recent_date = datetime.now(timezone.utc).strftime("%Y%m%d")
         entries = [
-            {'id': 'abcdefghijk', 'title': 'GTA 6 best chase', 'duration': 42, 'view_count': 1000},
-            {'id': 'lmnopqrstuv', 'title': 'Unrelated game highlight', 'duration': 35, 'view_count': 300},
+            {'id': 'abcdefghijk', 'title': 'GTA 6 best chase', 'duration': 42, 'view_count': 1000, 'upload_date': recent_date},
+            {'id': 'lmnopqrstuv', 'title': 'Unrelated game highlight', 'duration': 35, 'view_count': 300, 'upload_date': recent_date},
             {'id': 'not-video', 'title': 'GTA 6 stream', 'duration': 60},
         ]
         completed = subprocess.CompletedProcess(
@@ -86,7 +87,7 @@ class DiscoveryTests(unittest.TestCase):
         self.assertEqual(diagnostics['invalid_id'], 1)
         self.assertEqual(diagnostics['accepted'], 1)
         self.assertEqual(diagnostics['stale_filtered'], 0)
-        self.assertEqual(diagnostics['missing_date_filtered'], 2)
+        self.assertEqual(diagnostics['missing_date_filtered'], 0)
 
     def test_search_excludes_uploads_older_than_thirty_days_and_missing_dates(self):
         recent_date = datetime.now(timezone.utc).strftime("%Y%m%d")
