@@ -52,6 +52,11 @@ class CandidateQualityThresholdTests(unittest.TestCase):
         selected = select_non_overlapping(items, 3)
         self.assertEqual([item.index for item in selected], [1, 3, 4])
 
+    def test_moderate_gameplay_candidates_are_not_all_filtered_out(self):
+        items = [candidate(1, 38, 0, 30), candidate(2, 42, 40, 70)]
+        selected = select_non_overlapping(items, 3)
+        self.assertEqual([item.index for item in selected], [2, 1])
+
     def test_empty_candidates_have_no_acceptable_threshold(self):
         self.assertEqual(candidate_quality_threshold([]), 101.0)
         self.assertEqual(select_non_overlapping([], 3), [])
