@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import csv
+import hashlib
 import json
 import os
 import random
@@ -879,6 +880,155 @@ def source_has_burned_in_captions(video: Path, clip: Candidate, out_dir: Path) -
                 print(f"Caption sample skipped ({str(exc)[:120]}).")
     return caption_evidence_from_ocr(results)
 
+def source_segment_fingerprint(video: Path, clip: Candidate) -> str:
+    """Stable identity for a source-file time range, independent of output filename."""
+    stat = video.stat()
+    identity = "|".join((
+        str(video.resolve()).casefold(),
+        str(stat.st_size),
+        str(stat.st_mtime_ns),
+        f"{clip.start:.3f}",
+        f"{clip.end:.3f}",
+    ))
+    return hashlib.sha256(identity.encode("utf-8")).hexdigest()
+
+
+def find_existing_source_segments(
+    identity: str,
+    current_report: Path,
+) -> list[str]:
+    """Find prior exports of the exact same source file and time range."""
+    matches: list[str] = []
+    if not OUTPUT_ROOT.is_dir():
+        return matches
+    current = current_report.resolve()
+    for report_path in OUTPUT_ROOT.rglob("*.render.json"):
+        try:
+            if report_path.resolve() == current:
+                continue
+            report = json.loads(report_path.read_text(encoding="utf-8"))
+            qa = report.get("technical_qa", {}) if isinstance(report, dict) else {}
+            duplicate_info = qa.get("duplicate_check", {}) if isinstance(qa, dict) else {}
+            if isinstance(duplicate_info, dict) and duplicate_info.get("source_segment_id") == identity:
+                matches.append(str(report_path.parent))
+        except (OSError, json.JSONDecodeError, TypeError):
+            continue
+    return sorted(set(matches))
+
+
+def build_technical_qa_record(
+    output_path: Path,
+    source_video: Path,
+    clip: Candidate,
+    media_details: dict[str, Any],
+    expected_audio: bool,
+    captions_expected: bool,
+    source_captions_detected: bool,
+    ass_path: Path,
+    srt_path: Path,
+) -> dict[str, Any]:
+    """Validate a rendered export and return a portable technical QA record."""
+    if not output_path.is_file() or output_path.stat().st_size <= 0:
+        raise RuntimeError(f"Rendered clip is missing or empty: {output_path.name}")
+
+    streams = media_details.get("streams", [])
+    video_stream = next(
+        (stream for stream in streams if isinstance(stream, dict) and stream.get("codec_type") == "video"),
+        None,
+    )
+    if video_stream is None:
+        raise RuntimeError(f"Rendered clip failed media validation (no video stream): {output_path.name}")
+
+    try:
+        width = int(video_stream.get("width") or 0)
+        height = int(video_stream.get("height") or 0)
+        actual_duration = float((media_details.get("format") or {}).get("duration"))
+    except (TypeError, ValueError, AttributeError) as exc:
+        raise RuntimeError(f"Rendered clip has incomplete FFprobe metadata: {output_path.name}") from exc
+    if width <= 0 or height <= 0 or height != 1920 or width != 1080:
+        raise RuntimeError(
+            f"Rendered clip is not the required 1080x1920 vertical format: {width}x{height}."
+        )
+
+    requested_duration = max(0.1, clip.end - clip.start)
+    duration_delta = actual_duration - requested_duration
+    duration_tolerance = max(1.25, requested_duration * 0.05)
+    if actual_duration <= 0 or abs(duration_delta) > duration_tolerance:
+        raise RuntimeError(
+            f"Rendered clip duration is outside tolerance: expected {requested_duration:.2f}s, "
+            f"got {actual_duration:.2f}s."
+        )
+
+    audio_stream = next(
+        (stream for stream in streams if isinstance(stream, dict) and stream.get("codec_type") == "audio"),
+        None,
+    )
+    output_has_audio = audio_stream is not None
+    if expected_audio and not output_has_audio:
+        raise RuntimeError(f"Rendered clip lost its expected audio stream: {output_path.name}")
+
+    srt_present = srt_path.is_file() and srt_path.stat().st_size > 0
+    if captions_expected and not srt_present:
+        raise RuntimeError(f"Caption words were available but the SRT sidecar is missing: {srt_path.name}")
+
+    soe_burned_captions = captions_expected and not source_captions_detected
+    caption_safe_area_verified = True
+    safe_area_description = "No SOE-burned captions were required."
+    if soe_burned_captions:
+        if not ass_path.is_file():
+            raise RuntimeError(f"SOE caption track is missing: {ass_path.name}")
+        ass_text = ass_path.read_text(encoding="utf-8-sig")
+        caption_safe_area_verified = ",2,65,65,300,1" in ass_text
+        if not caption_safe_area_verified:
+            raise RuntimeError(f"Caption safe-area margins were not verified: {ass_path.name}")
+        safe_area_description = "Bottom-aligned ASS captions with 300 px bottom and 65 px side margins."
+
+    report_path = output_path.with_suffix(".render.json")
+    source_segment_id = source_segment_fingerprint(source_video, clip)
+    duplicate_matches = find_existing_source_segments(source_segment_id, report_path)
+    aspect_ratio = round(width / height, 4)
+    checks = {
+        "non_empty_file": True,
+        "video_stream_present": True,
+        "vertical_1080x1920": True,
+        "duration_within_tolerance": True,
+        "audio_present_when_expected": (output_has_audio or not expected_audio),
+        "caption_sidecar_present_when_expected": (srt_present or not captions_expected),
+        "caption_safe_area_verified": caption_safe_area_verified,
+        "duplicate_scan_completed": True,
+    }
+    return {
+        "status": "passed_with_duplicate_warning" if duplicate_matches else "passed",
+        "checked_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+        "requested_duration_seconds": round(requested_duration, 3),
+        "duration_delta_seconds": round(duration_delta, 3),
+        "output": {
+            "file": output_path.name,
+            "size_bytes": output_path.stat().st_size,
+            "duration_seconds": round(actual_duration, 3),
+            "width": width,
+            "height": height,
+            "aspect_ratio": aspect_ratio,
+            "video_codec": video_stream.get("codec_name"),
+            "audio_codec": audio_stream.get("codec_name") if audio_stream else None,
+            "audio_stream_present": output_has_audio,
+        },
+        "captions": {
+            "source_burned_in_detected": source_captions_detected,
+            "burned_in_by_soe": soe_burned_captions,
+            "srt_sidecar": str(srt_path) if srt_present else None,
+            "safe_area_verified": caption_safe_area_verified,
+            "safe_area": safe_area_description,
+        },
+        "duplicate_check": {
+            "source_segment_id": source_segment_id,
+            "duplicate_detected": bool(duplicate_matches),
+            "existing_matches": duplicate_matches,
+        },
+        "checks": checks,
+    }
+
+
 def export_clip(video: Path, clip: Candidate, words: list[dict[str, Any]], index: int, out_dir: Path) -> Path:
     ass_name = f"clip_{index:02d}.ass"
     ass_path = out_dir / ass_name
@@ -1000,12 +1150,24 @@ def export_clip(video: Path, clip: Candidate, words: list[dict[str, Any]], index
         "output_audio": output_has_audio,
         "source_audio_preserved": source_has_audio,
     }
+    technical_qa = build_technical_qa_record(
+        output_path=output_path,
+        source_video=video,
+        clip=clip,
+        media_details=media_details,
+        expected_audio=bool(music_track is not None or source_has_audio),
+        captions_expected=bool(words),
+        source_captions_detected=source_captions,
+        ass_path=ass_path,
+        srt_path=srt_path,
+    )
     output_path.with_suffix(".render.json").write_text(
         json.dumps({
             "music": music_report,
             "validated": True,
             "captions_srt": str(srt_path) if words else None,
             "source_captions_detected": source_captions,
+            "technical_qa": technical_qa,
         }, indent=2),
         encoding="utf-8"
     )
