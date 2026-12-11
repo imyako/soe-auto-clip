@@ -50,7 +50,7 @@ class DashboardApiSmokeTests(unittest.TestCase):
         self.assertIn('data-view-button="studio"', html)
         self.assertIn('data-view-button="discover"', html)
         self.assertIn("Public clip sources", html)
-        self.assertIn("no Twitch account", html)
+        self.assertIn("No Twitch account", html)
         self.assertNotIn("Connect Twitch", html)
         self.assertNotIn("editor:manage:clips", html)
         self.assertIn('class="studio-library-rail"', html)
