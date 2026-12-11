@@ -32,12 +32,15 @@ class ReleasePackagingTests(unittest.TestCase):
         self.assertIn('cp "$DENO_EXTRACT/deno" "$APP_MACOS/tools/deno"', workflow)
         self.assertIn('chmod +x "$APP_MACOS/tools/yt-dlp" "$APP_MACOS/tools/deno"', workflow)
 
-    def test_windows_release_smoke_tests_bundled_youtube_search(self) -> None:
+    def test_windows_release_invokes_shared_bundled_youtube_smoke(self) -> None:
         workflow = (ROOT / ".github" / "workflows" / "release.yml").read_text(encoding="utf-8")
-        self.assertIn("ytsearch3:GTA 6 gameplay", workflow)
-        self.assertIn('deno:dist/tools/deno.exe', workflow)
-        self.assertIn('dist/tools/yt-dlp.exe --js-runtimes "deno:dist/tools/deno.exe"', workflow)
-        self.assertIn("metadata-only YouTube discovery smoke test", workflow)
+        smoke = (ROOT / "scripts" / "youtube_discovery_smoke.py").read_text(encoding="utf-8")
+        self.assertIn("python scripts/youtube_discovery_smoke.py", workflow)
+        self.assertIn("--yt-dlp dist/tools/yt-dlp.exe", workflow)
+        self.assertIn("--deno dist/tools/deno.exe", workflow)
+        self.assertIn("ytsearch3:GTA 6 gameplay", smoke)
+        self.assertIn("--js-runtimes", smoke)
+        self.assertIn("--skip-download", smoke)
 
     def test_release_stays_draft_until_all_platform_assets_are_present(self) -> None:
         workflow = (ROOT / ".github" / "workflows" / "release.yml").read_text(encoding="utf-8")
@@ -49,12 +52,16 @@ class ReleasePackagingTests(unittest.TestCase):
         self.assertIn("SOE-macOS-arm64.zip", workflow)
         self.assertIn("SOE-macOS-x64.zip", workflow)
 
-    def test_macos_release_smoke_tests_bundled_youtube_search(self) -> None:
+    def test_macos_release_invokes_shared_bundled_youtube_smoke(self) -> None:
         workflow = (ROOT / ".github" / "workflows" / "release.yml").read_text(encoding="utf-8")
-        self.assertIn('ytsearch3:GTA 6 gameplay', workflow)
-        self.assertIn('--js-runtimes "deno:$APP_MACOS/tools/deno"', workflow)
-        self.assertIn("metadata-only YouTube discovery smoke test", workflow)
-        self.assertIn("Bundled yt-dlp + Deno YouTube smoke test returned no search entries", workflow)
+        smoke = (ROOT / "scripts" / "youtube_discovery_smoke.py").read_text(encoding="utf-8")
+        self.assertIn("python scripts/youtube_discovery_smoke.py", workflow)
+        self.assertIn('--yt-dlp "$APP_MACOS/tools/yt-dlp"', workflow)
+        self.assertIn('--deno "$APP_MACOS/tools/deno"', workflow)
+        self.assertIn("ytsearch3:GTA 6 gameplay", smoke)
+        self.assertIn("--js-runtimes", smoke)
+        self.assertIn("--skip-download", smoke)
+        self.assertIn("no usable YouTube search entries", smoke)
 
     def test_mac_setup_documents_manual_scan_and_diagnostics(self) -> None:
         setup = (ROOT / "docs" / "MACOS_SETUP.md").read_text(encoding="utf-8")
