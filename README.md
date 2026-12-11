@@ -1,14 +1,16 @@
 <div align="center">
 
-<img src="assets/soe-mark.svg" alt="SOE mark" width="112" />
+<img src="assets/soe-logo-animation.gif" alt="Animated SOE metallic logo reveal with a violet orbital sweep" width="720" />
 
-# SOE Auto-Clip
+<img src="assets/soe-mark.svg" alt="Static SOE app icon" width="72" />
+
+# SOE — Stream Optimization Engine
 
 <sub>**A YaKo product · Made by YaKo**</sub>
 
 **Discover the moment. Shape the story. Learn what works.**
 
-A cross-platform, local-first AI clipping workspace for gaming creators — focused on GTA 6.
+A cross-platform, local-first AI editing and discovery workspace for gaming creators — focused on GTA 6.
 
 [![CI](https://github.com/imyako/soe-auto-clip/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/imyako/soe-auto-clip/actions/workflows/ci.yml)
 [![Latest Release](https://img.shields.io/github/v/release/imyako/soe-auto-clip?display_name=tag&label=stable%20build)](https://github.com/imyako/soe-auto-clip/releases/latest)
@@ -42,6 +44,16 @@ SOE is a local-first clip discovery and editing application. It scouts public GT
 | **Native core** | Uses a bundled Rust-first engine for media indexing, stream inspection, batched transcript scoring, and FFmpeg command orchestration. Python compatibility fallbacks and Python-only ML/platform integrations remain. |
 | **Local desktop app** | Opens in its own native window and includes an in-app video gallery for finished edits. |
 | **Safe updates** | Installs verified GitHub Releases while preserving user data and credentials. |
+
+## ✧ Animated product pipeline
+
+<div align="center">
+
+<img src="assets/soe-workflow-animation.gif" alt="SOE pipeline: discover public sources, process and score with Rust Core, edit with AI-assisted tools, then review and publish" width="960" />
+
+</div>
+
+The animation is a compact overview of the actual pipeline—not a fabricated app screenshot. It shows the Rust-first processing stage separately from the Whisper and other AI integrations.
 
 ## ✧ How it works
 
@@ -145,7 +157,7 @@ See [SOE Clipping Skill](docs/SOE_CLIPPING_SKILL.md) and [Learning Roadmap](docs
 ```text
 soe-auto-clip/
 ├── .github/       # CI and automated Windows releases
-├── assets/        # Dashboard and product branding
+├── assets/        # Dashboard, app marks, wordmark and README animations
 ├── docs/          # Architecture, roadmap, development guide
 ├── installer/     # Windows installer recipe
 ├── rust/soe-core/ # Native Rust media-indexing engine
@@ -176,6 +188,7 @@ SOE stores its working preferences, learning profile, tokens, queues, and downlo
 ## Documentation
 
 - [Architecture & data flow](docs/ARCHITECTURE.md)
+- [Brand assets & visual guide](docs/BRANDING.md)
 - [Development guide](docs/DEVELOPMENT.md)
 - [Product and engineering roadmap](docs/ROADMAP.md)
 - [GTA clipping skill](docs/SOE_CLIPPING_SKILL.md)
