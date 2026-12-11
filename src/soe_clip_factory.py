@@ -1954,7 +1954,7 @@ def process_twitch_clip(
                 "facecam": {
                     "detected": bool(facecam_region),
                     "region": facecam_region,
-                    "layout": "gameplay_with_optional_facecam" if facecam_region else "gameplay_only",
+                    "layout": "creator_reaction_with_verified_facecam",
                 },
                 "processing_note": "SOE processed this source for local evaluation. Confirm permission and applicable platform terms before redistribution."
             }], indent=2, ensure_ascii=False),
@@ -2147,7 +2147,7 @@ def process_video(video: Path, clip_seconds: int = DEFAULT_CLIP_SECONDS,
                     "facecam": {
                         "detected": bool(facecam_regions.get(clip.index)),
                         "region": facecam_regions.get(clip.index),
-                        "layout": "gameplay_with_optional_facecam" if facecam_regions.get(clip.index) else "gameplay_only",
+                        "layout": "creator_reaction_with_verified_facecam",
                     },
                     "source": source_metadata or {}
                 }
