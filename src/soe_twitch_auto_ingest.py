@@ -43,10 +43,10 @@ UPLOAD_QUEUE_DIR = ROOT / "upload_queue"
 YT_ARCHIVE_FILE = REVIEW_DIR / "youtube_download_archive.json"
 TWITCH_CLIP_ARCHIVE_FILE = REVIEW_DIR / "twitch_public_clip_archive.json"
 YT_DISCOVERY_QUERIES = [
-    "GTA 6 gameplay latest",
-    "GTA 6 funny moments reactions",
-    "GTA 6 police chase gameplay",
-    "GTA 6 roleplay clips highlights",
+    "GTA 6 streamer reactions facecam",
+    "GTA 6 streamers react funny moments",
+    "GTA 6 streamer rage scream surprise",
+    "GTA 6 roleplay streamer reactions",
 ]
 SCAN_DAYS = 7
 LOCK = threading.Lock()
@@ -95,12 +95,15 @@ def raise_if_cancelled() -> None:
 
 
 def stop_process_tree(proc: subprocess.Popen) -> None:
+    """Force-stop one media subprocess and its descendants."""
     if proc.poll() is not None:
         return
     try:
         if os.name == "nt":
-            subprocess.run(["taskkill", "/PID", str(proc.pid), "/T", "/F"],
-                           capture_output=True, timeout=4, check=False)
+            subprocess.run(
+                ["taskkill", "/PID", str(proc.pid), "/T", "/F"],
+                capture_output=True, timeout=4, check=False,
+            )
         else:
             os.killpg(proc.pid, signal.SIGTERM)
             try:
@@ -108,8 +111,60 @@ def stop_process_tree(proc: subprocess.Popen) -> None:
             except subprocess.TimeoutExpired:
                 os.killpg(proc.pid, signal.SIGKILL)
     except Exception:
-        try: proc.kill()
-        except Exception: pass
+        try:
+            proc.kill()
+        except Exception:
+            pass
+
+
+def request_stop_process_tree(proc: subprocess.Popen) -> None:
+    """Start process-tree termination without blocking the dashboard's HTTP thread."""
+    if proc.poll() is not None:
+        return
+    if os.name == "nt":
+        try:
+            subprocess.Popen(
+                ["taskkill", "/PID", str(proc.pid), "/T", "/F"],
+                stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+            )
+        except OSError:
+            try:
+                proc.kill()
+            except Exception:
+                pass
+    else:
+        try:
+            os.killpg(proc.pid, signal.SIGTERM)
+        except ProcessLookupError:
+            return
+        except Exception:
+            try:
+                proc.kill()
+            except Exception:
+                pass
+        else:
+            def escalate() -> None:
+                time.sleep(0.75)
+                if proc.poll() is None:
+                    try:
+                        os.killpg(proc.pid, signal.SIGKILL)
+                    except (ProcessLookupError, PermissionError):
+                        pass
+            threading.Thread(
+                target=escalate, name="SOE-cancel-escalation", daemon=True
+            ).start()
+
+
+def request_stop_active_process() -> bool:
+    """Terminate the currently observed yt-dlp/FFmpeg/native child immediately."""
+    with PROCESS_LOCK:
+        process = ACTIVE_PROCESS
+    if process is None or process.poll() is not None:
+        return False
+    request_stop_process_tree(process)
+    return True
 
 
 def observe_active_process(proc: subprocess.Popen | None) -> None:
@@ -205,6 +260,21 @@ GTA_VI_TITLE_RE = re.compile(
 def is_gta6_candidate_title(title: str) -> bool:
     """Require an explicit GTA VI identifier; reject GTA V-only or ambiguous titles."""
     return bool(GTA_VI_TITLE_RE.search(str(title or "")))
+
+
+def is_reaction_source_candidate(item: dict[str, Any]) -> bool:
+    """Require metadata that points to creator reaction content before downloading."""
+    title = str(item.get("title") or "").casefold()
+    description = str(item.get("description") or "").casefold()
+    text = title + " " + description
+    intent_terms = (
+        "streamer reaction", "streamer reacts", "streamer react", "reaction",
+        "reacts to", "reacted to", "facecam", "funny moments", "funny moment",
+        "rage", "screams", "screaming", "jump scare", "scared", "surprised",
+        "hilarious", "unexpected", "no way", "fails", "fail compilation",
+        "twitch clips", "stream highlights", "roleplay reaction", "gta rp",
+    )
+    return any(term in text for term in intent_terms)
 
 
 TWITCH_GQL_CLIENT_ID = "ue6666qo983tsx6so1t0vnawi233wa"
@@ -795,11 +865,22 @@ def discover_youtube_videos() -> list[dict[str, Any]]:
                 f"older than {MAX_YOUTUBE_AGE_DAYS} days: {search_totals['stale_filtered']}; "
                 f"missing upload date: {search_totals['missing_date_filtered']})."
             )
+    reaction_ready = [
+        item for item in diversified if is_reaction_source_candidate(item)
+    ]
+    search_totals["reaction_intent_filtered"] = len(diversified) - len(reaction_ready)
+    search_totals["reaction_intent_accepted"] = len(reaction_ready)
+    if diversified and not reaction_ready:
+        errors.append(
+            "GTA VI videos were found, but none indicated streamer reactions, facecam, "
+            "funny moments, or reaction-focused roleplay in their title/description. "
+            "SOE skipped them instead of downloading generic story/gameplay footage."
+        )
     with LOCK:
         STATE["youtube_discovery_diagnostics"] = dict(search_totals)
         if errors:
             STATE["errors"] = (STATE.get("errors") or []) + errors[:12]
-    return diversified
+    return reaction_ready
 
 def update_youtube_reference_feed(videos: list[dict[str, Any]]) -> None:
     existing = load_json(REFERENCE_FILE, [])
@@ -2377,10 +2458,9 @@ class Handler(BaseHTTPRequestHandler):
                 STATE["updated_at"] = datetime.now(timezone.utc).isoformat()
                 snapshot = dict(STATE)
             save_json(STATUS_FILE, snapshot)
-            # The active worker owns its subprocess and polls the cancel flag.
-            # Waiting here made the UI block for up to six seconds before it could
-            # even begin checking status. Return immediately; run_cancellable() and
-            # the SOE Core process observer terminate their own process trees.
+            # Signal the worker and terminate the exact currently-running media
+            # process now. The background worker still handles cleanup and state.
+            request_stop_active_process()
             self.send_json(202, {
                 "ok": True,
                 "cancel_requested": True,
