@@ -16,14 +16,15 @@ Notable user-facing changes are recorded here. Dates use UTC.
 ### Improved
 - Consolidated runtime modules under `src/` and moved the dashboard into `assets/`.
 - Replaced the old batch/PowerShell launchers in the public root with the single Windows installer workflow.
-- Kept the Releases page to the current automated build while preserving semantic-version releases.
+- Kept Windows and macOS release packages consistently named and checksummed.
 
 ### Added
 - Rust SOE Core sidecar for native local media indexing, with an automatic Python fallback.
 - Cargo tests and CI coverage for the Rust engine and Python bridge.
-- Persistent automatic scouting settings, enabled by default.
-- Dashboard controls to pause/resume scheduled scans and choose a 1, 3, 6, 12, or 24-hour interval.
-- A visible next-scan time and an automation status indicator.
+- Persistent automatic scouting settings, disabled by default; manual scans begin only when the creator clicks Scan.
+- Dashboard controls to explicitly enable or pause scheduled scans and choose a 1, 3, 6, 12, or 24-hour interval.
+- A visible next-scan time and an automation status indicator; the first scheduled run waits the full selected interval.
+- Three-button clip review actions: Reject, Delete the SOE export, or Keep; keyboard shortcuts support left/right review and Delete.
 - Automated tests for default settings, persistence, validation, and recovery from a corrupt settings file.
 - Contributor, security, issue-reporting, and pull-request guidance.
 
