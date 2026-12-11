@@ -29,11 +29,11 @@ class LearningTests(unittest.TestCase):
     def test_creator_feedback_creates_an_automatic_versioned_snapshot(self):
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / "learning.json"
-            result = record_feedback(["funny"], "keep", path=path, clip_id="clip-1")
+            record_feedback(["funny"], "keep", path=path, clip_id="clip-1")
             snapshots = list_learning_snapshots(path=path)
             self.assertEqual(len(snapshots), 1)
             self.assertEqual(snapshots[0]["feedback_count"], 1)
-            self.assertEqual(snapshots[0]["snapshot_id"], result.get("snapshot_id", snapshots[0]["snapshot_id"]))
+            self.assertEqual(snapshots[0]["label"], "Automatic backup after creator review")
 
     def test_manual_snapshot_and_rollback_create_recovery_point(self):
         with tempfile.TemporaryDirectory() as folder:
