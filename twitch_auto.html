@@ -70,7 +70,7 @@ footer{max-width:1050px;margin:16px auto;padding:0 20px 30px;font-size:11px;colo
  <input id="musicVolume" type="range" min="0" max="50" step="1" value="14" oninput="updateMusicVolumeLabel()">
  <div class="actionrow"><span class="badge" id="musicVolumeLabel">14%</span><button class="primary" onclick="saveMusicSettings()">Save music settings</button><button onclick="loadMusicTrends(true)">Refresh trending songs</button></div>
  <div class="status" id="musicInfo">Checking music settings…</div>
- <div class="row" style="justify-content:space-between;align-items:center;margin-top:10px"><b>Trending on Shorts · United States</b><a id="musicChartLink" href="https://chartex.com/charts/youtube-shorts/daily/united-states" target="_blank" rel="noopener">Open chart ↗</a></div>
+ <div class="actionrow" style="margin-top:10px"><label class="muted" for="musicCountry">Market</label><select id="musicCountry"><option value="US">United States</option><option value="GB">United Kingdom</option><option value="CA">Canada</option><option value="AU">Australia</option><option value="IN">India</option></select><label class="muted" for="musicPeriod">Chart</label><select id="musicPeriod"><option value="daily">Daily</option><option value="weekly">Weekly</option></select><a id="musicChartLink" href="https://chartex.com/charts/youtube-shorts/daily/united-states" target="_blank" rel="noopener">Open chart ↗</a></div>
  <div class="cards" id="musicPicks"></div>
  <div class="small">SOE ranks songs from the YouTube Shorts Top Songs chart, then matches candidates to the clip's style. Tap <b>Find song</b> to open the song search; add the official sound from YouTube's Shorts Audio Picker. The picker is not exposed by the upload API, so Shorts-library clips stay local until you finish them in YouTube. Song availability and permitted duration can vary by track and channel.</div>
  <div class="small">Other modes can auto-upload through your authorized channel. For local music, use only music you own or have a license to use.</div>
@@ -115,7 +115,7 @@ async function connectYoutube(){
 async function loadUploadSettings(){
  try{
   const r=await fetch("/api/youtube/settings",{cache:"no-store"});const d=await r.json();
-  el("autoUpload").checked=!!d.auto_upload;el("uploadPrivacy").value=d.privacy||"private";
+  el("autoUpload").checked=!!d.auto_upload;el("uploadPrivacy").value=d.privacy||"private";updateUploadModeControls();
  }catch(e){el("uploadInfo").textContent="Could not load publishing settings: "+e.message}
 }
 async function saveUploadSettings(){
@@ -168,7 +168,8 @@ async function loadMusicTrends(force=false){
  try{
   let latest={style_tags:[],transcript:""};
   try{const out=await(await fetch("/api/outputs",{cache:"no-store"})).json();latest=(out.clips||[])[0]||latest}catch(e){}
-  const r=await fetch("/api/music/recommendations",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({country:"US",period:"daily",refresh:force,style_tags:latest.style_tags||[],transcript:latest.transcript||""})});
+  const country=el("musicCountry").value||"US";const period=el("musicPeriod").value||"daily";
+  const r=await fetch("/api/music/recommendations",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({country,period,refresh:force,style_tags:latest.style_tags||[],transcript:latest.transcript||""})});
   const d=await r.json();if(!r.ok)throw new Error(d.error||"Could not load trending songs");
   renderMusicPicks(d.recommendations||[]);
   if(d.chart_url)el("musicChartLink").href=d.chart_url;
