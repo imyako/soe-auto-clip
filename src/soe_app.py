@@ -27,7 +27,7 @@ def configure_packaged_runtime() -> Path:
     os.environ["PATH"] = os.pathsep.join(search_paths + [existing])
 
     bundled_root = Path(getattr(sys, "_MEIPASS", install_root))
-    dashboard_source = bundled_root / "twitch_auto.html"
+    dashboard_source = bundled_root / "assets" / "twitch_auto.html"
     dashboard_target = data_root / "twitch_auto.html"
     if dashboard_source.is_file():
         try:

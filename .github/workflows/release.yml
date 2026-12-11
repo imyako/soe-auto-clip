@@ -52,9 +52,9 @@ jobs:
         if: ${{ env.SKIP_RELEASE != 'true' }}
         shell: pwsh
         run: |
-          python -m PyInstaller --noconfirm --clean --onefile --windowed --name SOE --add-data "twitch_auto.html;." --collect-all faster_whisper --collect-all ctranslate2 --collect-all tokenizers --collect-all huggingface_hub --collect-all googleapiclient --collect-all google_auth_oauthlib --collect-all google.auth --collect-all google.oauth2 --hidden-import soe_clip_factory --hidden-import soe_learning --hidden-import soe_youtube_analytics --hidden-import soe_youtube_uploader --hidden-import soe_music_trends --hidden-import soe_automation --hidden-import soe_paths soe_app.py
+          python -m PyInstaller --noconfirm --clean --onefile --windowed --name SOE --paths src --add-data "assets/twitch_auto.html;assets" --collect-all faster_whisper --collect-all ctranslate2 --collect-all tokenizers --collect-all huggingface_hub --collect-all googleapiclient --collect-all google_auth_oauthlib --collect-all google.auth --collect-all google.oauth2 --hidden-import soe_twitch_auto_ingest --hidden-import soe_clip_factory --hidden-import soe_learning --hidden-import soe_youtube_analytics --hidden-import soe_youtube_uploader --hidden-import soe_music_trends --hidden-import soe_automation --hidden-import soe_paths src/soe_app.py
           if ($LASTEXITCODE -ne 0) { throw "PyInstaller failed to build SOE.exe." }
-          python -m PyInstaller --noconfirm --clean --onefile --windowed --name SOE-Updater soe_bootstrap.py
+          python -m PyInstaller --noconfirm --clean --onefile --windowed --name SOE-Updater src/soe_bootstrap.py
           if ($LASTEXITCODE -ne 0) { throw "PyInstaller failed to build SOE-Updater.exe." }
 
       - name: Bundle FFmpeg and yt-dlp
@@ -144,7 +144,7 @@ jobs:
             "${{ github.ref_name }}"
           }
           $tags = gh api --paginate "repos/$env:GITHUB_REPOSITORY/releases?per_page=100" --jq '.[].tag_name'
-          foreach ($tag in ($tags -split "`n" | Where-Object { $_ -and $_ -ne $current })) {
+          foreach ($tag in ($tags -split "`n" | Where-Object { $_ -match '^soe-(build|manual)-' -and $_ -ne $current })) {
             gh release delete $tag --yes --cleanup-tag
             if ($LASTEXITCODE -ne 0) { throw "Could not remove superseded release $tag." }
           }

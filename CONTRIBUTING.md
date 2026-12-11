@@ -16,6 +16,7 @@ SOE is currently Windows-first and uses Python 3.11 or newer. Install FFmpeg and
 py -3 -m venv .venv
 .\.venv\Scripts\Activate.ps1
 py -3 -m pip install -r requirements.txt
+$env:PYTHONPATH = (Join-Path $PWD "src")
 py -3 -m unittest discover -s tests -v
 ```
 

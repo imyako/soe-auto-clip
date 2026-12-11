@@ -4,18 +4,17 @@
 
 | Component | Responsibility |
 | --- | --- |
-| `soe_twitch_auto_ingest.py` | Local HTTP dashboard backend, source discovery, downloads, processing orchestration, status and output APIs. |
-| `soe_clip_factory.py` | Transcription, candidate generation, ranking, clip selection, rendering, output manifests. |
-| `soe_learning.py` | Local GTA creator-review profile and bounded preference adjustments. |
-| `soe_youtube_analytics.py` | Verifies linked SOE outputs, stores per-video daily analytics windows, and calculates cohort-backed ranking adjustments. |
-| `soe_paths.py` | Shared source/install path resolution for source runs and the packaged Windows application. |
-| `soe_app.py` | Native Windows app entry point; configures writable user-data locations and launches the local dashboard backend. |
-| `soe_bootstrap.py` | Verifies release installer checksums and applies updates before launching SOE. |
-| `soe_music_trends.py` | Shorts chart retrieval, caching, song metadata, clip-style recommendations. |
-| `soe_youtube_uploader.py` | OAuth client validation and authorized YouTube upload queue/worker. |
-| `twitch_auto.html` | Single-page local dashboard for setup, controls, status, music and feedback. |
-| `soe_setup.py` | Isolated Python environment and dependency setup. |
-| `soe_updater.py` | SHA-256-verified release download, staging, backup and update installation. |
+| `src/soe_twitch_auto_ingest.py` | Local HTTP dashboard backend, source discovery, downloads, processing orchestration, status and output APIs. |
+| `src/soe_clip_factory.py` | Transcription, candidate generation, ranking, clip selection, rendering, output manifests. |
+| `src/soe_learning.py` | Local GTA creator-review profile and bounded preference adjustments. |
+| `src/soe_youtube_analytics.py` | Verifies linked SOE outputs, stores per-video daily analytics windows, and calculates cohort-backed ranking adjustments. |
+| `src/soe_paths.py` | Shared source/install path resolution for source runs and the packaged Windows application. |
+| `src/soe_app.py` | Native Windows app entry point; configures writable user-data locations and launches the local dashboard backend. |
+| `src/soe_bootstrap.py` | Verifies release installer checksums and applies updates before launching SOE. |
+| `src/soe_music_trends.py` | Shorts chart retrieval, caching, song metadata, clip-style recommendations. |
+| `src/soe_youtube_uploader.py` | OAuth client validation and authorized YouTube upload queue/worker. |
+| `assets/twitch_auto.html` | Single-page local dashboard for setup, controls, status, music and feedback. |
+| `installer/SOE.iss` | Builds the single-file Windows installer. |
 
 ## Data boundaries
 

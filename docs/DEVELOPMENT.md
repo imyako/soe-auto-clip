@@ -1,55 +1,48 @@
 # Development Guide
 
-## Requirements
+## Supported user installation
 
-- Windows 10/11 for the supported installer workflow.
-- Python 3.11 or newer.
-- FFmpeg and FFprobe available on PATH.
-- Internet access for package setup, source discovery, and update checks.
-- Optional NVIDIA CUDA runtime libraries for accelerated Faster-Whisper transcription.
+Windows users should install SOE from the [latest GitHub Release](https://github.com/imyako/soe-auto-clip/releases/latest). The single `SOE-Setup.exe` installs the application and bundled media tools. Python and FFmpeg are not required for normal use.
 
-## Setup
+## Source development
+
+Requirements: Windows 10/11, Python 3.11+, Git, and internet access. FFmpeg and FFprobe are bundled in the Windows installer; source developers may install them separately and make sure they are on `PATH`.
+
+Install dependencies and run the application:
 
 ```powershell
-py -3 -m venv .venv
-.\.venv\Scripts\python.exe -m pip install --upgrade pip
-.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+py -3 -m pip install -r requirements.txt
+$env:PYTHONPATH = (Join-Path $PWD "src")
+py -3 src/soe_app.py
 ```
 
-Or use the app bootstrapper:
+Run the automated test suite:
 
 ```powershell
-py -3 soe_setup.py
-```
-
-## Run
-
-```powershell
-.\START_SOE.bat
-```
-
-## Tests
-
-```powershell
+$env:PYTHONPATH = (Join-Path $PWD "src")
 py -3 -m unittest discover -s tests -v
 ```
 
-The CI workflow also compiles all Python sources and runs a Node syntax check against the dashboard's inline JavaScript.
+## Windows release packaging
 
-## Change management
+The GitHub Actions release workflow builds:
 
-- Keep the root runtime filenames stable until the launcher, updater, and release staging paths are updated together.
-- Add or update tests for behavior changes.
-- Keep user data, credentials, downloaded media, and generated outputs out of commits.
-- Keep API routes and dashboard request/response contracts synchronized.
-- Ensure new runtime modules are included in both CI's Windows package check and the release staging workflow.
-- Do not claim an end-to-end feature works based on compilation alone; verify the actual Windows workflow.
+- `SOE.exe`: the one-file desktop application.
+- `SOE-Updater.exe`: checks for and installs the latest checksum-verified release.
+- `SOE-Setup.exe`: the one-file Windows installer, including FFmpeg, FFprobe and yt-dlp.
 
-## Pull request checklist
+The workflow uses PyInstaller and Inno Setup on a Windows runner. A successful CI run builds a release and removes superseded automated `soe-build-*` and `soe-manual-*` releases while preserving semantic-version releases.
 
-- [ ] Tests added or updated.
-- [ ] Python compilation passes.
-- [ ] Dashboard JavaScript syntax passes if UI changed.
-- [ ] Windows package contains every required runtime file.
-- [ ] Local data and credentials are not included.
-- [ ] README/docs updated for user-visible behavior.
+## Runtime data and credentials
+
+SOE keeps editable settings, credentials, queues, downloads, and finished clips under `%LOCALAPPDATA%\\YaKo\\SOE`. Never commit `review_data/`, OAuth client JSON, OAuth tokens, private media, generated clips, or local music files.
+
+## Debugging
+
+Packaged application logs are written to:
+
+```text
+%LOCALAPPDATA%\\YaKo\\SOE\\logs\\soe.log
+```
+
+If an app fails to start, check that log before changing credentials or reinstalling.

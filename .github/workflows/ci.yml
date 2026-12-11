@@ -27,13 +27,15 @@ jobs:
           print(f"Validated {len(files)} Python files.")
           PY
       - name: Test upload queue and settings
+        env:
+          PYTHONPATH: ${{ github.workspace }}/src
         run: python -m unittest discover -s tests -v
       - name: Check dashboard JavaScript
         run: |
           python - <<'PY'
           from pathlib import Path
           import re
-          html = Path("twitch_auto.html").read_text(encoding="utf-8")
+          html = Path("assets/twitch_auto.html").read_text(encoding="utf-8")
           scripts = re.findall(r"<script>(.*?)</script>", html, flags=re.S)
           if not scripts:
               raise SystemExit("No inline dashboard script found.")
@@ -51,10 +53,10 @@ jobs:
         shell: pwsh
         run: |
           $files = @(
-            "soe_app.py", "soe_bootstrap.py", "soe_paths.py",
-            "soe_twitch_auto_ingest.py", "soe_clip_factory.py",
-            "soe_youtube_uploader.py", "soe_youtube_analytics.py",
-            "soe_music_trends.py", "soe_learning.py", "soe_automation.py"
+            "src/soe_app.py", "src/soe_bootstrap.py", "src/soe_paths.py",
+            "src/soe_twitch_auto_ingest.py", "src/soe_clip_factory.py",
+            "src/soe_youtube_uploader.py", "src/soe_youtube_analytics.py",
+            "src/soe_music_trends.py", "src/soe_learning.py", "src/soe_automation.py"
           )
           foreach ($file in $files) {
             if (-not (Test-Path $file)) { throw "Missing release file: $file" }
@@ -65,7 +67,7 @@ jobs:
         run: |
           $required = @(
             "installer/SOE.iss", "THIRD_PARTY_NOTICES.txt",
-            "twitch_auto.html", "requirements.txt"
+            "assets/twitch_auto.html", "requirements.txt"
           )
           foreach ($file in $required) {
             if (-not (Test-Path $file -PathType Leaf)) {

@@ -15,7 +15,7 @@ A Windows-first, local-first AI clipping workspace for gaming creators — start
 [![Python](https://img.shields.io/badge/Python-3.11%2B-3776AB?logo=python&logoColor=white)](https://www.python.org/)
 [![Platform](https://img.shields.io/badge/platform-Windows-0078D4?logo=windows&logoColor=white)](#windows-installation)
 
-[**Install SOE**](https://raw.githubusercontent.com/imyako/soe-auto-clip/main/INSTALL_SOE.bat) · [**Latest Release**](https://github.com/imyako/soe-auto-clip/releases/latest) · [**Documentation**](docs/)
+[**Install SOE**](https://github.com/imyako/soe-auto-clip/releases/latest) · [**Latest Release**](https://github.com/imyako/soe-auto-clip/releases/latest) · [**Documentation**](docs/)
 
 </div>
 
@@ -67,7 +67,7 @@ Local GTA learning profile
        └──────────── improves future candidate ranking
 ```
 
-Audience-performance learning is a separate milestone: SOE must connect the creator's authorized YouTube Analytics data and reliably match metrics to individual outputs before using those metrics as training evidence.
+Audience-performance learning matches SOE output IDs to verified YouTube videos, imports the first full reporting day and seven-day reporting window, and uses bounded, cohort-backed ranking updates after at least five eligible clips are available.
 
 ## Windows installation
 
@@ -81,12 +81,15 @@ You do not need to install Python or FFmpeg separately. SOE keeps settings, cred
 
 The repository's source/developer workflow remains available below for contributors who prefer to run the Python scripts directly.
 
-### Run from a source checkout
+### Developer run from a source checkout
 
 ```powershell
-py -3 soe_setup.py
-.\START_SOE.bat
+py -3 -m pip install -r requirements.txt
+$env:PYTHONPATH = (Join-Path $PWD "src")
+py -3 src/soe_app.py
 ```
+
+The source checkout is for development. Normal Windows use is through the single installer above.
 
 ## Dashboard setup
 
@@ -108,41 +111,24 @@ The default workflow generates an original instrumental and can automatically up
 
 SOE uses two separate learning signals. Creator keep/reject feedback updates local style preferences. Audience-performance learning links each SOE output to a YouTube video, imports daily metrics for the first full day and first seven full reporting days, and compares clips within the local cohort. Audience adjustments remain off until at least five videos each have a complete seven-day report and at least 30 engaged views. Adjustments are bounded and sample-size weighted; missing metrics are never treated as zero. This updates ranking preferences, not the underlying language or vision model weights.
 
-See [SOE Clipping Skill](SOE_CLIPPING_SKILL.md) and [Learning Roadmap](docs/ROADMAP.md).
+See [SOE Clipping Skill](docs/SOE_CLIPPING_SKILL.md) and [Learning Roadmap](docs/ROADMAP.md).
 
 ## Project layout
 
 ```text
 soe-auto-clip/
-├── .github/                 # CI, releases, issue forms, Dependabot
-├── assets/                  # Repository branding
-├── docs/                    # Architecture, development, roadmap
-├── tests/                   # Automated tests
-├── installer/               # Single-file Windows installer recipe
-├── CHANGELOG.md
-├── CONTRIBUTING.md
-├── SECURITY.md
-├── soe_app.py                # Packaged Windows app entry point
-├── soe_bootstrap.py           # Verified automatic updater
-├── soe_paths.py               # Shared source/installed data paths
-├── soe_twitch_auto_ingest.py
-├── soe_clip_factory.py
-├── soe_learning.py
-├── soe_youtube_analytics.py
-├── soe_automation.py
-├── soe_music_trends.py
-├── soe_youtube_uploader.py
-├── soe_setup.py              # Source-development setup helper
-├── soe_updater.py            # Legacy ZIP updater for older installs
-├── twitch_auto.html
-├── THIRD_PARTY_NOTICES.txt
+├── .github/       # CI and automated Windows releases
+├── assets/        # Dashboard and product branding
+├── docs/          # Architecture, roadmap, development guide
+├── installer/     # Windows installer recipe
+├── src/           # SOE app, editor, automation and integrations
+├── tests/         # Automated tests
+├── README.md
 ├── requirements.txt
-├── START_SOE.bat
-├── INSTALL_SOE.bat
-└── INSTALL_SOE.ps1
+└── THIRD_PARTY_NOTICES.txt
 ```
 
-The Python modules remain visible in this repository as the auditable source project. Windows users install and launch the single SOE-Setup.exe; they do not need to open or run the source files individually.
+The root stays focused on the product. Implementation modules live under `src/`; the dashboard and product mark are under `assets/`; documentation and tests stay in their own folders. Windows users only need the single SOE-Setup.exe from Releases.
 
 ## Development & quality checks
 
@@ -164,7 +150,7 @@ SOE stores its working preferences, learning profile, tokens, queues, downloaded
 - [Architecture & data flow](docs/ARCHITECTURE.md)
 - [Development guide](docs/DEVELOPMENT.md)
 - [Product and engineering roadmap](docs/ROADMAP.md)
-- [GTA clipping skill](SOE_CLIPPING_SKILL.md)
+- [GTA clipping skill](docs/SOE_CLIPPING_SKILL.md)
 
 ## Contribution & project health
 

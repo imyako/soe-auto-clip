@@ -4,6 +4,11 @@ Notable user-facing changes are recorded here. Dates use UTC.
 
 ## Unreleased
 
+### Improved
+- Consolidated runtime modules under `src/` and moved the dashboard into `assets/`.
+- Replaced the old batch/PowerShell launchers in the public root with the single Windows installer workflow.
+- Kept the Releases page to the current automated build while preserving semantic-version releases.
+
 ### Added
 - Persistent automatic scouting settings, enabled by default.
 - Dashboard controls to pause/resume scheduled scans and choose a 1, 3, 6, 12, or 24-hour interval.

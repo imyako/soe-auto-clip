@@ -25,7 +25,7 @@ from soe_automation import (
     save_automation_settings,
 )
 
-from soe_paths import ROOT, TOOLS_ROOT
+from soe_paths import ROOT, SOURCE_ROOT, TOOLS_ROOT
 REVIEW_DIR = ROOT / "review_data"
 SETTINGS_FILE = REVIEW_DIR / "twitch_settings.json"
 AUTH_FILE = REVIEW_DIR / "twitch_auth.json"
@@ -945,7 +945,13 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self) -> None:
         parsed = urllib.parse.urlparse(self.path)
         if parsed.path == "/":
-            body = (ROOT / "twitch_auto.html").read_bytes()
+            dashboard_file = ROOT / "twitch_auto.html"
+            if not dashboard_file.is_file():
+                dashboard_file = SOURCE_ROOT / "assets" / "twitch_auto.html"
+            if not dashboard_file.is_file():
+                self.send_error(500, "SOE dashboard asset is missing.")
+                return
+            body = dashboard_file.read_bytes()
             self.send_response(200)
             self.send_header("Content-Type", "text/html; charset=utf-8")
             self.send_header("Content-Length", str(len(body)))
