@@ -12,7 +12,7 @@ import soe_twitch_auto_ingest as backend
 
 
 class DiscoveryTests(unittest.TestCase):
-    def test_source_filter_accepts_gameplay_highlights_and_reactions_but_skips_update_setup(self):
+    def test_source_filter_prioritizes_creator_reactions_not_gameplay_highlights(self):
         self.assertFalse(backend.is_editorial_source_candidate({
             "title": "GTA 6 Jason and Lucia are a couple",
             "description": "A story scene showing the new update.",
@@ -21,7 +21,7 @@ class DiscoveryTests(unittest.TestCase):
             "title": "GTA 6 Just Got a New Update",
             "description": "New story and gameplay footage.",
         }))
-        self.assertTrue(backend.is_editorial_source_candidate({
+        self.assertFalse(backend.is_editorial_source_candidate({
             "title": "GTA 6 best gameplay moments",
             "description": "A wild police chase and unexpected crash.",
         }))
