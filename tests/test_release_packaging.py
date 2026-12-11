@@ -7,11 +7,13 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 class ReleasePackagingTests(unittest.TestCase):
-    def test_pinned_deno_is_checksum_verified_for_both_platforms(self) -> None:
+    def test_pinned_deno_is_checksum_verified_for_windows_and_apple_silicon(self) -> None:
         workflow = (ROOT / ".github" / "workflows" / "release.yml").read_text(encoding="utf-8")
         self.assertIn('$denoVersion = "v2.9.9"', workflow)
         self.assertIn('DENO_VERSION="v2.9.9"', workflow)
-        self.assertIn("DENO_ARCH=\"aarch64\"", workflow)
+        self.assertIn('DENO_ARCH="aarch64"', workflow)
+        self.assertNotIn("deno-x86_64-apple-darwin", workflow)
+        self.assertNotIn('DENO_ARCH="x86_64"', workflow)
         self.assertIn('deno-$DENO_ARCH-apple-darwin', workflow)
         self.assertIn("deno-x86_64-pc-windows-msvc", workflow)
         self.assertIn('efdeb5d780faba02b4af2dddaaae6b360c188f97f0e43774df56e0240b7aeade', workflow)
@@ -85,7 +87,9 @@ class ReleasePackagingTests(unittest.TestCase):
         self.assertIn("gh release edit \"$CURRENT_TAG\" --repo \"$REPOSITORY\" --draft=false --latest", workflow)
         self.assertIn("SOE-Setup.exe", workflow)
         self.assertIn("SOE-macOS-arm64.zip", workflow)
-        self.assertIn("SOE-macOS-x64.zip", workflow)
+        self.assertNotIn("SOE-macOS-x64.zip", workflow)
+        self.assertNotIn("macos-15-intel", workflow)
+        self.assertIn("Apple Silicon macOS release", workflow)
 
     def test_macos_release_invokes_shared_bundled_youtube_smoke(self) -> None:
         workflow = (ROOT / ".github" / "workflows" / "release.yml").read_text(encoding="utf-8")
