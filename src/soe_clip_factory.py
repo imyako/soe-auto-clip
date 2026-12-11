@@ -710,6 +710,16 @@ def make_candidates(
             audio_score=audio_score
         ))
 
+    reaction_candidates = [
+        candidate for candidate in candidates
+        if "streamer_reaction" in candidate.style_tags
+    ]
+    if reaction_candidates:
+        # Do not fill the same source with generic gameplay windows when the
+        # transcript contains identifiable creator reactions. Fewer strong
+        # reaction moments are better than a full quota of gameplay-only clips.
+        candidates = reaction_candidates
+
     candidates.sort(key=lambda candidate: candidate.heuristic_score, reverse=True)
     # Keep AI review bounded even for multi-hour streams.
     return candidates[:120]
@@ -1556,20 +1566,31 @@ def process_twitch_clip(
             score = 16.0 if audio_score >= 6 or len(scene_times) >= 2 else 8.0
             reason = "short gameplay moment; audio/scene analysis"
 
-        reaction_score = 0.0
-        if reaction_context.get("kind") == "streamer_reaction":
+        detected_reaction = {"score": 0.0, "signals": []}
+        if transcript:
             try:
-                reaction_score = max(0.0, min(12.0, float(reaction_context.get("score") or 0.0)))
-            except (TypeError, ValueError):
-                reaction_score = 0.0
-            reaction_signals = reaction_context.get("signals") or []
+                from soe_live_stream import score_live_transcript
+                detected_reaction = score_live_transcript(transcript)
+            except Exception:
+                detected_reaction = {"score": 0.0, "signals": []}
+        try:
+            supplied_reaction_score = (
+                float(reaction_context.get("score") or 0.0)
+                if reaction_context.get("kind") == "streamer_reaction" else 0.0
+            )
+        except (TypeError, ValueError):
+            supplied_reaction_score = 0.0
+        reaction_score = max(float(detected_reaction.get("score") or 0.0), supplied_reaction_score)
+        has_reaction = reaction_score >= 2.4 or reaction_context.get("kind") == "streamer_reaction"
+        if has_reaction:
+            reaction_signals = reaction_context.get("signals") or detected_reaction.get("signals") or []
             reaction_label = ", ".join(str(value) for value in reaction_signals[:3]) or reaction_transcript[:90]
             reason = "streamer reaction: " + (reaction_label or "speech-confirmed reaction") + "; " + reason
             score += reaction_score * 2.5
 
         score = max(0.0, min(100.0, score + audio_score))
         tags = infer_style_tags(transcript, duration, len(scene_times))
-        if reaction_context.get("kind") == "streamer_reaction" and "streamer_reaction" not in tags:
+        if has_reaction and "streamer_reaction" not in tags:
             tags.append("streamer_reaction")
         candidate = Candidate(
             index=1,
