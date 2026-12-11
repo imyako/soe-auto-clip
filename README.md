@@ -39,7 +39,7 @@ SOE is a local-first clip discovery and editing application. It scouts public GT
 | **GTA 6 learning** | Combines creator feedback with verified per-video YouTube Analytics after a minimum sample threshold; adjustments stay local, bounded, and explainable. |
 | **Shorts music research** | Reads public YouTube Shorts chart data and recommends tracks by clip style. The licensed track is selected in YouTube's Shorts Audio Picker. |
 | **Publishing** | Supports user-authorized YouTube uploads through the official Data API when the selected music workflow permits it. |
-| **Native core** | Uses a bundled Rust engine for local media indexing, with a Python compatibility fallback. |
+| **Native core** | Uses a bundled Rust-first engine for media indexing, stream inspection, batched transcript scoring, and FFmpeg command orchestration. Python compatibility fallbacks and Python-only ML/platform integrations remain. |
 | **Local desktop app** | Opens in its own native window and includes an in-app video gallery for finished edits. |
 | **Safe updates** | Installs verified GitHub Releases while preserving user data and credentials. |
 
@@ -52,10 +52,10 @@ Public GTA sources
 Discovery & source ranking
        │
        ▼
-Rust Core ── local media indexing · file metadata
+Rust Core ── indexing · stream probing · candidate scoring · FFmpeg orchestration
        │
        ▼
-Python orchestration + AI integrations
+Python adapter + AI/platform integrations
        │
        ▼
 Local analysis ── transcript · audio · scene changes
@@ -87,7 +87,7 @@ Audience-performance learning matches SOE output IDs to verified YouTube videos,
 
 You do not need to install Python or FFmpeg separately. SOE uses the YaKo brand mark as its Windows and macOS application icon and in the app header. It opens in its own Windows desktop window (it does not require a normal browser tab). Settings, credentials, downloads, and working files stay under `%LOCALAPPDATA%\\YaKo\\SOE`; finished video exports are saved to `%USERPROFILE%\\Videos\\clips` so they appear in your Windows Videos library. App updates do not overwrite either location. The first transcription may download the selected Whisper model. A local Ollama installation is optional; SOE can continue without it.
 
-The Windows installer bundles the native SOE Core executable and desktop WebView integration. The Python layer automatically falls back to its compatible scanner if the native engine is unavailable. FFmpeg still performs media decoding and rendering; Rust handles local file indexing and metadata scans.
+The Windows installer bundles the native SOE Core executable and desktop WebView integration. The app uses Rust SOE Core first for file indexing, media inspection, and deterministic candidate scoring. Its Python adapter provides compatible fallbacks if the native command is unavailable or fails. FFmpeg still performs media decoding and rendering. Faster-Whisper, Ollama, and OAuth/platform APIs remain Python integrations until there is a practical native replacement.
 
 ### Developer run from a source checkout
 

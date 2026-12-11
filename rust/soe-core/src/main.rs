@@ -4,6 +4,8 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
 use std::process::Command;
+use std::io::{self, Read};
+use serde_json::{json, Value};
 
 #[derive(Debug)]
 struct MediaFile {
@@ -91,13 +93,149 @@ fn probe_media(path: &Path) -> Result<String, String> {
         .map_err(|error| format!("ffprobe returned non-UTF-8 JSON: {error}"))
 }
 
+
+fn score_transcript_candidate(candidate: &Value) -> Value {
+    const HOOK_TERMS: &[&str] = &[
+        "wait", "what", "bro", "look", "listen", "no way", "oh my god",
+        "are you serious", "that's crazy", "thats crazy", "insane",
+        "unbelievable", "i can't believe", "you won't believe", "watch this",
+        "how did", "why did", "secret", "finally", "never", "every time",
+        "actually", "caught", "exposed", "failed", "clutch", "craziest", "wild",
+    ];
+    const PAYOFF_TERMS: &[&str] = &[
+        "because", "but then", "until", "turns out", "so i", "and then",
+        "the reason", "that's why", "thats why", "it worked", "he said",
+        "she said", "i realized", "we found", "and suddenly",
+    ];
+
+    let id = candidate.get("id").and_then(Value::as_u64).unwrap_or(0);
+    let transcript = candidate.get("transcript").and_then(Value::as_str).unwrap_or("");
+    let lower = transcript.split_whitespace().collect::<Vec<_>>().join(" ").to_lowercase();
+    let duration = candidate.get("duration").and_then(Value::as_f64).unwrap_or(1.0).max(1.0);
+    let scene_changes = candidate.get("scene_changes").and_then(Value::as_u64).unwrap_or(0) as f64;
+    let words: Vec<&str> = lower
+        .split(|character: char| {
+            !(character.is_alphanumeric() || character == '_' || character == '\'')
+        })
+        .filter(|word| !word.is_empty())
+        .collect();
+    let count = words.len();
+
+    if count < 12 {
+        return json!({"id": id, "score": 0.0, "reason": "Too little dialogue"});
+    }
+
+    let rate = count as f64 / duration * 60.0;
+    let mut score = 35.0_f64;
+    let mut reasons: Vec<&str> = Vec::new();
+    let hook_hits = HOOK_TERMS.iter().filter(|term| lower.contains(**term)).count();
+    let payoff_hits = PAYOFF_TERMS.iter().filter(|term| lower.contains(**term)).count();
+    let questions = lower.matches('?').count();
+    let exclamations = lower.matches('!').count();
+    let second_person = words.iter().filter(|word| {
+        matches!(**word, "you" | "your" | "you're" | "youre")
+    }).count();
+    let unique_words = words.iter().copied().collect::<std::collections::HashSet<_>>().len();
+    let repeated_ratio = unique_words as f64 / count.max(1) as f64;
+
+    if hook_hits > 0 {
+        score += (7.0 + 3.0 * hook_hits.saturating_sub(1) as f64).min(20.0);
+        reasons.push("strong hook language");
+    }
+    if payoff_hits > 0 {
+        score += (5.0 + 2.0 * payoff_hits.saturating_sub(1) as f64).min(12.0);
+        reasons.push("story/payoff language");
+    }
+    if questions > 0 {
+        score += (questions as f64 * 3.0).min(8.0);
+        reasons.push("curiosity/questions");
+    }
+    if exclamations > 0 {
+        score += (exclamations as f64 * 1.5).min(5.0);
+        reasons.push("high-energy phrasing");
+    }
+    if second_person >= 3 {
+        score += 4.0;
+        reasons.push("direct audience address");
+    }
+    if (85.0..=190.0).contains(&rate) {
+        score += 12.0;
+        reasons.push("lively speech pace");
+    } else if (60.0..85.0).contains(&rate) || (190.0..=220.0).contains(&rate) {
+        score += 6.0;
+    } else if rate < 45.0 {
+        score -= 8.0;
+    }
+    if count >= 55 { score += 5.0; }
+    if count > 150 { score -= 5.0; }
+    if repeated_ratio > 0.88 { score -= 5.0; }
+    if ["and ", "but ", "so ", "because ", "then ", "uh ", "um "]
+        .iter().any(|prefix| lower.starts_with(prefix))
+    {
+        score -= 5.0;
+    }
+    if scene_changes > 0.0 {
+        score += (scene_changes * 1.2).min(6.0);
+        reasons.push("visual scene changes");
+    }
+
+    let score = score.clamp(0.0, 100.0);
+    let reason = if reasons.is_empty() {
+        "dialogue density and pacing".to_string()
+    } else {
+        reasons.join(", ")
+    };
+    json!({"id": id, "score": score, "reason": reason})
+}
+
+fn score_candidates(input: &Value) -> Result<Value, String> {
+    let candidates = input.as_array()
+        .ok_or_else(|| "score-candidates expects a JSON array on standard input".to_string())?;
+    let results = candidates.iter().map(score_transcript_candidate).collect::<Vec<_>>();
+    Ok(Value::Array(results))
+}
+
+fn read_json_stdin() -> Result<Value, String> {
+    let mut input = String::new();
+    io::stdin().read_to_string(&mut input)
+        .map_err(|error| format!("could not read score-candidates input: {error}"))?;
+    serde_json::from_str(&input)
+        .map_err(|error| format!("invalid score-candidates JSON: {error}"))
+}
+
+
+fn run_ffmpeg(input: &Value) -> Result<Value, String> {
+    let args = input.get("args").and_then(Value::as_array)
+        .ok_or_else(|| "run-ffmpeg expects an args array".to_string())?;
+    let mut command = Command::new("ffmpeg");
+    for argument in args {
+        let value = argument.as_str()
+            .ok_or_else(|| "run-ffmpeg arguments must all be strings".to_string())?;
+        command.arg(value);
+    }
+    if let Some(directory) = input.get("cwd").and_then(Value::as_str) {
+        let path = Path::new(directory);
+        if !path.is_dir() {
+            return Err(format!("FFmpeg working directory does not exist: {}", path.display()));
+        }
+        command.current_dir(path);
+    }
+    let output = command.output()
+        .map_err(|error| format!("could not launch bundled FFmpeg: {error}"))?;
+    Ok(json!({
+        "returncode": output.status.code().unwrap_or(1),
+        "stdout": String::from_utf8_lossy(&output.stdout),
+        "stderr": String::from_utf8_lossy(&output.stderr),
+    }))
+}
+
 fn run() -> Result<(), String> {
     let mut arguments = env::args_os().skip(1);
     let command = arguments.next().ok_or_else(||
-        "usage: soe-core --version | scan-files <directory> <extension...> | probe-media <file>".to_string())?;
+        "usage: soe-core --version | scan-files <directory> <extension...> | probe-media <file> | score-candidates (JSON on stdin) | run-ffmpeg (JSON on stdin)".to_string())?;
 
     if command == OsStr::new("--version") {
-        println!("{{\"engine\":\"SOE Core\",\"version\":\"0.2.0\"}}");
+        println!("{{\"engine\":\"SOE Core\",\"version\":\"0.3.0\"}}");
         return Ok(());
     }
     if command == OsStr::new("probe-media") {
@@ -107,8 +245,20 @@ fn run() -> Result<(), String> {
         print!("{json}");
         return Ok(());
     }
+    if command == OsStr::new("score-candidates") {
+        let input = read_json_stdin()?;
+        let result = score_candidates(&input)?;
+        println!("{result}");
+        return Ok(());
+    }
+    if command == OsStr::new("run-ffmpeg") {
+        let input = read_json_stdin()?;
+        let result = run_ffmpeg(&input)?;
+        println!("{result}");
+        return Ok(());
+    }
     if command != OsStr::new("scan-files") {
-        return Err("unknown command; expected scan-files, probe-media, or --version".to_string());
+        return Err("unknown command; expected scan-files, probe-media, score-candidates, run-ffmpeg, or --version".to_string());
     }
 
     let directory = arguments.next().map(PathBuf::from)
@@ -134,7 +284,7 @@ fn main() {
 
 #[cfg(test)]
 mod tests {
-    use super::{probe_media, scan_media_files};
+    use super::{probe_media, run_ffmpeg, scan_media_files, score_candidates};
     use std::fs;
     use std::path::PathBuf;
     use std::time::{SystemTime, UNIX_EPOCH};
@@ -144,6 +294,47 @@ mod tests {
         let path = std::env::temp_dir().join(format!("soe-core-test-{}-{nonce}", std::process::id()));
         fs::create_dir_all(&path).unwrap();
         path
+    }
+
+
+
+    #[test]
+    fn run_ffmpeg_rejects_non_string_arguments() {
+        let input = serde_json::json!({"args": ["-version", 5]});
+        assert!(run_ffmpeg(&input).unwrap_err().contains("arguments must all be strings"));
+    }
+
+    #[test]
+    fn score_candidates_ranks_twelve_word_story_transcript() {
+        let input = serde_json::json!([{
+            "id": 7,
+            "duration": 10.0,
+            "scene_changes": 2,
+            "transcript": "Bro wait what happened? We found the secret and then everything changed!"
+        }]);
+        let results = score_candidates(&input).unwrap();
+        assert_eq!(results[0]["id"], 7);
+        assert!(results[0]["score"].as_f64().unwrap() > 35.0);
+        assert!(results[0]["reason"].as_str().unwrap().contains("strong hook language"));
+    }
+
+    #[test]
+    fn score_candidates_marks_short_transcripts_as_insufficient() {
+        let input = serde_json::json!([{
+            "id": 2,
+            "duration": 30.0,
+            "scene_changes": 0,
+            "transcript": "No way bro"
+        }]);
+        let results = score_candidates(&input).unwrap();
+        assert_eq!(results[0]["score"], 0.0);
+        assert_eq!(results[0]["reason"], "Too little dialogue");
+    }
+
+    #[test]
+    fn score_candidates_rejects_non_array_input() {
+        let input = serde_json::json!({"id": 1});
+        assert!(score_candidates(&input).is_err());
     }
 
     #[test]

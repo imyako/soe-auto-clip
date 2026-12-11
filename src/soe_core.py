@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -160,6 +161,176 @@ def probe_media(path: str | Path) -> dict[str, Any]:
         return details
     except (OSError, subprocess.SubprocessError, json.JSONDecodeError, TypeError, ValueError) as exc:
         raise RuntimeError(f"Could not validate rendered media: {exc}") from exc
+
+
+
+_HOOK_TERMS = (
+    "wait", "what", "bro", "look", "listen", "no way", "oh my god",
+    "are you serious", "that's crazy", "thats crazy", "insane", "unbelievable",
+    "i can't believe", "you won't believe", "watch this", "how did", "why did",
+    "secret", "finally", "never", "every time", "actually", "caught", "exposed",
+    "failed", "clutch", "craziest", "wild",
+)
+_PAYOFF_TERMS = (
+    "because", "but then", "until", "turns out", "so i", "and then",
+    "the reason", "that's why", "thats why", "it worked", "he said", "she said",
+    "i realized", "we found", "and suddenly",
+)
+_FILLER_OPENERS = ("and ", "but ", "so ", "because ", "then ", "uh ", "um ")
+
+
+def _python_score_candidate(candidate: dict[str, Any]) -> dict[str, Any]:
+    """Deterministic compatibility scorer used only when the Rust core fails."""
+    candidate_id = candidate.get("id", 0)
+    transcript = candidate.get("transcript", "")
+    lower = re.sub(r"\s+", " ", str(transcript).lower()).strip()
+    words = re.findall(r"\b[\w']+\b", lower)
+    count = len(words)
+    if count < 12:
+        return {"id": candidate_id, "score": 0.0, "reason": "Too little dialogue"}
+
+    try:
+        duration = max(float(candidate.get("duration", 1.0)), 1.0)
+    except (TypeError, ValueError):
+        duration = 1.0
+    try:
+        scene_changes = max(0, int(candidate.get("scene_changes", 0)))
+    except (TypeError, ValueError):
+        scene_changes = 0
+
+    rate = count / duration * 60.0
+    score = 35.0
+    reasons: list[str] = []
+    hook_hits = sum(term in lower for term in _HOOK_TERMS)
+    payoff_hits = sum(term in lower for term in _PAYOFF_TERMS)
+    questions = lower.count("?")
+    exclamations = lower.count("!")
+    second_person = sum(word in {"you", "your", "you're", "youre"} for word in words)
+    repeated = len(set(words)) / max(count, 1)
+
+    if hook_hits:
+        score += min(20, 7 + 3 * (hook_hits - 1))
+        reasons.append("strong hook language")
+    if payoff_hits:
+        score += min(12, 5 + 2 * (payoff_hits - 1))
+        reasons.append("story/payoff language")
+    if questions:
+        score += min(8, questions * 3)
+        reasons.append("curiosity/questions")
+    if exclamations:
+        score += min(5, exclamations * 1.5)
+        reasons.append("high-energy phrasing")
+    if second_person >= 3:
+        score += 4
+        reasons.append("direct audience address")
+    if 85 <= rate <= 190:
+        score += 12
+        reasons.append("lively speech pace")
+    elif 60 <= rate < 85 or 190 < rate <= 220:
+        score += 6
+    elif rate < 45:
+        score -= 8
+    if count >= 55:
+        score += 5
+    if count > 150:
+        score -= 5
+    if repeated > 0.88:
+        score -= 5
+    if lower.startswith(_FILLER_OPENERS):
+        score -= 5
+    if scene_changes:
+        score += min(6, scene_changes * 1.2)
+        reasons.append("visual scene changes")
+
+    return {
+        "id": candidate_id,
+        "score": round(max(0.0, min(100.0, score)), 6),
+        "reason": ", ".join(reasons) if reasons else "dialogue density and pacing",
+    }
+
+
+def score_candidates(candidates: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Score a batch in Rust first; use the matching Python implementation on failure."""
+    if not candidates:
+        return []
+    payload = json.dumps(candidates, ensure_ascii=False)
+    executable = _engine_executable()
+    if executable is not None:
+        try:
+            result = subprocess.run(
+                [str(executable), "score-candidates"],
+                input=payload, check=True, capture_output=True, text=True,
+                encoding="utf-8", errors="replace", timeout=30,
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0) if os.name == "nt" else 0,
+            )
+            scored = json.loads(result.stdout)
+            expected_ids = [candidate.get("id", 0) for candidate in candidates]
+            actual_ids = (
+                [row.get("id") for row in scored]
+                if isinstance(scored, list) and all(isinstance(row, dict) for row in scored)
+                else []
+            )
+            if (
+                isinstance(scored, list)
+                and len(scored) == len(candidates)
+                and actual_ids == expected_ids
+                and all(
+                    isinstance(row, dict)
+                    and isinstance(row.get("score"), (int, float))
+                    and 0.0 <= float(row["score"]) <= 100.0
+                    and isinstance(row.get("reason"), str)
+                    for row in scored
+                )
+            ):
+                return scored
+        except (OSError, subprocess.SubprocessError, json.JSONDecodeError, TypeError, ValueError):
+            pass
+    return [_python_score_candidate(candidate) for candidate in candidates]
+
+
+
+def run_ffmpeg_command(
+    command: Iterable[str],
+    cwd: str | Path | None = None,
+) -> subprocess.CompletedProcess[str]:
+    """Execute FFmpeg through Rust SOE Core first, with a Python subprocess fallback."""
+    args = [str(part) for part in command]
+    if not args:
+        raise ValueError("FFmpeg command cannot be empty.")
+    executable_name = Path(args[0]).name.casefold()
+    if executable_name in {"ffmpeg", "ffmpeg.exe"}:
+        native = _engine_executable()
+        if native is not None:
+            payload = {
+                "args": args[1:],
+                "cwd": str(Path(cwd).expanduser().resolve()) if cwd else None,
+            }
+            try:
+                result = subprocess.run(
+                    [str(native), "run-ffmpeg"],
+                    input=json.dumps(payload, ensure_ascii=False),
+                    capture_output=True, text=True,
+                    encoding="utf-8", errors="replace", timeout=None,
+                    creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0) if os.name == "nt" else 0,
+                )
+                if result.returncode == 0:
+                    details = json.loads(result.stdout)
+                    returncode = int(details["returncode"])
+                    stdout = str(details.get("stdout") or "")
+                    stderr = str(details.get("stderr") or "")
+                    return subprocess.CompletedProcess(args, returncode, stdout, stderr)
+            except (
+                OSError, subprocess.SubprocessError, json.JSONDecodeError,
+                KeyError, TypeError, ValueError,
+            ):
+                pass
+
+    options = {"creationflags": getattr(subprocess, "CREATE_NO_WINDOW", 0)} if os.name == "nt" else {}
+    return subprocess.run(
+        args, cwd=str(cwd) if cwd else None,
+        capture_output=True, text=True, encoding="utf-8", errors="replace",
+        check=False, **options
+    )
 
 
 def engine_backend() -> str:

@@ -21,7 +21,7 @@ WHISPER_MODEL = "small"
 DEFAULT_CLIP_SECONDS = 45
 DEFAULT_CLIP_COUNT = 3
 from soe_paths import CLIPS_ROOT, ROOT, TOOLS_ROOT
-from soe_core import probe_media, scan_media_files
+from soe_core import probe_media, run_ffmpeg_command, scan_media_files, score_candidates
 
 OUTPUT_ROOT = CLIPS_ROOT
 MUSIC_ROOT = ROOT / "music"
@@ -97,31 +97,30 @@ def resolve_music_bed(
     return track, style, "generated_original"
 
 def run_checked(args: list[str], cwd: Path | None = None) -> subprocess.CompletedProcess:
-    options = {"creationflags": getattr(subprocess, "CREATE_NO_WINDOW", 0)} if os.name == "nt" else {}
-    return subprocess.run(
-        args, cwd=str(cwd) if cwd else None,
-        capture_output=True, text=True, encoding="utf-8", errors="replace",
-        check=True, **options
-    )
+    result = run_ffmpeg_command(args, cwd)
+    if result.returncode:
+        raise subprocess.CalledProcessError(
+            result.returncode, args, output=result.stdout, stderr=result.stderr
+        )
+    return result
 
 
 def ffprobe_duration(video: Path) -> float:
-    result = run_checked([
-        "ffprobe", "-v", "error", "-show_entries", "format=duration",
-        "-of", "default=noprint_wrappers=1:nokey=1", str(video)
-    ])
-    return float(result.stdout.strip())
-
+    """Read duration through the Rust core; Python FFprobe is the fallback."""
+    details = probe_media(video)
+    try:
+        return float(details.get("format", {}).get("duration"))
+    except (AttributeError, TypeError, ValueError) as exc:
+        raise RuntimeError(f"SOE could not read media duration for {video.name}: {exc}") from exc
 
 
 def has_audio_stream(video: Path) -> bool:
-    result = run_checked([
-        "ffprobe", "-v", "error", "-select_streams", "a:0",
-        "-show_entries", "stream=index", "-of", "csv=p=0", str(video)
-    ])
-    return bool(result.stdout.strip())
-
-
+    """Inspect audio through Rust; the shared bridge falls back to Python FFprobe."""
+    details = probe_media(video)
+    return any(
+        isinstance(stream, dict) and stream.get("codec_type") == "audio"
+        for stream in details.get("streams", [])
+    )
 def configured_music_mode() -> str:
     """shorts_library keeps the exported clip ready for YouTube's official sound picker."""
     try:
@@ -446,61 +445,14 @@ def scene_boundaries(video: Path) -> list[float]:
 
 
 def score_transcript(text: str, duration: float, scene_changes: int) -> tuple[float, str]:
-    lower = re.sub(r"\s+", " ", text.lower()).strip()
-    words = re.findall(r"\b[\w']+\b", lower)
-    count = len(words)
-    if not lower or count < 12:
-        return 0.0, "Too little dialogue"
-
-    rate = count / max(duration, 1) * 60.0
-    score = 35.0
-    reasons: list[str] = []
-
-    hook_hits = [term for term in HOOK_TERMS if term in lower]
-    payoff_hits = [term for term in PAYOFF_TERMS if term in lower]
-    questions = lower.count("?")
-    exclamations = lower.count("!")
-    second_person = sum(1 for w in words if w in {"you", "your", "you're", "youre"})
-    repeated = len(set(words)) / max(count, 1)
-
-    if hook_hits:
-        score += min(20, 7 + 3 * (len(hook_hits) - 1))
-        reasons.append("strong hook language")
-    if payoff_hits:
-        score += min(12, 5 + 2 * (len(payoff_hits) - 1))
-        reasons.append("story/payoff language")
-    if questions:
-        score += min(8, questions * 3)
-        reasons.append("curiosity/questions")
-    if exclamations:
-        score += min(5, exclamations * 1.5)
-        reasons.append("high-energy phrasing")
-    if second_person >= 3:
-        score += 4
-        reasons.append("direct audience address")
-    if 85 <= rate <= 190:
-        score += 12
-        reasons.append("lively speech pace")
-    elif 60 <= rate < 85 or 190 < rate <= 220:
-        score += 6
-    elif rate < 45:
-        score -= 8
-    if count >= 55:
-        score += 5
-    if count > 150:
-        score -= 5
-    if repeated > 0.88:
-        score -= 5
-    if lower.startswith(FILLER_OPENERS):
-        score -= 5
-    if scene_changes:
-        score += min(6, scene_changes * 1.2)
-        reasons.append("visual scene changes")
-
-    score = max(0.0, min(100.0, score))
-    return score, ", ".join(reasons) if reasons else "dialogue density and pacing"
-
-
+    """Use the native Rust scorer, falling back to the equivalent Python scorer."""
+    result = score_candidates([{
+        "id": 1,
+        "transcript": text,
+        "duration": duration,
+        "scene_changes": scene_changes,
+    }])[0]
+    return float(result["score"]), str(result["reason"])
 
 def infer_style_tags(text: str, duration: float, scene_changes: int) -> list[str]:
     lower = text.lower()
@@ -610,15 +562,43 @@ def make_candidates(
     if duration - clip_seconds not in start_times:
         start_times.append(int(duration - clip_seconds))
 
-    candidates: list[Candidate] = []
-    for start in start_times:
+    windows: list[dict[str, Any]] = []
+    scoring_inputs: list[dict[str, Any]] = []
+    for window_id, start in enumerate(start_times, 1):
         end = min(duration, start + clip_seconds)
-        spoken = [s for s in segments if s.end > start and s.start < end]
-        transcript = " ".join(s.text for s in spoken).strip()
-        cuts = sum(1 for t in scene_times if start < t < end)
+        spoken = [segment for segment in segments if segment.end > start and segment.start < end]
+        transcript = " ".join(segment.text for segment in spoken).strip()
+        cuts = sum(1 for timestamp in scene_times if start < timestamp < end)
         audio_score = score_audio_window(audio_profile or {}, start, end)
+        windows.append({
+            "id": window_id,
+            "start": float(start),
+            "end": float(end),
+            "transcript": transcript,
+            "scene_changes": cuts,
+            "audio_score": audio_score,
+        })
         if transcript:
-            score, reason = score_transcript(transcript, end - start, cuts)
+            scoring_inputs.append({
+                "id": window_id,
+                "transcript": transcript,
+                "duration": end - start,
+                "scene_changes": cuts,
+            })
+
+    # One native call scores every spoken window; the core performs the batch.
+    score_rows = score_candidates(scoring_inputs)
+    scores_by_id = {int(row.get("id", -1)): row for row in score_rows}
+
+    candidates: list[Candidate] = []
+    for window in windows:
+        transcript = str(window["transcript"])
+        cuts = int(window["scene_changes"])
+        audio_score = float(window["audio_score"])
+        if transcript:
+            scored = scores_by_id.get(int(window["id"]), {})
+            score = float(scored.get("score", 0.0))
+            reason = str(scored.get("reason", "native transcript scoring unavailable"))
         else:
             # Gameplay-only windows can still qualify through audio peaks and scene changes.
             score = 18.0 if (audio_score >= 7 or cuts >= 4) else 0.0
@@ -630,18 +610,18 @@ def make_candidates(
             continue
         candidates.append(Candidate(
             index=len(candidates) + 1,
-            start=float(start),
-            end=float(end),
+            start=float(window["start"]),
+            end=float(window["end"]),
             heuristic_score=round(score, 1),
             ai_score=None,
             final_score=round(score, 1),
             reason=reason,
             transcript=transcript,
-            style_tags=infer_style_tags(transcript, end - start, cuts),
+            style_tags=infer_style_tags(transcript, float(window["end"]) - float(window["start"]), cuts),
             audio_score=audio_score
         ))
 
-    candidates.sort(key=lambda c: c.heuristic_score, reverse=True)
+    candidates.sort(key=lambda candidate: candidate.heuristic_score, reverse=True)
     # Keep AI review bounded even for multi-hour streams.
     return candidates[:120]
 
