@@ -14,6 +14,7 @@ from soe_clip_factory import (  # noqa: E402
     build_technical_qa_record,
     build_vertical_video_filter,
     source_segment_fingerprint,
+    VERTICAL_EDIT_LAYOUT,
 )
 
 
@@ -26,9 +27,8 @@ class RenderTechnicalQATests(unittest.TestCase):
         self.assertNotIn("gblur", filters)
         self.assertNotIn("split=2", filters)
         self.assertNotIn("overlay=", filters)
-        recipe_layout = "single_source_center_crop_full_frame"
-        self.assertNotIn("blurred", recipe_layout)
-        self.assertEqual(recipe_layout, "single_source_center_crop_full_frame")
+        self.assertEqual(VERTICAL_EDIT_LAYOUT, "single_source_center_crop_full_frame")
+        self.assertNotIn("blurred", VERTICAL_EDIT_LAYOUT)
 
     def test_vertical_editor_can_preserve_source_burned_captions(self) -> None:
         filters = build_vertical_video_filter("clip_01.ass", burn_captions=False)

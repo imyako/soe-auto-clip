@@ -6,6 +6,7 @@ import os
 import re
 import subprocess
 import sys
+import urllib.parse
 from pathlib import Path
 from typing import Any
 
@@ -80,6 +81,29 @@ def append_github_summary(message: str) -> None:
         print(f"Could not append GitHub Actions summary: {exc}", file=sys.stderr)
 
 
+def build_smoke_command(yt_dlp: Path, deno: Path) -> list[str]:
+    search_url = "https://www.youtube.com/results?" + urllib.parse.urlencode({
+        "search_query": "GTA 6 gameplay",
+        "sp": "EgIIAw==",
+    })
+    return [
+        str(yt_dlp),
+        "--js-runtimes",
+        f"deno:{deno}",
+        "--skip-download",
+        "--dump-single-json",
+        "--quiet",
+        "--no-progress",
+        "--extractor-args",
+        "youtube:approximate_date",
+        "--playlist-items",
+        "1:3",
+        "--socket-timeout",
+        "12",
+        search_url,
+    ]
+
+
 def run_smoke(yt_dlp: Path, deno: Path) -> int:
     for label, executable in (("yt-dlp", yt_dlp), ("Deno", deno)):
         if not executable.is_file():
@@ -107,19 +131,7 @@ def run_smoke(yt_dlp: Path, deno: Path) -> int:
             return 1
         print(f"{label}: {(version.stdout or '').strip()[:120]}")
 
-    command = [
-        str(yt_dlp),
-        "--js-runtimes",
-        f"deno:{deno}",
-        "--skip-download",
-        "--dump-single-json",
-        "--quiet",
-        "--no-progress",
-        "--no-playlist",
-        "--socket-timeout",
-        "20",
-        "ytsearch3:GTA 6 gameplay",
-    ]
+    command = build_smoke_command(yt_dlp, deno)
     try:
         result = subprocess.run(
             command,

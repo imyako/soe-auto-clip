@@ -25,6 +25,7 @@ from soe_paths import CLIPS_ROOT, ROOT, TOOLS_ROOT
 from soe_core import audio_profile, build_candidate_windows, probe_media, run_ffmpeg_command, scan_media_files, score_candidates
 
 OUTPUT_ROOT = CLIPS_ROOT
+VERTICAL_EDIT_LAYOUT = "single_source_center_crop_full_frame"
 MUSIC_ROOT = ROOT / "music"
 MUSIC_EXTENSIONS = {".mp3", ".wav", ".m4a", ".aac", ".flac", ".ogg"}
 INBOX_ROOT = ROOT / "inbox"
@@ -1212,7 +1213,7 @@ def export_clip(video: Path, clip: Candidate, words: list[dict[str, Any]], index
         "source_start_seconds": round(clip.start, 3),
         "source_end_seconds": round(clip.end, 3),
         "canvas": {"width": 1080, "height": 1920, "aspect_ratio": "9:16"},
-        "layout": "single_source_center_crop_full_frame",
+        "layout": VERTICAL_EDIT_LAYOUT,
         "crop_mode": "center_crop",
         "video_layers": 1,
         "blurred_background": False,
