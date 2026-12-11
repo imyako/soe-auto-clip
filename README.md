@@ -118,6 +118,7 @@ soe-auto-clip/
 ├── assets/                  # Repository branding
 ├── docs/                    # Architecture, development, roadmap
 ├── tests/                   # Automated tests
+├── installer/               # Single-file Windows installer recipe
 ├── CHANGELOG.md
 ├── CONTRIBUTING.md
 ├── SECURITY.md
@@ -131,16 +132,17 @@ soe-auto-clip/
 ├── soe_automation.py
 ├── soe_music_trends.py
 ├── soe_youtube_uploader.py
-├── soe_setup.py
-├── soe_updater.py
+├── soe_setup.py              # Source-development setup helper
+├── soe_updater.py            # Legacy ZIP updater for older installs
 ├── twitch_auto.html
+├── THIRD_PARTY_NOTICES.txt
 ├── requirements.txt
 ├── START_SOE.bat
 ├── INSTALL_SOE.bat
 └── INSTALL_SOE.ps1
 ```
 
-The main runtime scripts remain at the repository root because the Windows launcher, updater, and release package currently expect those paths. Documentation, tests, assets, and automation are grouped into dedicated folders.
+The Python modules remain visible in this repository as the auditable source project. Windows users install and launch the single SOE-Setup.exe; they do not need to open or run the source files individually.
 
 ## Development & quality checks
 
@@ -149,9 +151,9 @@ py -3 -m pip install -r requirements.txt
 py -3 -m unittest discover -s tests -v
 ```
 
-GitHub Actions checks Python compilation, runs the test suite, validates dashboard JavaScript, compiles Windows runtime files, parses the PowerShell installer, and builds/verifies the Windows update archive. Successful main-branch CI runs trigger a rolling stable release.
+GitHub Actions checks Python compilation, runs the test suite, validates dashboard JavaScript, verifies the Windows installer inputs, builds SOE.exe and SOE-Updater.exe, bundles FFmpeg/FFprobe/yt-dlp, and publishes a checksum-verified SOE-Setup.exe. Successful main-branch CI runs trigger a release; older stable releases are removed so the Releases page retains one current download.
 
-Before calling a build production-ready, still perform an end-to-end test on a real Windows machine: first launch, FFmpeg detection, a permitted source download, a successful rendered clip, OAuth sign-in, and the Shorts Audio Picker handoff.
+The first Windows installer build still needs a real-machine smoke test: first launch, bundled FFmpeg DLL loading, model download, a permitted source download, successful rendering, OAuth sign-in, automatic upload, and the optional Shorts Audio Picker handoff.
 
 ## Privacy & local data
 
