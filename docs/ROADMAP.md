@@ -21,6 +21,9 @@
 - [x] Default to generated original music and automatic authorized upload; retain official Shorts music as an optional manual exception.
 
 ## P0 — Reliability before more features
+- [x] Optional Upload-Post adapter with OS-vault API-key storage, durable request identity, idempotent submission, and explicit async status reconciliation.
+- [x] Live Twitch rolling speech transcription and reaction-phrase signals, isolated from the capture worker.
+- [x] Candidate quality threshold based on the current score distribution; clip count is now a maximum, not a quota.
 
 - [ ] Complete end-to-end Windows and macOS editing tests with representative permitted GTA 6 sources.
 - [ ] Verify live YouTube source discovery on physical Windows/macOS machines; hosted CI receives YouTube anti-bot challenges.

@@ -68,6 +68,28 @@ def normalize_twitch_channel(value: str) -> tuple[str, str]:
     return channel, f"https://www.twitch.tv/{channel}"
 
 
+
+LIVE_REACTION_PHRASES = (
+    "no way", "oh my god", "are you serious", "i can't believe",
+    "i cannot believe", "what just happened", "that's insane", "thats insane",
+    "holy crap", "holy shit", "let's go", "lets go", "we did it",
+    "watch out", "got him", "clutch", "that was close", "one hp",
+    "no no no", "what the hell", "what the heck",
+)
+
+
+def score_live_transcript(text: str) -> dict[str, Any]:
+    """Score short live speech for clear reaction / payoff language."""
+    normalized = re.sub(r"\s+", " ", str(text or "").lower()).strip()
+    matches = [phrase for phrase in LIVE_REACTION_PHRASES if phrase in normalized]
+    score = len(matches) * 2.4
+    if normalized.count("!") >= 2:
+        score += 0.8
+    if len(normalized.split()) >= 4 and normalized.endswith("?"):
+        score += 0.4
+    return {"score": round(score, 2), "signals": matches[:3]}
+
+
 def audio_level_db(pcm: bytes) -> float:
     """RMS level of little-endian 16-bit mono PCM, expressed in dBFS."""
     usable = len(pcm) - (len(pcm) % 2)
@@ -326,6 +348,13 @@ class LiveTwitchSession:
         self._last_clip_at: float | None = None
         self._last_clip_error = ""
         self._last_trigger_at = -999.0
+        self._speech_queue: queue.Queue[dict[str, Any] | None] = queue.Queue(maxsize=6)
+        self._speech_thread: threading.Thread | None = None
+        self._speech_pending = bytearray()
+        self._speech_chunk_seconds = 12
+        self._transcript_events: deque[dict[str, Any]] = deque(maxlen=120)
+        self._transcription_error = ""
+        self._transcription_model = "base (CPU int8)"
 
     def start(self) -> None:
         with self._lock:
@@ -348,6 +377,10 @@ class LiveTwitchSession:
             target=self._chat_worker, daemon=True, name=f"SOE-live-chat-{self.session_id}"
         )
         self._clip_thread.start()
+        self._speech_thread = threading.Thread(
+            target=self._transcription_worker, daemon=True, name=f"SOE-live-speech-{self.session_id}"
+        )
+        self._speech_thread.start()
         self._chat_thread.start()
         self._ingest_thread.start()
 
@@ -402,6 +435,10 @@ class LiveTwitchSession:
                 "last_trigger": self._last_trigger,
                 "last_clip_at": self._last_clip_at,
                 "last_clip_error": self._last_clip_error,
+                "transcription_model": self._transcription_model,
+                "transcription_error": self._transcription_error,
+                "transcript_segments": len(self._transcript_events),
+                "last_transcript": str(self._transcript_events[-1]["text"])[:220] if self._transcript_events else "",
                 "error": self._error,
                 "log_file": str(self.log_path) if self.log_path.exists() else "",
             }
@@ -527,6 +564,26 @@ class LiveTwitchSession:
         finally:
             self._stop.set()
             self._ingest_done.set()
+            if self._speech_pending:
+                pending = bytes(self._speech_pending)
+                self._speech_pending.clear()
+                if len(pending) >= SAMPLE_RATE * 2:
+                    try:
+                        self._speech_queue.put_nowait({
+                            "pcm": pending,
+                            "start_second": max(0.0, self._samples / SAMPLE_RATE - len(pending) / (SAMPLE_RATE * 2)),
+                        })
+                    except queue.Full:
+                        pass
+            try:
+                self._speech_queue.put_nowait(None)
+            except queue.Full:
+                try:
+                    self._speech_queue.get_nowait()
+                    self._speech_queue.task_done()
+                except queue.Empty:
+                    pass
+                self._speech_queue.put_nowait(None)
             self._clip_queue.put(None)
             with self._lock:
                 if self._state == "stopping" or self._stop.is_set():
@@ -537,13 +594,93 @@ class LiveTwitchSession:
                     self._message = "Live stream capture ended."
     def _record_audio_second(self, pcm: bytes) -> None:
         level = audio_level_db(pcm)
+        queued_chunk = None
         with self._lock:
             second = self._samples // SAMPLE_RATE
             self._levels.append((int(second), level))
             self._samples += len(pcm) // 2
+            self._speech_pending.extend(pcm)
+            chunk_size = SAMPLE_RATE * 2 * self._speech_chunk_seconds
+            if len(self._speech_pending) >= chunk_size:
+                queued_chunk = bytes(self._speech_pending[:chunk_size])
+                del self._speech_pending[:chunk_size]
             cutoff = max(0, int(self._samples / SAMPLE_RATE) - self.buffer_seconds - 240)
             for old_second in [key for key in self._chat_messages if key < cutoff]:
                 self._chat_messages.pop(old_second, None)
+        if queued_chunk:
+            try:
+                self._speech_queue.put_nowait({
+                    "pcm": queued_chunk,
+                    "start_second": max(0.0, second + 1 - self._speech_chunk_seconds),
+                })
+            except queue.Full:
+                # Prefer the most recent speech over a backlog that is no longer live.
+                try:
+                    self._speech_queue.get_nowait()
+                    self._speech_queue.task_done()
+                    self._speech_queue.put_nowait({
+                        "pcm": queued_chunk,
+                        "start_second": max(0.0, second + 1 - self._speech_chunk_seconds),
+                    })
+                except queue.Empty:
+                    pass
+
+    def _transcription_worker(self) -> None:
+        """Transcribe short live audio windows off the capture thread."""
+        model = None
+        try:
+            from faster_whisper import WhisperModel
+            model = WhisperModel("base", device="cpu", compute_type="int8")
+        except Exception as exc:
+            with self._lock:
+                self._transcription_error = f"Speech detection unavailable: {str(exc)[:300]}"
+            return
+
+        while True:
+            item = self._speech_queue.get()
+            try:
+                if item is None:
+                    return
+                import numpy as np
+                pcm = item.get("pcm") or b""
+                if not pcm:
+                    continue
+                audio = np.frombuffer(pcm[:len(pcm) - (len(pcm) % 2)], dtype=np.int16)
+                audio = audio.astype(np.float32) / 32768.0
+                segments, _info = model.transcribe(
+                    audio,
+                    beam_size=1,
+                    word_timestamps=False,
+                    vad_filter=True,
+                    condition_on_previous_text=False,
+                )
+                origin = float(item.get("start_second") or 0.0)
+                now = self._samples / SAMPLE_RATE
+                for segment in segments:
+                    text = str(segment.text or "").strip()
+                    if not text:
+                        continue
+                    signal = score_live_transcript(text)
+                    event = {
+                        "start": round(origin + float(segment.start), 2),
+                        "end": round(origin + float(segment.end), 2),
+                        "text": text[:500],
+                        "score": signal["score"],
+                        "signals": signal["signals"],
+                    }
+                    with self._lock:
+                        self._transcript_events.append(event)
+                        self._transcription_error = ""
+                        self._message = (
+                            "Live speech analyzed. " + text[:120]
+                            if signal["score"] >= 2.4 else self._message
+                        )
+            except Exception as exc:
+                with self._lock:
+                    self._transcription_error = f"Live speech transcription error: {str(exc)[:300]}"
+            finally:
+                self._speech_queue.task_done()
+
 
     def _scan_segment_list(self, list_path: Path) -> None:
         if not list_path.is_file():
@@ -605,6 +742,17 @@ class LiveTwitchSession:
             chat = [self._chat_messages.get(second, 0) for second, _level in samples]
             levels = [level for _second, level in samples]
         reasons = detect_signal_spikes(levels, chat)
+        with self._lock:
+            recent_speech = [
+                dict(event) for event in self._transcript_events
+                if current_second - 18 <= float(event.get("end", 0)) <= current_second + 1
+                and float(event.get("score", 0)) >= 2.4
+            ]
+        if recent_speech:
+            latest = recent_speech[-1]
+            speech_signals = latest.get("signals") or []
+            speech_label = ", ".join(str(value) for value in speech_signals[:2]) or str(latest.get("text") or "")[:80]
+            reasons.append("speech: " + speech_label)
         if not reasons:
             return
         if elapsed - self._last_trigger_at < DEFAULT_COOLDOWN_SECONDS:

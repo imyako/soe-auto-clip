@@ -1498,6 +1498,7 @@ class Handler(BaseHTTPRequestHandler):
                         "approved_for_publish": item.get("approved_for_publish") is True,
                         "source_url": str(item.get("source_url") or ""),
                         "status": "ready" if ((not item.get("rights_review_required") or item.get("rights_confirmed") is True) and (not item.get("editorial_review_required") or item.get("approved_for_publish") is True)) else "needs review",
+                        "upload_post": item.get("upload_post") if isinstance(item.get("upload_post"), dict) else {},
                     })
             self.send_json(200, {"jobs": jobs, "count": len(jobs)})
             return
@@ -1542,6 +1543,56 @@ class Handler(BaseHTTPRequestHandler):
                 "interval_hours": settings["interval_hours"],
                 "next_scan_at": next_run,
             })
+            return
+        if parsed.path == "/api/upload-post/settings":
+            try:
+                from soe_upload_post import load_settings
+                self.send_json(200, load_settings())
+            except Exception as exc:
+                self.send_json(503, {"enabled": False, "has_api_key": False, "error": str(exc)[:300]})
+            return
+        if parsed.path == "/api/upload-post/jobs":
+            jobs = []
+            if UPLOAD_QUEUE_DIR.exists():
+                for job in sorted(UPLOAD_QUEUE_DIR.glob("*.json")):
+                    try:
+                        item = json.loads(job.read_text(encoding="utf-8"))
+                    except (OSError, json.JSONDecodeError):
+                        continue
+                    if not isinstance(item, dict) or not isinstance(item.get("upload_post"), dict):
+                        continue
+                    jobs.append({
+                        "clip_id": str(item.get("clip_id") or ""),
+                        "title": str(item.get("title") or job.stem),
+                        "upload_post": item.get("upload_post") or {},
+                    })
+            self.send_json(200, {"jobs": jobs})
+            return
+        if parsed.path == "/api/upload-post/status":
+            query = urllib.parse.parse_qs(parsed.query)
+            clip_id = str((query.get("clip_id") or [""])[0])
+            if not re.fullmatch(r"[A-Za-z0-9_-]{8,64}", clip_id):
+                self.send_json(400, {"error": "Select a valid SOE clip first."})
+                return
+            try:
+                from soe_upload_post import refresh_queue_item_status
+                match = None
+                if UPLOAD_QUEUE_DIR.exists():
+                    for job in UPLOAD_QUEUE_DIR.glob("*.json"):
+                        try:
+                            item = json.loads(job.read_text(encoding="utf-8"))
+                        except (OSError, json.JSONDecodeError):
+                            continue
+                        if isinstance(item, dict) and str(item.get("clip_id") or "") == clip_id:
+                            match = job
+                            break
+                if match is None:
+                    self.send_json(404, {"error": "No Upload-Post queue item exists for this clip."})
+                    return
+                state = refresh_queue_item_status(match)
+                self.send_json(200, {"ok": True, "upload_post": state})
+            except Exception as exc:
+                self.send_json(502, {"error": str(exc)[:500]})
             return
         if parsed.path == "/api/youtube/settings":
             settings = load_json(REVIEW_DIR / "youtube_settings.json", {"auto_upload": True, "privacy": "private"})
@@ -1748,6 +1799,125 @@ class Handler(BaseHTTPRequestHandler):
             self.send_json(400, {"error": str(exc)})
             return
         path = urllib.parse.urlparse(self.path).path
+        if path == "/api/upload-post/settings":
+            try:
+                from soe_upload_post import (
+                    delete_api_key, save_settings, set_api_key, validate_api_key
+                )
+                raw_key = data.get("api_key")
+                if raw_key:
+                    set_api_key(str(raw_key))
+                if data.get("remove_api_key") is True:
+                    delete_api_key()
+                settings = save_settings({
+                    "enabled": data.get("enabled", False),
+                    "profile": data.get("profile", ""),
+                    "platforms": data.get("platforms", ["youtube"]),
+                })
+                account = validate_api_key() if data.get("test_connection") is True else None
+                self.send_json(200, {
+                    "ok": True, **settings,
+                    "account": account,
+                    "message": "Upload-Post connection verified and settings saved." if account
+                               else "Upload-Post settings saved securely on this device.",
+                })
+            except (ValueError, RuntimeError) as exc:
+                self.send_json(400, {"error": str(exc)[:500]})
+            except Exception as exc:
+                self.send_json(502, {"error": f"Upload-Post setup failed: {str(exc)[:400]}"})
+            return
+        if path == "/api/upload-post/publish":
+            clip_id = str(data.get("clip_id") or "").strip()
+            if not re.fullmatch(r"[A-Za-z0-9_-]{8,64}", clip_id):
+                self.send_json(400, {"error": "Select a valid finished SOE clip first."})
+                return
+            scheduled_date = str(data.get("scheduled_date") or "").strip()
+            if scheduled_date:
+                try:
+                    parsed_date = datetime.fromisoformat(scheduled_date.replace("Z", "+00:00"))
+                    if parsed_date.tzinfo is None:
+                        parsed_date = parsed_date.replace(tzinfo=timezone.utc)
+                    if parsed_date <= datetime.now(timezone.utc):
+                        raise ValueError("Choose a future scheduled date and time.")
+                    scheduled_date = parsed_date.astimezone(timezone.utc).isoformat()
+                except ValueError as exc:
+                    self.send_json(400, {"error": str(exc) or "Choose a valid future schedule time."})
+                    return
+            match = None
+            if UPLOAD_QUEUE_DIR.exists():
+                for job in UPLOAD_QUEUE_DIR.glob("*.json"):
+                    try:
+                        item = json.loads(job.read_text(encoding="utf-8"))
+                    except (OSError, json.JSONDecodeError):
+                        continue
+                    if isinstance(item, dict) and str(item.get("clip_id") or "") == clip_id:
+                        match = (job, item)
+                        break
+            if match is None:
+                self.send_json(404, {"error": "This clip has no publishing queue record. Refresh the queue or reprocess the clip."})
+                return
+            job, item = match
+            if item.get("rights_review_required") and item.get("rights_confirmed") is not True:
+                self.send_json(403, {"error": "Confirm source rights in the Publishing review queue before sending this clip."})
+                return
+            if item.get("editorial_review_required") and item.get("approved_for_publish") is not True:
+                self.send_json(403, {"error": "Approve the final edit in the Publishing review queue before sending this clip."})
+                return
+            try:
+                from soe_upload_post import load_settings, start_queue_item, get_api_key
+                settings = load_settings()
+                if not settings["enabled"] or not settings["profile"]:
+                    raise RuntimeError("Enable Upload-Post and set its profile name in SOE Publishing first.")
+                if not get_api_key():
+                    raise RuntimeError("Add your Upload-Post API key in SOE Publishing first.")
+                state = item.get("upload_post") if isinstance(item.get("upload_post"), dict) else {}
+                if state.get("status") == "uncertain":
+                    raise RuntimeError("This request has an uncertain outcome. Check its Upload-Post status before retrying.")
+                started = start_queue_item(job, scheduled_date=scheduled_date)
+                if not started:
+                    raise RuntimeError("This clip is already being submitted or has already been submitted through Upload-Post.")
+                self.send_json(202, {
+                    "ok": True, "clip_id": clip_id,
+                    "message": "Upload-Post accepted the local job. SOE is submitting it in the background with duplicate protection.",
+                })
+            except Exception as exc:
+                self.send_json(400, {"error": str(exc)[:500]})
+            return
+        if path == "/api/upload-post/retry":
+            clip_id = str(data.get("clip_id") or "").strip()
+            if not re.fullmatch(r"[A-Za-z0-9_-]{8,64}", clip_id):
+                self.send_json(400, {"error": "Select a valid finished SOE clip first."})
+                return
+            match = None
+            if UPLOAD_QUEUE_DIR.exists():
+                for job in UPLOAD_QUEUE_DIR.glob("*.json"):
+                    try:
+                        item = json.loads(job.read_text(encoding="utf-8"))
+                    except (OSError, json.JSONDecodeError):
+                        continue
+                    if isinstance(item, dict) and str(item.get("clip_id") or "") == clip_id:
+                        match = (job, item)
+                        break
+            if match is None:
+                self.send_json(404, {"error": "No publishing queue item exists for this clip."})
+                return
+            job, item = match
+            state = item.get("upload_post") if isinstance(item.get("upload_post"), dict) else {}
+            if state.get("status") not in {"uncertain", "not_found"}:
+                self.send_json(409, {"error": "Only an uncertain Upload-Post submission can be retried with its original request key."})
+                return
+            try:
+                from soe_upload_post import load_settings, get_api_key, start_queue_item
+                settings = load_settings()
+                if not settings["enabled"] or not get_api_key():
+                    raise RuntimeError("Enable Upload-Post and reconnect your API key before retrying.")
+                started = start_queue_item(job, scheduled_date=str(state.get("scheduled_date") or ""), retry=True)
+                if not started:
+                    raise RuntimeError("The same Upload-Post request is already running.")
+                self.send_json(202, {"ok": True, "message": "Retrying the same request with the original Idempotency-Key."})
+            except Exception as exc:
+                self.send_json(400, {"error": str(exc)[:500]})
+            return
         if path == "/api/update-settings":
             enabled = data.get("enabled")
             if not isinstance(enabled, bool):

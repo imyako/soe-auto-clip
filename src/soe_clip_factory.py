@@ -5,6 +5,7 @@ import hashlib
 import json
 import os
 import random
+import statistics
 import re
 import subprocess
 import sys
@@ -705,9 +706,32 @@ def ask_ollama_to_rank(candidates: list[Candidate]) -> None:
     candidates.sort(key=lambda c: c.final_score, reverse=True)
 
 
+def candidate_quality_threshold(candidates: list[Candidate]) -> float:
+    """Derive a conservative cutoff from the current candidate score distribution.
+
+    The requested clip count is a ceiling, not a quota: weak candidates do not
+    get exported just to fill a fixed number of slots.
+    """
+    scores = [
+        max(0.0, min(100.0, float(candidate.final_score)))
+        for candidate in candidates
+        if candidate.final_score is not None
+    ]
+    if not scores:
+        return 101.0
+    median = statistics.median(scores)
+    deviation = statistics.median(abs(score - median) for score in scores)
+    return round(max(45.0, median + 0.5 * deviation), 1)
+
+
 def select_non_overlapping(candidates: list[Candidate], count: int) -> list[Candidate]:
+    if count <= 0 or not candidates:
+        return []
+    threshold = candidate_quality_threshold(candidates)
     selected: list[Candidate] = []
-    for candidate in candidates:
+    for candidate in sorted(candidates, key=lambda item: item.final_score, reverse=True):
+        if candidate.final_score < threshold:
+            continue
         if all(
             candidate.end <= chosen.start or candidate.start >= chosen.end
             for chosen in selected
