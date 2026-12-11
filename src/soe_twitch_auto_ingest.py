@@ -1443,7 +1443,7 @@ class Handler(BaseHTTPRequestHandler):
                 "tools": tools_status,
                 "core": engine_status(),
                 "first_run_note": (
-                    "SOE is a self-contained Mac app, not a package installer. "
+                    "SOE is a self-contained desktop app. Deno is bundled for current YouTube challenge solving. "
                     "The Whisper speech model downloads automatically when the first clip is edited."
                 ),
             })
@@ -1642,6 +1642,27 @@ class Handler(BaseHTTPRequestHandler):
                 ),
             )
             self.send_json(200, {"ok": True, **settings})
+            return
+        if path == "/api/diagnostics/youtube":
+            try:
+                results, diagnostics = search_youtube_with_diagnostics(
+                    "GTA 6 gameplay highlights", sort_by="relevance"
+                )
+                self.send_json(200, {
+                    "ok": True,
+                    "query": "GTA 6 gameplay highlights",
+                    "candidate_count": len(results),
+                    "titles": [str(item.get("title") or "") for item in results[:5]],
+                    "diagnostics": diagnostics,
+                    "yt_dlp": yt_dlp_command()[0],
+                    "deno": str(deno_runtime_path() or ""),
+                })
+            except Exception as exc:
+                self.send_json(502, {
+                    "ok": False,
+                    "error": f"YouTube discovery test failed: {str(exc)[:650]}",
+                    "deno": str(deno_runtime_path() or ""),
+                })
             return
         if path == "/api/search":
             query = str(data.get("query") or "").strip()
