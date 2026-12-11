@@ -129,6 +129,7 @@ def upload_queue_worker(status_callback=None) -> None:
             continue
 
         for job in jobs:
+            item = {}
             try:
                 item = json.loads(job.read_text(encoding="utf-8"))
                 if not isinstance(item, dict):
@@ -138,10 +139,6 @@ def upload_queue_worker(status_callback=None) -> None:
                 job.rename(job.with_suffix(".uploaded.json"))
                 report(f"Uploaded {str(item.get('title') or job.stem)[:80]} ({privacy}): {url}")
             except Exception as exc:
-                try:
-                    item
-                except UnboundLocalError:
-                    item = {}
                 attempts = int(item.get("_attempts", 0)) + 1
                 item["_attempts"] = attempts
                 item["_last_error"] = str(exc)[:700]
