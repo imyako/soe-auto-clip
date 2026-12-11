@@ -64,6 +64,10 @@ Scheduled scouting is optional and starts disabled. You can explicitly enable a 
 
 macOS support is for Apple Silicon only; Intel Macs are not supported. Packages are currently not notarized with a Developer ID certificate. On first launch, Finder may require Control-click → **Open**. The macOS app includes SOE, FFmpeg, FFprobe, yt-dlp, Deno, and the Rust core.
 
+## Local AI team (experimental)
+
+SOE uses Faster-Whisper for transcription, a primary local vision editor, and a blind second opinion for reaction candidates. The second opinion can veto a clip, never rescue a rejected one. The inspector records both verdicts and model names. For a different vision model, optionally run `ollama pull gemma3:4b`; SOE detects that installed model automatically. Otherwise it explicitly identifies a same-model second opinion. No extra model is downloaded without user action. Keep/Reject updates local preference memory and model-attributed creator agreement; it does not fine-tune weights or establish model accuracy. See [AI research and validation](docs/AI_TEAM_RESEARCH.md).
+
 ## First run
 
 1. Install or extract the package for your operating system.

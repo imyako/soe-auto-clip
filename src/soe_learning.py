@@ -370,7 +370,8 @@ def personalize_scan_candidates(
 
 
 def record_feedback(tags: list[str], choice: str, reason: str = "",
-                    path: Path = PROFILE_FILE, clip_id: str | None = None) -> dict[str, Any]:
+                    path: Path = PROFILE_FILE, clip_id: str | None = None,
+                    agent_reviews: list[dict[str, Any]] | None = None) -> dict[str, Any]:
     if choice not in {"keep", "reject"}:
         raise ValueError("Feedback choice must be keep or reject.")
     clean_tags = _clean_tags(tags)
@@ -391,8 +392,20 @@ def record_feedback(tags: list[str], choice: str, reason: str = "",
             label="Initial empty learning profile",
         )
     previous = profile["feedback_by_clip"].get(clip_key) if clip_key else None
+    review_models = []
+    for review in (agent_reviews or [])[:8]:
+        if not isinstance(review, dict):
+            continue
+        role, model = review.get("role"), review.get("model")
+        if role in {"primary_editor", "independent_reviewer"} and isinstance(model, str) and model.strip():
+            entry = {"role": role, "model": model[:100]}
+            if entry not in review_models:
+                review_models.append(entry)
+    if not review_models and isinstance(previous, dict):
+        review_models = previous.get("review_models", [])
     if isinstance(previous, dict):
-        if previous.get("choice") == choice and previous.get("tags") == clean_tags:
+        if (previous.get("choice") == choice and previous.get("tags") == clean_tags
+                and previous.get("review_models", []) == review_models):
             adjustment, learned = score_adjustment(clean_tags, profile)
             return {
                 "feedback_count": profile["feedback_count"],
@@ -425,6 +438,7 @@ def record_feedback(tags: list[str], choice: str, reason: str = "",
         profile["feedback_by_clip"][clip_key] = {
             "choice": choice,
             "tags": clean_tags,
+            "review_models": review_models,
             "reason": str(reason)[:240],
             "updated_at": datetime.now(timezone.utc).isoformat(),
         }

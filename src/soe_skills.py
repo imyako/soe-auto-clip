@@ -9,7 +9,7 @@ SKILL_NAMES = (
     "discovery", "clip-selection", "short-form-editor", "captions",
     "audio-finishing", "metadata-packager", "audience-growth",
     "trend-analyzer", "rights-and-publishing", "performance-learning",
-    "research-and-publishing",
+    "research-and-publishing", "independent-reaction-verification",
 )
 
 

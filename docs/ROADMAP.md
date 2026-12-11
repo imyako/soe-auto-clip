@@ -3,7 +3,7 @@
 ## Current foundation
 
 - [x] Windows local desktop app and dashboard.
-- [ ] Validate Apple Silicon and Intel macOS app bundles on physical Macs.
+- [ ] Validate Apple Silicon macOS app bundles on physical Macs (Intel support retired).
 - [x] GTA 6-focused public source discovery and bounded download queue.
 - [x] Filter explicit GTA V-only YouTube titles and discover the Twitch GTA VI category only.
 - [x] Local transcript/audio/scene candidate analysis.
@@ -15,7 +15,7 @@
 - [x] Written GTA editorial skill with story, caption, audio, rights, and technical QA standards.
 - [x] CI checks and verified Windows package workflow.
 - [x] Native Windows SOE executable and single-file installer build pipeline.
-- [x] Build and CI-smoke-test Intel and Apple Silicon macOS app bundles, including bundled runtimes and manual-only startup.
+- [x] Build and CI-smoke-test Apple Silicon macOS app bundles, including bundled runtimes and manual-only startup.
 - [x] Bundle FFmpeg, FFprobe, and yt-dlp so users do not install them separately.
 - [x] Separate installed binaries from user data; add checksum-verified automatic update bootstrap.
 - [x] Default to generated original music and automatic authorized upload; retain official Shorts music as an optional manual exception.
