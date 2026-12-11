@@ -690,6 +690,10 @@ def make_candidates(
                 reaction = {"score": 0.0, "signals": []}
         reaction_score = float(reaction.get("score") or 0.0)
         strong_reaction = reaction.get("strong_reaction") is True
+        # SOE's default editorial profile is creator reactions, not generic GTA
+        # gameplay. Never send ordinary gameplay/story dialogue to the exporter.
+        if not strong_reaction:
+            continue
         style_tags = infer_style_tags(
             transcript, float(window["end"]) - float(window["start"]), cuts
         )
@@ -838,20 +842,15 @@ def build_candidate_visual_contact_sheet(
         capture.release()
 
 
-VISUAL_ACCEPT_CATEGORIES = {
-    "action_highlight",
-    "funny_or_unexpected",
-    "clutch_or_fail",
-    "story_payoff",
-    "creator_reaction",
-}
+VISUAL_ACCEPT_CATEGORIES = {"creator_reaction"}
 
 
 def visual_candidate_is_acceptable(candidate: Candidate) -> bool:
-    """Only auto-export moments the vision model classifies as a real highlight."""
+    """Only export visually verified creator reactions in the default profile."""
     return (
         candidate.visual_category in VISUAL_ACCEPT_CATEGORIES
-        and candidate.visual_confidence >= 0.58
+        and "streamer_reaction" in candidate.style_tags
+        and candidate.visual_confidence >= 0.70
         and bool(candidate.visual_reason.strip())
     )
 
@@ -959,27 +958,22 @@ def ask_ollama_to_rank(
             "across that candidate's exact time window. Match the card ID to the candidate "
             "record with the same id. The transcript and numeric audio score are supporting "
             "context only; the frames are the primary evidence for what is happening. "
-            "A facecam is OPTIONAL. Strong gameplay highlights and good story moments are "
-            "valid even when no streamer webcam is present. "
-            "ACCEPT categories only when the frames show a clear, entertaining standalone "
-            "moment: action_highlight (chase, fight, stunt, escape, crash, spectacle), "
-            "funny_or_unexpected (genuine visual comedy or surprise), clutch_or_fail "
-            "(clear close call, win, loss, mistake or fail), story_payoff (a memorable "
-            "reveal, confrontation, joke, twist or emotional payoff), or creator_reaction "
-            "(a visible creator reaction that fits the speech). "
-            "REJECT ordinary_story_scene (routine walking, couple scenes, exposition, "
-            "travel or dialogue without a payoff), routine_gameplay (normal driving or "
-            "movement with no notable event), unrelated_or_unclear, and any candidate "
-            "whose frames do not show why it is worth watching. A story scene is valid "
-            "only when the sampled frames and dialogue support an actual payoff, not just "
-            "because named characters appear. Never mistake a game character for a creator "
-            "webcam. Do not invent an event that is not visible. "
+            "A visible, persistent corner facecam is REQUIRED for this default creator-"
+            "reaction profile. The transcript must contain strong creator-reaction speech; "
+            "the frames must show the creator reacting in a way that fits that speech. "
+            "ACCEPT only creator_reaction: a visible creator reaction, not a game character "
+            "speaking, shouting, laughing, or reacting in a cutscene. "
+            "REJECT gameplay-only clips, action highlights without a creator reaction, "
+            "ordinary story scenes, Jason/Lucia couple scenes, exposition, routine driving, "
+            "generic narration, unrelated footage, and unclear moments. Never mistake an "
+            "in-game face or dialogue for a creator webcam or creator reaction. Do not infer "
+            "the speaker from mixed audio unless the visible facecam supports the reaction. "
             "Score the full editorial story with hook clarity (16), context (12), "
             "build/tension (12), payoff (18), emotional value (10), standalone clarity "
             "(10), pacing (8), integrity (8), and evidence strength (6). "
             "Return JSON only in this exact shape: "
             "{\"rankings\":[{\"id\":1,\"keep\":true,"
-            "\"visual_category\":\"action_highlight\",\"visual_confidence\":0.92,"
+            "\"visual_category\":\"creator_reaction\",\"visual_confidence\":0.92,"
             "\"visual_reason\":\"short description of the visible moment\","
             "\"score\":80,\"breakdown\":{\"hook\":13,\"context\":10,"
             "\"build\":9,\"payoff\":15,\"emotion\":8,\"standalone\":8,"
@@ -2011,18 +2005,45 @@ def process_video(video: Path, clip_seconds: int = DEFAULT_CLIP_SECONDS,
         candidates = [candidate for candidate in candidates if visual_candidate_is_acceptable(candidate)]
         if not candidates:
             raise RuntimeError(
-                "SOE rejected this source after visually reviewing the candidate windows. "
-                "The frames looked like routine gameplay, ordinary story setup, or unclear moments—not a strong standalone highlight."
+                "No verified creator reactions were found. SOE requires strong reaction speech "
+                "and matching visual evidence; ordinary gameplay, Jason/Lucia story scenes, "
+                "and generic narration are intentionally skipped."
             )
         apply_review_preferences(candidates)
+        check_process_cancelled()
+
+        # Verify the creator's persistent corner facecam before selecting clips.
+        # Do this across the candidate pool so a weak top-ranked window cannot hide
+        # a lower-ranked, genuinely usable reaction.
+        from soe_facecam import detect_facecam_region
+        facecam_regions: dict[int, dict[str, Any] | None] = {}
+        facecam_verified: list[Candidate] = []
+        for candidate in candidates:
+            check_process_cancelled()
+            try:
+                region = detect_facecam_region(
+                    video, start_seconds=candidate.start, end_seconds=candidate.end
+                )
+            except Exception as face_error:
+                print(f"Creator facecam verification unavailable for candidate {candidate.index}: {str(face_error)[:180]}")
+                region = None
+            if region:
+                facecam_regions[candidate.index] = region
+                facecam_verified.append(candidate)
+        candidates = facecam_verified
+        if not candidates:
+            raise RuntimeError(
+                "SOE found reaction-like speech, but no candidate had a verified corner facecam. "
+                "The source was skipped rather than exporting gameplay or in-game dialogue."
+            )
         check_process_cancelled()
         write_report(candidates, out_dir / "candidate_report.csv")
 
         selected = select_non_overlapping(candidates, clip_count)
         if not selected:
-            raise RuntimeError("No non-overlapping moments could be selected.")
+            raise RuntimeError("No non-overlapping verified creator reactions could be selected.")
 
-        print("\nSelected GTA moments:")
+        print("\nSelected verified creator reactions:")
         for i, candidate in enumerate(selected, 1):
             print(
                 f"  {i}. {candidate.start:7.1f}s–{candidate.end:7.1f}s "
@@ -2030,21 +2051,7 @@ def process_video(video: Path, clip_seconds: int = DEFAULT_CLIP_SECONDS,
                 f"| audio {candidate.audio_score:4.1f} | {candidate.reason}"
             )
 
-        print("\nRendering selected GTA highlights with timed captions and NVENC...")
-        from soe_facecam import detect_facecam_region
-        facecam_regions: dict[int, dict[str, Any] | None] = {}
-        for candidate in selected:
-            check_process_cancelled()
-            try:
-                region = detect_facecam_region(
-                    video, start_seconds=candidate.start, end_seconds=candidate.end
-                )
-            except Exception as face_error:
-                print(f"Optional face-camera detection unavailable for candidate {candidate.index}: {str(face_error)[:180]}")
-                region = None
-            facecam_regions[candidate.index] = region
-            if region:
-                print(f"Candidate {candidate.index}: optional facecam found; include inset.")
+        print("\nRendering verified creator-reaction clips with timed captions and NVENC...")
         exported = []
         for i, candidate in enumerate(selected, 1):
             check_process_cancelled()
