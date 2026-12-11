@@ -6,6 +6,25 @@ from pathlib import Path
 from typing import Any
 
 
+def is_corner_facecam_detection(
+    x: float, y: float, face_width: float, face_height: float,
+    frame_width: float, frame_height: float,
+) -> bool:
+    """Reject ordinary gameplay faces; accept only small, corner-positioned webcam faces."""
+    if frame_width <= 0 or frame_height <= 0:
+        return False
+    width_ratio = face_width / frame_width
+    height_ratio = face_height / frame_height
+    center_x = (x + face_width / 2.0) / frame_width
+    center_y = (y + face_height / 2.0) / frame_height
+    small_face = 0.03 <= width_ratio <= 0.20 and 0.04 <= height_ratio <= 0.25
+    corner_position = (
+        (center_x <= 0.32 or center_x >= 0.68)
+        and (center_y <= 0.40 or center_y >= 0.60)
+    )
+    return small_face and corner_position
+
+
 def detect_facecam_region(
     video: Path,
     *,
@@ -13,13 +32,12 @@ def detect_facecam_region(
     end_seconds: float | None = None,
     sample_count: int = 16,
 ) -> dict[str, Any] | None:
-    """Find a stable webcam face region for a reaction inset.
+    """Find a persistent corner webcam overlay, not a face anywhere in gameplay.
 
-    Samples frames across the clip and looks for a face repeatedly appearing in
-    the same part of the frame. One-off game character faces are less likely to
-    qualify than a stationary streamer webcam. Returns source-pixel crop bounds.
-    OpenCV is optional at runtime; when unavailable or no stable face is found,
-    the editor keeps its normal gameplay-only layout.
+    A face must be small, repeatedly visible in the same screen corner, and
+    present in at least half the sampled frames. This deliberately rejects
+    centered cutscene characters and ordinary full-screen story footage.
+    Returns source-pixel crop bounds or None when evidence is insufficient.
     """
     try:
         import cv2
@@ -84,7 +102,13 @@ def detect_facecam_region(
                 continue
 
             inv_scale = 1.0 / scale
+            sample_height, sample_width = frame.shape[:2]
             for x, y, face_width, face_height in found:
+                if not is_corner_facecam_detection(
+                    float(x), float(y), float(face_width), float(face_height),
+                    float(sample_width), float(sample_height),
+                ):
+                    continue
                 detections.append({
                     "frame": float(frame_index),
                     "cx": (float(x) + float(face_width) / 2.0) * inv_scale,
@@ -105,7 +129,7 @@ def detect_facecam_region(
                 cx = statistics.median(value["cx"] for value in cluster) / width
                 cy = statistics.median(value["cy"] for value in cluster) / height
                 distance = math.hypot(center[0] - cx, center[1] - cy)
-                if distance < 0.13 and distance < best_distance:
+                if distance < 0.085 and distance < best_distance:
                     best_cluster = cluster
                     best_distance = distance
             if best_cluster is None:
@@ -123,7 +147,7 @@ def detect_facecam_region(
             ),
         )
         hits = len({int(item["frame"]) for item in cluster})
-        minimum_hits = max(3, math.ceil(successful_samples * 0.25))
+        minimum_hits = max(4, math.ceil(successful_samples * 0.50))
         if hits < minimum_hits:
             return None
 
@@ -150,6 +174,8 @@ def detect_facecam_region(
             "face_hits": hits,
             "sample_count": successful_samples,
             "confidence": round(hits / max(1, successful_samples), 3),
+            "is_facecam": True,
+            "placement": "persistent_corner_webcam",
         }
     finally:
         capture.release()

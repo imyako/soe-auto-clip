@@ -141,6 +141,38 @@ class DashboardApiSmokeTests(unittest.TestCase):
                 soe_server.STATE.clear()
                 soe_server.STATE.update(previous_state)
 
+    def test_cancel_endpoint_terminates_the_active_media_process(self) -> None:
+        previous_state = dict(soe_server.STATE)
+        acquired = soe_server.SCAN_MUTEX.acquire(blocking=False)
+        self.assertTrue(acquired, "No other test scan should be running.")
+        class FakeProcess:
+            def poll(self):
+                return None
+
+        fake_process = FakeProcess()
+        try:
+            with tempfile.TemporaryDirectory() as temporary:
+                cancel_file = Path(temporary) / "soe_cancel.flag"
+                request = Request(
+                    self.base_url + "/api/cancel",
+                    data=b"{}",
+                    headers={"Content-Type": "application/json"},
+                    method="POST",
+                )
+                with patch.object(soe_server, "CANCEL_FILE", cancel_file), patch.object(
+                    soe_server, "ACTIVE_PROCESS", fake_process
+                ), patch.object(soe_server, "request_stop_process_tree") as stop_process:
+                    with urlopen(request, timeout=2) as response:
+                        payload = json.loads(response.read().decode("utf-8"))
+                        self.assertEqual(response.status, 202)
+                    self.assertTrue(payload.get("cancel_requested"))
+                    stop_process.assert_called_once_with(fake_process)
+        finally:
+            soe_server.SCAN_MUTEX.release()
+            with soe_server.LOCK:
+                soe_server.STATE.clear()
+                soe_server.STATE.update(previous_state)
+
     def test_invalid_automation_settings_are_rejected(self) -> None:
         body = json.dumps({"enabled": "yes", "interval_hours": 6}).encode("utf-8")
         request = Request(

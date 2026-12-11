@@ -11,6 +11,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
 from soe_clip_factory import build_vertical_video_filter, make_candidates
+from soe_facecam import is_corner_facecam_detection
 from soe_live_stream import LiveTwitchSession, SAMPLE_RATE, score_live_transcript
 
 
@@ -20,8 +21,18 @@ class ReactionEditingTests(unittest.TestCase):
         gameplay = score_live_transcript("We are driving down the street now.")
         self.assertGreaterEqual(reaction["score"], 6.0)
         self.assertEqual(reaction["category"], "streamer_reaction")
+        self.assertIs(reaction["strong_reaction"], True)
         self.assertEqual(gameplay["score"], 0.0)
         self.assertEqual(gameplay["category"], "commentary")
+        self.assertIs(gameplay["strong_reaction"], False)
+
+    def test_gameplay_objective_or_story_dialogue_is_not_a_streamer_reaction(self) -> None:
+        story = score_live_transcript("Jason and Lucia are walking through the neighborhood.")
+        gameplay = score_live_transcript("He crashed the car, we need to get out.")
+        weak = score_live_transcript("Got him, that was close.")
+        self.assertIs(story["strong_reaction"], False)
+        self.assertIs(gameplay["strong_reaction"], False)
+        self.assertIs(weak["strong_reaction"], False)
 
     def test_audio_spike_without_reaction_speech_does_not_create_a_live_clip(self) -> None:
         session = LiveTwitchSession(
@@ -57,6 +68,7 @@ class ReactionEditingTests(unittest.TestCase):
             "text": "No way! Oh my god!",
             "score": 6.0,
             "signals": ["no way", "oh my god"],
+            "strong_reaction": True,
         })
 
         session._detect_triggers()
@@ -92,6 +104,33 @@ class ReactionEditingTests(unittest.TestCase):
         self.assertTrue(candidates)
         self.assertTrue(all("streamer_reaction" in item.style_tags for item in candidates))
         self.assertTrue(all("streamer reaction" in item.reason for item in candidates))
+
+    def test_gameplay_windows_are_not_used_when_no_strong_reaction_exists(self) -> None:
+        segments = [
+            SimpleNamespace(start=12.0, end=15.0, text="Jason and Lucia are walking together."),
+            SimpleNamespace(start=45.0, end=50.0, text="We are driving down the street now."),
+        ]
+        def score_rows(inputs):
+            return [
+                {"id": index, "score": 80.0, "reason": "high-scoring generic gameplay"}
+                for index, _item in enumerate(inputs, 1)
+            ]
+
+        with patch("soe_clip_factory.build_candidate_windows", return_value=None), patch(
+            "soe_clip_factory.score_candidates", side_effect=score_rows
+        ), patch("soe_clip_factory.score_audio_window", return_value=18.0):
+            candidates = make_candidates(
+                segments, duration=60.0, clip_seconds=30, scene_times=[20.0, 40.0],
+                audio_profile={"rms": [1.0] * 60, "p90": 1.0},
+            )
+
+        self.assertEqual(candidates, [])
+
+    def test_facecam_detector_accepts_corner_webcam_but_rejects_gameplay_faces(self) -> None:
+        self.assertTrue(is_corner_facecam_detection(30, 30, 90, 90, 1280, 720))
+        self.assertFalse(is_corner_facecam_detection(560, 250, 110, 110, 1280, 720))
+        self.assertFalse(is_corner_facecam_detection(500, 30, 400, 350, 1280, 720))
+        self.assertFalse(is_corner_facecam_detection(20, 300, 100, 100, 1280, 720))
 
     def test_vertical_filter_adds_webcam_reaction_inset_when_face_is_found(self) -> None:
         filter_graph = build_vertical_video_filter(

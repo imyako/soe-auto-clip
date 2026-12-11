@@ -85,6 +85,18 @@ REACTION_WORDS = {
     "ridiculous", "perfect", "beautiful", "no shot", "lets", "let's",
     "bro", "bruh", "damn", "what", "no", "nah", "wait",
 }
+ 
+STRONG_REACTION_PHRASES = frozenset({
+    "no way", "no shot", "oh my god", "are you serious", "are you kidding",
+    "i can't believe", "i cannot believe", "what just happened",
+    "that's insane", "thats insane", "that's crazy", "thats crazy",
+    "holy crap", "holy shit", "let's go", "lets go", "we did it",
+    "we actually did it", "no no no", "what the hell", "what the heck",
+    "i'm dead", "im dead", "i'm cooked", "im cooked", "you're kidding",
+    "you are kidding", "ain't no way", "aint no way", "that is wild",
+    "that's wild", "thats wild",
+})
+
 
 
 def score_live_transcript(text: str) -> dict[str, Any]:
@@ -121,10 +133,17 @@ def score_live_transcript(text: str) -> dict[str, Any]:
         score += 1.2
         signals.append("emphatic short reaction")
 
+    strong_matches = [phrase for phrase in matches if phrase in STRONG_REACTION_PHRASES]
+    strong_reaction = bool(strong_matches)
     return {
         "score": round(min(score, 12.0), 2),
-        "signals": list(dict.fromkeys(signals))[:5],
-        "category": "streamer_reaction" if score >= 2.4 else "commentary",
+        "signals": list(dict.fromkeys(strong_matches + signals))[:5],
+        "strong_reaction": strong_reaction,
+        "category": (
+            "streamer_reaction" if strong_reaction
+            else "gameplay_event" if matches
+            else "commentary"
+        ),
     }
 
 
@@ -717,13 +736,15 @@ class LiveTwitchSession:
                         "text": text[:500],
                         "score": signal["score"],
                         "signals": signal["signals"],
+                        "strong_reaction": signal.get("strong_reaction") is True,
+                        "category": signal.get("category", "commentary"),
                     }
                     with self._lock:
                         self._transcript_events.append(event)
                         self._transcription_error = ""
                         self._message = (
                             "Live speech analyzed. " + text[:120]
-                            if signal["score"] >= 2.4 else self._message
+                            if signal.get("strong_reaction") is True else self._message
                         )
             except Exception as exc:
                 with self._lock:
@@ -794,7 +815,8 @@ class LiveTwitchSession:
             recent_speech = [
                 dict(event) for event in self._transcript_events
                 if current_second - 45 <= float(event.get("end", 0)) <= current_second + 2
-                and float(event.get("score", 0)) >= 2.4
+                and event.get("strong_reaction") is True
+                and float(event.get("score", 0)) >= 3.0
                 and float(event.get("end", 0)) > self._last_reaction_event_end
             ]
 
@@ -808,7 +830,7 @@ class LiveTwitchSession:
         speech_score = float(latest.get("score", 0))
         has_audio_support = any(reason.startswith("audio ") for reason in support)
         has_chat_support = any(reason.startswith("chat ") for reason in support)
-        if speech_score < 3.6 and not (speech_score >= 2.4 and (has_audio_support or has_chat_support)):
+        if latest.get("strong_reaction") is not True or speech_score < 3.0:
             return
         if elapsed - self._last_trigger_at < DEFAULT_COOLDOWN_SECONDS:
             return
@@ -823,6 +845,7 @@ class LiveTwitchSession:
         event_second = float(latest.get("end") or elapsed)
         reaction_context = {
             "kind": "streamer_reaction",
+            "strong_reaction": True,
             "score": round(speech_score + (0.6 if has_audio_support else 0) + (0.6 if has_chat_support else 0), 2),
             "transcript": str(latest.get("text") or "")[:500],
             "signals": [str(value) for value in speech_signals[:5]],
