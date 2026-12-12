@@ -28,7 +28,7 @@ class GitHubBrandAssetsTests(unittest.TestCase):
         self.assertIn("# SOE — Stream Optimization Engine", readme)
         self.assertIn("assets/soe-mark.svg", readme)
         self.assertIn("https://github.com/imyako/soe-auto-clip/releases/latest", readme)
-        self.assertIn("https://github.com/imyako/soe-auto-clip/actions/runs/", readme)
+        self.assertIn("[Preview releases](https://github.com/imyako/soe-auto-clip/releases)", readme)
         self.assertNotIn("img.shields.io", readme)
         self.assertIn("assets/soe-studio-preview.svg", readme)
         self.assertNotIn(".gif", readme.lower())
