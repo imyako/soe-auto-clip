@@ -174,7 +174,27 @@ footer{max-width:none;margin:0;padding:18px 26px 25px 250px;border-top:1px solid
 .upload-post-card{margin-top:18px;padding:16px;border:1px solid #49345f;border-radius:12px;background:linear-gradient(145deg,#1a1423,#100d16)}
 .upload-post-heading{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:8px}
 .upload-post-card>p{margin:0 0 12px;color:#a99db7;font-size:11px;line-height:1.55}
-.upload-post-card select[multiple]{min-height:112px}
+.upload-destination-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 12px}
+.upload-destination-fields label{display:block;min-width:0}.upload-destination-fields input{min-width:0}
+.upload-destination-picker{min-inline-size:0;padding:0;margin:14px 0 0;border:0}
+.upload-destination-picker legend{padding:0;color:#f4eefe;font-size:13px;font-weight:750}
+.upload-destination-copy{margin:5px 0 10px;color:#b4a7c2;font-size:11px;line-height:1.5}
+.upload-destination-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,145px),1fr));gap:8px}
+.upload-destination{position:relative;display:flex;align-items:center;gap:8px;padding:9px;color:#e7dcef;background:#120e1a;border:1px solid #453554;border-radius:9px;min-height:45px;min-width:0;cursor:pointer}
+.upload-destination:hover{border-color:#8c66b2;background:#21172d}
+.upload-destination:focus-within{outline:2px solid #d1a5ff;outline-offset:2px}
+.upload-destination:has(input:checked){background:#261938;border-color:#a875e0}
+.upload-destination input{position:absolute;inline-size:1px;block-size:1px;margin:0;opacity:0}
+.upload-destination-icon{background:color-mix(in srgb,var(--destination-accent,#c6a2fd) 18%,#1b1227);color:var(--destination-accent,#c6a2fd);border-radius:6px;display:grid;place-items:center;flex:0 0 25px;height:25px}
+.upload-destination-icon svg{width:17px;height:17px}
+.upload-destination-name{flex:1;min-width:0;overflow-wrap:anywhere;font-size:11.5px;font-weight:700}
+.upload-destination-check{width:15px;height:15px;flex:0 0 15px;display:grid;place-items:center;border:1px solid #69567c;border-radius:4px;color:transparent;font-size:10px}
+.upload-destination input:checked~.upload-destination-check{background:#bf92ff;border-color:#bf92ff;color:#201032}
+.upload-destination-picker:disabled .upload-destination{opacity:.56;cursor:not-allowed}
+.upload-destination-state{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end}
+.upload-destination-state .badge{white-space:normal}
+#uploadPostDestinationCount{color:#cbb1e8;margin-top:9px}
+@media(max-width:420px){.upload-destination-fields{grid-template-columns:1fr}.upload-post-heading{align-items:flex-start;flex-direction:column}.upload-destination-state{justify-content:flex-start}}
 .upload-post-enable{display:flex;align-items:center;gap:7px;margin-top:10px;color:#ded2ed;font-size:12px}
 .upload-post-enable input{width:auto}
 .upload-post-jobs{display:grid;gap:8px;margin-top:12px}
@@ -461,6 +481,20 @@ body[data-workspace-view="dashboard"] .hero p{font-size:12px;line-height:1.4;mar
 .dashboard-scan-block #scan:not(:disabled):hover{filter:brightness(1.12)}
 .dashboard-scan-block #cancel{min-height:41px;padding-inline:12px}
 .dashboard-scan-block .scan-state{display:none}
+.cache-auto{display:flex;align-items:center;justify-content:space-between;gap:8px 16px;flex-wrap:wrap;border-top:1px solid #443354;padding-top:11px;margin-top:12px}
+.cache-auto[hidden]{display:none}
+.cache-auto-copy{flex:1;min-width:180px}
+.cache-auto-copy strong{color:#f1e7fc}
+.cache-auto-copy p{margin:3px 0 0}
+.cache-toggle{min-width:96px;font-variant-numeric:tabular-nums}
+.cache-toggle[aria-checked="true"]{background:#633698;border-color:#ab6ae0;color:#fff}
+.cache-auto-feedback{width:100%;margin:0;color:#cab9db;font-size:12px}
+.cache-plan{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;max-width:600px;margin:12px 0 8px}
+.cache-plan div{border:1px solid #443354;border-radius:9px;background:#191321;padding:10px 12px}
+.cache-plan dt{font-size:12px;color:#cab9db;margin-bottom:4px}
+.cache-plan dd{margin:0;color:#f1e7fc;font-size:15px;font-weight:750;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+#downloadCacheCleanup:disabled,#downloadCacheRefresh:disabled{cursor:default}
+@media(max-width:480px){.cache-plan div{padding:8px}.cache-plan dd{font-size:13px}#downloadCachePanel button{min-height:44px}}
 .dashboard-scan-status[data-result="empty"] .dashboard-phase{border-color:#786353;color:#ffe2b3}
 @keyframes soe-scan-beacon{0%,100%{box-shadow:0 0 0 0 #c697ff00}50%{box-shadow:0 0 0 4px #c697ff34}}
 .dashboard-scan-status[data-active="true"] .dashboard-phase::before{animation:soe-scan-beacon 2s ease-in-out infinite}
@@ -743,19 +777,36 @@ body[data-workspace-view="dashboard"] .hero p{font-size:12px;line-height:1.4;mar
  <div class="status" id="oauthFileInfo" aria-live="polite">No Google client file selected yet. Your JSON stays on this device and is sent only to SOE's local service.</div>
  <div class="actionrow"><button class="primary" id="connectYoutube" onclick="connectYoutube(this)" disabled>Validate &amp; save Google JSON</button></div>
  <div class="feature-card upload-post-card">
-  <div class="upload-post-heading"><b>Multi-platform publishing · Upload-Post</b><span class="badge">OPTIONAL</span></div>
-  <p>Send approved SOE clips to multiple social platforms. Your API key is saved in the operating-system credential vault, not in SOE's settings file. SOE's own review queue stays in control.</p>
-  <label class="muted" for="uploadPostApiKey">Upload-Post API key</label>
-  <input id="uploadPostApiKey" type="password" autocomplete="off" placeholder="Paste your Upload-Post API key">
-  <label class="muted" for="uploadPostProfile">Upload-Post profile / user name</label>
-  <input id="uploadPostProfile" autocomplete="off" placeholder="Your connected Upload-Post profile">
-  <label class="muted" for="uploadPostPlatforms">Platforms (hold Ctrl / Command to select multiple)</label>
-  <select id="uploadPostPlatforms" multiple size="5" aria-label="Upload-Post target platforms">
-   <option value="youtube" selected>YouTube</option><option value="tiktok">TikTok</option><option value="instagram">Instagram</option><option value="facebook">Facebook</option><option value="x">X</option><option value="threads">Threads</option><option value="linkedin">LinkedIn</option><option value="pinterest">Pinterest</option><option value="bluesky">Bluesky</option><option value="discord">Discord</option><option value="telegram">Telegram</option><option value="mastodon">Mastodon</option><option value="wordpress">WordPress</option>
-  </select>
-  <label class="upload-post-enable"><input id="uploadPostEnabled" type="checkbox"> Enable Upload-Post publishing</label>
-  <div class="actionrow"><button class="primary" onclick="saveUploadPostSettings(true)">Save &amp; test connection</button><button onclick="saveUploadPostSettings(false)">Save settings</button></div>
-  <div class="status" id="uploadPostStatus">Upload-Post is optional and not connected. SOE will not send clips until you configure it and explicitly approve a clip for publishing.</div>
+  <div class="upload-post-heading"><b>Publishing destinations</b><div class="upload-destination-state"><span class="badge" id="uploadPostEnabledState">Checking settings</span><span class="badge" id="uploadPostCredentialState">Key status unknown</span></div></div>
+  <p>Optional · Upload-Post sends only clips you approve. Your API key stays in the operating-system credential vault.</p>
+  <div class="upload-destination-fields">
+   <label class="muted">Upload-Post API key<input id="uploadPostApiKey" type="password" disabled autocomplete="off" placeholder="Paste your API key"></label>
+   <label class="muted">Upload-Post profile<input id="uploadPostProfile" disabled autocomplete="off" placeholder="Your Upload-Post user name"></label>
+  </div>
+  <fieldset class="upload-destination-picker" id="uploadPostPlatforms" aria-describedby="uploadPostDestinationHelp" disabled>
+   <legend>Select destinations</legend>
+   <p class="upload-destination-copy" id="uploadPostDestinationHelp">Choose platforms for Upload-Post, then save. Selecting a tile does not verify that its account is connected.</p>
+   <div class="upload-destination-grid">
+    <label class="upload-destination" style="--destination-accent:#ff7b85"><input type="checkbox" name="uploadPostPlatform" value="youtube" checked onchange="renderUploadPostDestinationCount(true)"><span class="upload-destination-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" focusable="false"><rect x="3" y="5.5" width="18" height="13" rx="4"/><path d="m10 9 5 3-5 3z" fill="currentColor"/></svg></span><span class="upload-destination-name">YouTube</span><span class="upload-destination-check" aria-hidden="true">✓</span></label>
+    <label class="upload-destination" style="--destination-accent:#8cebe2"><input type="checkbox" name="uploadPostPlatform" value="tiktok" onchange="renderUploadPostDestinationCount(true)"><span class="upload-destination-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" focusable="false"><path d="M13 4h3c.5 3 2 4 4 4v3c-2 0-3.4-.6-4-1.2V16a4 4 0 1 1-4-4v3a1 1 0 1 0 1 1z" fill="currentColor" stroke="none"/></svg></span><span class="upload-destination-name">TikTok</span><span class="upload-destination-check" aria-hidden="true">✓</span></label>
+    <label class="upload-destination" style="--destination-accent:#f79ad7"><input type="checkbox" name="uploadPostPlatform" value="instagram" onchange="renderUploadPostDestinationCount(true)"><span class="upload-destination-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" focusable="false"><rect x="4" y="4" width="16" height="16" rx="4"/><circle cx="12" cy="12" r="3.5"/><path d="M16.7 7.4h.1"/></svg></span><span class="upload-destination-name">Instagram</span><span class="upload-destination-check" aria-hidden="true">✓</span></label>
+    <label class="upload-destination" style="--destination-accent:#85baff"><input type="checkbox" name="uploadPostPlatform" value="facebook" onchange="renderUploadPostDestinationCount(true)"><span class="upload-destination-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" focusable="false"><path d="M14 20v-7h3l.5-3H14V8.3c0-1 .5-1.3 1.6-1.3H18V4.4c-.7-.2-1.7-.4-3-.4-2.6 0-4 1.5-4 4v2H8v3h3v7z" fill="currentColor" stroke="none"/></svg></span><span class="upload-destination-name">Facebook</span><span class="upload-destination-check" aria-hidden="true">✓</span></label>
+    <label class="upload-destination" style="--destination-accent:#ded9e6"><input type="checkbox" name="uploadPostPlatform" value="x" onchange="renderUploadPostDestinationCount(true)"><span class="upload-destination-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" focusable="false"><path d="M5 4h3l11 16h-3zM19 4 5 20"/></svg></span><span class="upload-destination-name">X</span><span class="upload-destination-check" aria-hidden="true">✓</span></label>
+    <label class="upload-destination" style="--destination-accent:#ebdff5"><input type="checkbox" name="uploadPostPlatform" value="threads" onchange="renderUploadPostDestinationCount(true)"><span class="upload-destination-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" focusable="false"><path d="M16 9c-.3-2.1-1.6-3-3.7-3-1.5 0-2.7.6-3.3 1.6m7 1.4c.9.3 2.6 1.4 2.6 4 0 3.1-2.3 4.8-5.4 4.8-4.7 0-7.3-2.9-7.3-6.9C5.9 6.7 8.6 4 12.5 4c3.2 0 5.5 1.5 6.5 3.6M16 9c.4 2.2-.3 5.2-2.8 5.2-1.3 0-2.1-.7-2.1-1.8 0-2.2 3.1-2.6 4.9-2.2"/></svg></span><span class="upload-destination-name">Threads</span><span class="upload-destination-check" aria-hidden="true">✓</span></label>
+    <label class="upload-destination" style="--destination-accent:#80b9ff"><input type="checkbox" name="uploadPostPlatform" value="linkedin" onchange="renderUploadPostDestinationCount(true)"><span class="upload-destination-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" focusable="false"><rect x="4" y="4" width="16" height="16" rx="2"/><path d="M8 11v5m0-8h.1M12 16v-5m0 2c0-2.5 4-2.5 4 0v3"/></svg></span><span class="upload-destination-name">LinkedIn</span><span class="upload-destination-check" aria-hidden="true">✓</span></label>
+    <label class="upload-destination" style="--destination-accent:#ff839a"><input type="checkbox" name="uploadPostPlatform" value="pinterest" onchange="renderUploadPostDestinationCount(true)"><span class="upload-destination-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" focusable="false"><circle cx="12" cy="12" r="8"/><path d="m9 18 2-7c.6-2 3.3-2 3.8-.1.6 2.2-.9 3.8-2.3 3.8-.6 0-1.1-.3-1.5-.8"/></svg></span><span class="upload-destination-name">Pinterest</span><span class="upload-destination-check" aria-hidden="true">✓</span></label>
+    <label class="upload-destination" style="--destination-accent:#7bd2ff"><input type="checkbox" name="uploadPostPlatform" value="bluesky" onchange="renderUploadPostDestinationCount(true)"><span class="upload-destination-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" focusable="false"><path d="M12 11c-1.5-2.8-5.4-7-8.4-7C2.3 5.1 4 11.6 7 13c-3 .6-2 3.7.2 4.6 1.9.9 3.9-1 4.8-3.2.9 2.1 2.9 4 4.8 3.2 2.2-.9 3.2-4 .2-4.6 3-1.4 4.7-7.9 3.4-9-3 0-6.9 4.2-8.4 7z" fill="currentColor" stroke="none"/></svg></span><span class="upload-destination-name">Bluesky</span><span class="upload-destination-check" aria-hidden="true">✓</span></label>
+    <label class="upload-destination" style="--destination-accent:#a9a5ff"><input type="checkbox" name="uploadPostPlatform" value="discord" onchange="renderUploadPostDestinationCount(true)"><span class="upload-destination-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" focusable="false"><path d="M7 7c-1 .5-2 3-3 7 2 2 3 2 5 2l1-1m7-8c1 .5 2 3 3 7-2 2-3 2-5 2l-1-1M7 7c3-2 7-2 10 0m-8 7c2 1 4 1 6 0M9 11h.1m5.9 0h.1"/></svg></span><span class="upload-destination-name">Discord</span><span class="upload-destination-check" aria-hidden="true">✓</span></label>
+    <label class="upload-destination" style="--destination-accent:#88d8f9"><input type="checkbox" name="uploadPostPlatform" value="telegram" onchange="renderUploadPostDestinationCount(true)"><span class="upload-destination-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" focusable="false"><path d="m3 11 18-7-4 16-5-4-3 3 1-5 8-8-10 7z"/></svg></span><span class="upload-destination-name">Telegram</span><span class="upload-destination-check" aria-hidden="true">✓</span></label>
+    <label class="upload-destination" style="--destination-accent:#a2c0fc"><input type="checkbox" name="uploadPostPlatform" value="google_business" onchange="renderUploadPostDestinationCount(true)"><span class="upload-destination-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" focusable="false"><path d="M4 10V8l2-4h12l2 4v2m-3 0v9H7v-9m3 9v-5h4v5M4 10c0 2 4 2 4 0 0 2 4 2 4 0 0 2 4 2 4 0 0 2 4 2 4 0"/></svg></span><span class="upload-destination-name">Google Business</span><span class="upload-destination-check" aria-hidden="true">✓</span></label>
+    <label class="upload-destination" style="--destination-accent:#bdacff"><input type="checkbox" name="uploadPostPlatform" value="mastodon" onchange="renderUploadPostDestinationCount(true)"><span class="upload-destination-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" focusable="false"><path d="M5 7c0-4 14-4 14 0v5c0 3-3 4-7 4H9c0 2 2 3 5 2m-5-5V8c0-2 3-2 3 0v4m0-4c0-2 3-2 3 0v5"/></svg></span><span class="upload-destination-name">Mastodon</span><span class="upload-destination-check" aria-hidden="true">✓</span></label>
+    <label class="upload-destination" style="--destination-accent:#83c1de"><input type="checkbox" name="uploadPostPlatform" value="wordpress" onchange="renderUploadPostDestinationCount(true)"><span class="upload-destination-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" focusable="false"><circle cx="12" cy="12" r="8"/><path d="m7 8 3 8 2-5 2 5 3-8M6 8h3m2 0h3"/></svg></span><span class="upload-destination-name">WordPress</span><span class="upload-destination-check" aria-hidden="true">✓</span></label>
+   </div>
+   <div class="small" id="uploadPostDestinationCount" role="status"></div>
+  </fieldset>
+  <label class="upload-post-enable"><input id="uploadPostEnabled" type="checkbox" disabled> Enable Upload-Post publishing</label>
+  <div class="actionrow"><button class="primary" id="uploadPostTestButton" onclick="saveUploadPostSettings(true)" disabled>Save &amp; test connection</button><button id="uploadPostSaveButton" onclick="saveUploadPostSettings(false)" disabled>Save settings</button></div>
+  <div class="status" id="uploadPostStatus" role="status" aria-live="polite">Checking saved Upload-Post settings…</div>
   <div class="small">Upload-Post availability depends on your plan and connected accounts. SOE uses asynchronous status checks and a stable Idempotency-Key so uncertain uploads can be reconciled safely.</div>
  </div>
  <div class="small">Google may show an unverified-app warning while your OAuth project is in Testing. Continue only with the project and account you created. Do not share your JSON or your SOE review_data folder.</div>
@@ -885,6 +936,24 @@ body[data-workspace-view="dashboard"] .hero p{font-size:12px;line-height:1.4;mar
  <div class="actionrow"><button class="primary" id="installUpdateButton" onclick="installCheckedUpdate()" hidden>Download and install</button><a id="updateReleaseLink" href="https://github.com/imyako/soe-auto-clip/releases" target="_blank" rel="noopener noreferrer">View releases ↗</a></div>
  <div class="small">Windows opens the normal Setup wizard only after you confirm a checked update. macOS updates are installed manually from the matching release ZIP.</div>
 </section>
+<section class="panel wide" id="downloadCachePanel" data-view="settings" aria-labelledby="downloadCacheTitle">
+ <h2 id="downloadCacheTitle">Download Cache</h2>
+ <p class="muted">Reclaim space from older YouTube downloads made by SOE after a successful edit. Original videos, downloads eligible for retry, and finished edits are not included.</p>
+ <dl class="cache-plan">
+  <div><dt>Cache size</dt><dd id="downloadCacheTotal">—</dd></div>
+  <div><dt>Eligible for cleanup</dt><dd id="downloadCacheEligible">—</dd></div>
+ </dl>
+ <div class="actionrow">
+  <button id="downloadCacheRefresh" type="button" onclick="loadDownloadCache()">Refresh cache</button>
+  <button id="downloadCacheCleanup" type="button" class="primary" onclick="cleanDownloadCache()" disabled>Review cleanup</button>
+ </div>
+ <p id="downloadCacheStatus" class="status" role="status" aria-live="polite">Open Settings to check the local cache.</p>
+ <div class="cache-auto" id="downloadCacheAutomatic" hidden>
+  <div class="cache-auto-copy"><strong id="downloadCacheAutoLabel">Automatic cleanup</strong><p class="muted" id="downloadCacheAutoHelp">Off by default. When enabled, SOE checks eligible old downloads while the workspace is idle.</p></div>
+  <button type="button" role="switch" aria-labelledby="downloadCacheAutoLabel" aria-describedby="downloadCacheAutoHelp" aria-checked="false" class="cache-toggle" id="downloadCacheAutoToggle" onclick="toggleDownloadCacheAuto()" disabled>Off</button>
+  <p class="cache-auto-feedback" id="downloadCacheAutoStatus" role="status" aria-live="polite"></p>
+ </div>
+</section>
 
 </div>
 </main>
@@ -945,6 +1014,7 @@ function setActiveView(view){
  updateStudioScanSummary();
  el("viewKicker").textContent=meta[0];el("viewTitle").textContent=meta[1];el("viewDescription").textContent=meta[2];
  if(selected==="live")loadLiveTracker();
+ if(selected==="settings")loadDownloadCache();
 }
 function initWorkspaceNavigation(){
  document.querySelectorAll("[data-view-button]").forEach(button=>button.addEventListener("click",()=>setActiveView(button.dataset.viewButton)));
@@ -1214,6 +1284,126 @@ async function scan(){
  el("scan").disabled=true;el("cancel").disabled=false;el("scan").textContent="Scanning…";
  try{const r=await fetch("/api/scan",{method:"POST",headers:{"Content-Type":"application/json"},body:"{}"});if(!r.ok)throw new Error("Scan request failed ("+r.status+")");await refreshStatus()}
  catch(e){el("status").textContent=e.message;el("scan").disabled=false;el("cancel").disabled=true;el("scan").textContent="Scan now"}
+}
+let downloadCachePlan=null,downloadCacheBusy=false,downloadCacheAuto=null,downloadCacheGrace=14;
+function downloadCacheSize(bytes){
+ if(!Number.isSafeInteger(bytes)||bytes<0)return "—";
+ const scales=["B","KiB","MiB","GiB","TiB","PiB"];
+ const index=bytes?Math.min(scales.length-1,Math.max(0,Math.floor(Math.log(bytes)/Math.log(1024)))):0;
+ return new Intl.NumberFormat(undefined,{maximumFractionDigits:index?1:0}).format(bytes/1024**index)+" "+scales[index];
+}
+function downloadCacheCount(files,bytes){
+ return !Number.isSafeInteger(files)||files<0?"—":new Intl.NumberFormat().format(files)+" "+(files===1?"file":"files")+" · "+downloadCacheSize(bytes);
+}
+function setDownloadCacheBusy(busy){
+ downloadCacheBusy=busy;
+ el("downloadCacheRefresh").disabled=busy;
+ el("downloadCacheCleanup").disabled=busy||!downloadCachePlan;
+ el("downloadCacheAutoToggle").disabled=busy||typeof downloadCacheAuto!=="boolean";
+}
+async function loadDownloadCache(){
+ if(downloadCacheBusy)return;
+ downloadCachePlan=null;
+ setDownloadCacheBusy(true);
+ const status=el("downloadCacheStatus");
+ status.textContent="Checking local downloads…";
+ el("downloadCacheTotal").textContent=el("downloadCacheEligible").textContent="—";
+ try{
+  const response=await fetch("/api/storage/download-cache",{cache:"no-store"});
+  if(!response.ok)throw new Error("Cache size couldn’t be checked. Try Refresh cache.");
+  const data=await response.json();
+  downloadCacheGrace=Number.isSafeInteger(data.grace_days)&&data.grace_days>0?data.grace_days:14;
+  renderDownloadCacheAuto(data.auto_cleanup_enabled);
+  el("downloadCacheAutoStatus").textContent="";
+  const eligible=downloadCacheCount(data.eligible_files,data.eligible_bytes);
+  el("downloadCacheTotal").textContent=downloadCacheCount(data.total_files,data.total_bytes);
+  el("downloadCacheEligible").textContent=eligible;
+  const hasPlan=typeof data.plan_token==="string"&&data.plan_token.length>0&&
+    Number.isSafeInteger(data.eligible_files)&&data.eligible_files>0&&Number.isSafeInteger(data.eligible_bytes)&&data.eligible_bytes>=0;
+  if(data.blocked){
+   status.textContent="Cleanup is blocked. Wait until processing is idle, then refresh the cache.";
+  }else if(hasPlan){
+   downloadCachePlan={token:data.plan_token,eligible};
+   const grace=Number.isSafeInteger(data.grace_days)&&data.grace_days>0?" Only downloads at least "+data.grace_days+" days old are eligible.":"";
+   status.textContent="Review the current cleanup before removing anything."+grace;
+  }else if(data.eligible_files===0){
+   status.textContent="No downloads currently qualify for cleanup.";
+  }else{
+   status.textContent="No cleanup plan is available. Refresh the cache.";
+  }
+ }catch(error){
+  renderDownloadCacheAuto(undefined);
+  status.textContent="Cache size couldn’t be checked. Try Refresh cache.";
+ }finally{setDownloadCacheBusy(false);}
+}
+function renderDownloadCacheAuto(value){
+ downloadCacheAuto=typeof value==="boolean"?value:null;
+ const toggle=el("downloadCacheAutoToggle");
+ el("downloadCacheAutomatic").hidden=downloadCacheAuto===null;
+ toggle.setAttribute("aria-checked",String(downloadCacheAuto===true));
+ toggle.textContent=downloadCacheAuto===true?"On":"Off";
+}
+async function toggleDownloadCacheAuto(){
+ if(downloadCacheBusy||typeof downloadCacheAuto!=="boolean"||el("soeConfirmDialog").open)return;
+ const enabled=!downloadCacheAuto;
+ const status=el("downloadCacheAutoStatus");
+ setDownloadCacheBusy(true);
+ try{
+  if(enabled&&!await confirmSOE("Enable automatic cache cleanup?",
+   "When idle, SOE may remove its own YouTube downloads once they are at least "+downloadCacheGrace+" days old and a successful edit exists. Original videos, downloads eligible for retry, and finished edits are not removed. You can turn this off in Settings.",
+   "Enable automatic cleanup",true))return;
+  status.textContent=enabled?"Saving automatic cleanup…":"Turning automatic cleanup off…";
+  const response=await fetch("/api/storage/download-cache/automatic",{method:"POST",headers:{"Content-Type":"application/json","X-SOE-Cleanup-Intent":"confirmed"},body:JSON.stringify({enabled,confirm:enabled})});
+  const data=await response.json();
+  if(!response.ok||typeof data.auto_cleanup_enabled!=="boolean")throw new Error("Automatic cleanup preference could not be confirmed.");
+  renderDownloadCacheAuto(data.auto_cleanup_enabled);
+  status.textContent=downloadCacheAuto?"Automatic cleanup is on.":"Automatic cleanup is off.";
+  // The automatic worker may now change the manual plan.
+  downloadCachePlan=null;
+  el("downloadCacheEligible").textContent="Refresh required";
+ }catch(error){
+  downloadCacheAuto=null;downloadCachePlan=null;
+  el("downloadCacheAutoToggle").textContent="Unverified";
+  el("downloadCacheEligible").textContent="Refresh required";
+  status.textContent="Could not confirm the change. Refresh cache to check the current setting.";
+ }finally{
+  setDownloadCacheBusy(false);
+  if(document.body.dataset.workspaceView==="settings")el("downloadCacheAutoToggle").focus({preventScroll:true});
+ }
+}
+async function cleanDownloadCache(){
+ if(downloadCacheBusy||!downloadCachePlan||el("soeConfirmDialog").open)return;
+ const plan=downloadCachePlan;
+ const status=el("downloadCacheStatus");
+ setDownloadCacheBusy(true);
+ try{
+  const approved=await confirmSOE("Remove eligible downloads?",
+   "Remove "+plan.eligible+" from the SOE YouTube download cache? Only older downloads from successful edits are included. Original videos, downloads eligible for retry, and finished edits are not removed.",
+   "Remove downloads",true);
+  if(!approved)return;
+  downloadCachePlan=null;
+  status.textContent="Cleaning the confirmed downloads…";
+  const response=await fetch("/api/storage/download-cache",{method:"POST",headers:{"Content-Type":"application/json","X-SOE-Cleanup-Intent":"confirmed"},body:JSON.stringify({confirm:true,plan_token:plan.token})});
+  if(response.status===409){
+   const partial=await response.json().catch(()=>null);
+   const removed=Number.isSafeInteger(partial?.removed_files)&&partial.removed_files>0?partial.removed_files:0;
+   status.textContent=(removed?"Removed "+removed+" "+(removed===1?"download":"downloads")+" before cleanup stopped. ":"")+
+    "The cleanup plan changed or the workspace is busy. Refresh the cache before trying again.";
+   el("downloadCacheEligible").textContent="Refresh required";
+   return;
+  }
+  const data=await response.json();
+  if(!response.ok||data.ok!==true)throw new Error("Cleanup couldn’t be confirmed.");
+  status.textContent="Removed "+downloadCacheCount(data.removed_files,data.removed_bytes)+". Refresh cache for updated totals.";
+  el("downloadCacheTotal").textContent="—";
+  el("downloadCacheEligible").textContent="Refresh required";
+ }catch(error){
+  status.textContent="Cleanup couldn’t be confirmed. Refresh the cache to see what remains before trying again.";
+  el("downloadCacheEligible").textContent="Refresh required";
+ }finally{
+  setDownloadCacheBusy(false);
+  if(document.body.dataset.workspaceView==="settings")el(downloadCachePlan?"downloadCacheCleanup":"downloadCacheRefresh").focus({preventScroll:true});
+ }
 }
 let liveTrackerRequest=0;
 const liveTrackerViewers=new Intl.NumberFormat();
@@ -2135,19 +2325,46 @@ async function loadSkills(){
  }catch(e){target.textContent="SOE skill library could not load: "+e.message}
 }
 function selectedUploadPostPlatforms(){
- return Array.from(el("uploadPostPlatforms").selectedOptions).map(option=>option.value);
+ return Array.from(el("uploadPostPlatforms").querySelectorAll('input[name="uploadPostPlatform"]:checked')).map(input=>input.value);
 }
+function renderUploadPostDestinationCount(edited=false){
+ const count=selectedUploadPostPlatforms().length;
+ el("uploadPostDestinationCount").textContent=count+" "+(count===1?"destination":"destinations")+" selected"+(edited?" · Unsaved":"");
+}
+function setUploadPostControlsLoaded(loaded){
+ ["uploadPostPlatforms","uploadPostEnabled","uploadPostTestButton","uploadPostSaveButton","uploadPostApiKey","uploadPostProfile"].forEach(id=>{el(id).disabled=!loaded;});
+}
+let savingMultiPlatformSettings=false;
 async function loadUploadPostSettings(){
  try{
   const r=await fetch("/api/upload-post/settings",{cache:"no-store"});const d=await r.json();
   if(!r.ok)throw new Error(d.error||"Could not load Upload-Post settings");
   el("uploadPostEnabled").checked=d.enabled===true;
   el("uploadPostProfile").value=d.profile||"";
-  for(const option of el("uploadPostPlatforms").options)option.selected=(d.platforms||["youtube"]).includes(option.value);
-  el("uploadPostStatus").textContent=d.error||("Upload-Post "+(d.has_api_key?"API key found in secure storage":"not connected")+". "+(d.enabled?"Publishing enabled.":"Publishing disabled."));
- }catch(e){el("uploadPostStatus").textContent="Upload-Post unavailable: "+e.message}
+  const platforms=Array.isArray(d.platforms)?d.platforms:["youtube"];
+  for(const input of el("uploadPostPlatforms").querySelectorAll('input[name="uploadPostPlatform"]'))input.checked=platforms.includes(input.value);
+  el("uploadPostEnabledState").textContent=d.enabled===true?"Enabled · saved":"Disabled · saved";
+  el("uploadPostCredentialState").textContent=d.has_api_key===true?"Key saved securely":"No saved API key";
+  el("uploadPostStatus").textContent=d.error||(d.has_api_key===true
+   ?"API key found. Individual platform accounts are not verified here."
+   :"No API key is saved. Add a key and profile to use Upload-Post.");
+  renderUploadPostDestinationCount();
+  setUploadPostControlsLoaded(true);
+ }catch(e){
+  el("uploadPostEnabledState").textContent="Settings unavailable";
+  el("uploadPostCredentialState").textContent="Key status unknown";
+  setUploadPostControlsLoaded(false);
+  el("uploadPostStatus").textContent="Upload-Post unavailable: "+e.message;
+ }
 }
 async function saveUploadPostSettings(testConnection){
+ if(savingMultiPlatformSettings||el("uploadPostPlatforms").disabled)return;
+ if(!selectedUploadPostPlatforms().length){
+  el("uploadPostStatus").textContent="Select at least one destination before saving.";
+  return;
+ }
+ savingMultiPlatformSettings=true;
+ setUploadPostControlsLoaded(false);
  try{
   const payload={
    enabled:el("uploadPostEnabled").checked,
@@ -2163,7 +2380,13 @@ async function saveUploadPostSettings(testConnection){
   el("uploadPostStatus").textContent=d.message+(d.account?.plan?" · Plan: "+d.account.plan:"")+(d.account?.email?" · "+d.account.email:"");
   showToast(d.message||"Upload-Post settings saved.","success");
   await loadUploadPostSettings();await loadUploadSettings();await refreshUploadPostJobs();
- }catch(e){el("uploadPostStatus").textContent="Upload-Post setup failed: "+e.message;showToast(e.message,"error")}
+ }catch(e){
+  // A provider test can fail after the local settings were written.
+  await loadUploadPostSettings();await loadUploadSettings();
+  el("uploadPostStatus").textContent="Upload-Post setup failed: "+e.message;
+  showToast(e.message,"error");
+ }finally{savingMultiPlatformSettings=false}
+
 }
 async function submitUploadPostClip(encodedClipId){
  const clip_id=decodeURIComponent(encodedClipId||"");

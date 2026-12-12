@@ -74,6 +74,20 @@ when its viewer counts were checked instead of passing them off as current.
 
 Upload-Post delivery cannot be live-tested until the owner connects an account and an API key. SOE does not ship shared credentials.
 
+## Download cache cleanup
+
+In Settings → Download Cache, verify automatic cleanup is off in a fresh
+profile. Start with a disposable test cache. The preview must list only
+unchanged SOE YouTube copies at least 14 days old that have a successful edit
+in SOE's archive. Originals, exports, downloads waiting for a retry, and
+Twitch downloads are not eligible. Decline the first confirmation and check
+that nothing changed. Confirm only in the disposable profile. A scan or
+changed file must block the current plan and require a fresh preview.
+
+Opt in separately to let SOE clean a limited batch while idle. Turning that
+setting on must not start an immediate cleanup. Turn it off to stop future
+passes. This setting is independent of automatic uploading.
+
 ## Scan and edit performance
 
 Use the same recently eligible source set and the same local sample videos before
