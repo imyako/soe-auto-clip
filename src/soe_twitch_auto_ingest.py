@@ -13,6 +13,8 @@ import subprocess
 import sys
 import threading
 import time
+import tempfile
+import math
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -33,6 +35,7 @@ from soe_live_stream import LiveStreamError, LiveTwitchSession, normalize_twitch
 from soe_content_rotation import load_youtube_cooldowns, record_youtube_facecam_rejection
 from soe_facecam import ContentRejection
 import soe_edit_chime
+import soe_edit_activity
 import soe_review_miss
 REVIEW_DIR = ROOT / "review_data"
 STATUS_FILE = REVIEW_DIR / "twitch_auto_status.json"
@@ -309,6 +312,9 @@ def set_state(**kwargs: Any) -> None:
     with LOCK:
         STATE.update(kwargs)
         STATE["updated_at"] = datetime.now(timezone.utc).isoformat()
+        if "status" in kwargs:
+            soe_edit_activity.scan_status(kwargs["status"], str(kwargs.get("message") or ""),
+                                          edited_sources=kwargs.get("processed"))
         snapshot = dict(STATE)
     save_json(STATUS_FILE, snapshot)
 
@@ -1409,26 +1415,163 @@ def update_youtube_reference_feed(videos: list[dict[str, Any]]) -> None:
     save_json(REFERENCE_FILE, list(by_id.values()))
 
 
-def download_youtube_video(item: dict[str, Any]) -> Path:
+DIRECT_SOURCE_FOLDER = "direct-youtube"
+DIRECT_SOURCE_MAX_SECONDS = 30 * 60
+DIRECT_SECTION_MAX_SECONDS = 10 * 60
+DIRECT_SECTION_MAX_BYTES = 300_000_000
+_DIRECT_VIDEO_ID = re.compile(r"[A-Za-z0-9_-]{11}\Z")
+
+
+def parse_direct_youtube_link(raw: Any) -> tuple[str, str]:
+    """Normalize explicitly allowlisted YouTube video links before any I/O."""
+    error = "Paste one public YouTube video URL (watch, Shorts, or youtu.be), not a channel, playlist, or live link."
+    if not isinstance(raw, str) or len(raw) > 2048 or any(ord(char) < 32 for char in raw):
+        raise ValueError(error)
+    try:
+        link = urllib.parse.urlsplit(raw.strip())
+        if link.scheme not in {"https", "http"} or link.netloc.casefold() not in {
+            "youtube.com", "www.youtube.com", "m.youtube.com", "youtu.be",
+        }:
+            raise ValueError(error)
+        if link.hostname == "youtu.be":
+            video_id = link.path.removeprefix("/")
+        elif link.path == "/watch":
+            values = urllib.parse.parse_qs(link.query, keep_blank_values=True, max_num_fields=30).get("v", [])
+            video_id = values[0] if len(values) == 1 else ""
+        elif link.path.startswith("/shorts/"):
+            video_id = link.path.removeprefix("/shorts/")
+        else:
+            raise ValueError(error)
+        if not _DIRECT_VIDEO_ID.fullmatch(video_id):
+            raise ValueError(error)
+    except ValueError:
+        raise ValueError(error) from None
+    return video_id, f"https://www.youtube.com/watch?v={video_id}"
+
+
+def inspect_exact_youtube_source(
+    item: dict[str, str], requested_range: tuple[int, int] | None = None,
+) -> tuple[int, int] | None:
+    """Check identity, replay status and duration without fetching media."""
+    video_id, url = parse_direct_youtube_link(item["url"])
+    if video_id != item["external_id"]:
+        raise RuntimeError("The YouTube source ID does not match the link.")
+    command = yt_dlp_command() + ["--ignore-config"] + youtube_runtime_args() + [
+        "--no-playlist", "--skip-download", "--dump-single-json", "--socket-timeout", "15",
+        "--retries", "0", "--", url,
+    ]
+    result = run_cancellable(command, timeout=45)
+    if result.returncode:
+        detail = (result.stderr or "Public video metadata is unavailable.").strip()
+        raise RuntimeError(detail[-500:])
+    try:
+        fields = json.loads(result.stdout)
+        if not isinstance(fields, dict) or fields.get("id") != video_id or fields.get("entries") is not None:
+            raise ValueError
+    except (ValueError, TypeError):
+        raise RuntimeError("The provider did not confirm that exact video. No media was downloaded.") from None
+    status = fields.get("live_status")
+    if status == "is_live" or fields.get("is_live") is True:
+        raise RuntimeError("This video is live now. Exact-link editing does not record live video; wait for the replay.")
+    if status == "is_upcoming":
+        raise RuntimeError("This video has not started yet. Try the completed replay.")
+    if status == "post_live":
+        raise RuntimeError("YouTube is preparing the replay. Try again after processing finishes.")
+    if status not in {"not_live", "was_live"}:
+        raise RuntimeError("SOE could not confirm this is a completed public video. No media was downloaded.")
+    if (fields.get("availability") not in {None, "public", "unlisted"}
+            or (fields.get("age_limit") or 0) >= 18):
+        raise RuntimeError("This video requires special access. Exact-link editing only opens accessible videos without sign-in.")
+    duration = fields.get("duration")
+    if type(duration) not in {int, float} or not math.isfinite(duration) or duration < 5:
+        raise RuntimeError("A readable duration of at least five seconds is required. No media was downloaded.")
+    if requested_range is not None:
+        start, requested_end = requested_range
+        end = min(int(duration), requested_end)
+        if end - start < 5:
+            raise RuntimeError("That range does not contain five seconds in the completed video. No media was downloaded.")
+        return start, end
+    if duration > DIRECT_SOURCE_MAX_SECONDS:
+        hours, rest = divmod(int(duration), 3600)
+        minutes, _ = divmod(rest, 60)
+        length = f"{hours}h {minutes:02d}m" if hours else f"{minutes}m"
+        raise RuntimeError(
+            f"This video is {length}. Full-video edits are capped at 30 minutes. "
+            "Nothing was downloaded. Enter a time range of up to 10 minutes, or choose a shorter public video."
+        )
+
+
+def download_exact_youtube_section(
+    item: dict[str, str], section: tuple[int, int], directory: Path,
+) -> Path:
+    """Request only the specified time section; never fall back to the full file."""
+    video_id, url = parse_direct_youtube_link(item["url"])
+    start, end = section
+    if video_id != item["external_id"] or not 5 <= end - start <= DIRECT_SECTION_MAX_SECONDS:
+        raise RuntimeError("The exact video section did not pass validation.")
+    command = yt_dlp_command() + ["--ignore-config"] + youtube_runtime_args() + [
+        "--no-playlist", "--quiet", "--no-progress",
+        "--match-filters", "live_status = not_live", "--match-filters", "live_status = was_live",
+        "--socket-timeout", "15", "--retries", "0", "--fragment-retries", "0",
+        "--downloader", "ffmpeg", "--downloader-args", f"ffmpeg_o:-fs {DIRECT_SECTION_MAX_BYTES}",
+        "--download-sections", f"*{start}-{end}", "--force-keyframes-at-cuts",
+        "--format", "b[height<=720]/bv*[height<=720]+ba/b[height<=1080]",
+        "--merge-output-format", "mp4", "--output", str(directory / f"{video_id}.%(ext)s"),
+        "--print", "after_move:filepath", "--", url,
+    ]
+    result = run_cancellable(command, timeout=240)
+    paths = [Path(line.strip().strip('"')) for line in result.stdout.splitlines() if line.strip()]
+    targets = [path for path in paths if not path.is_symlink() and path.resolve().parent == directory.resolve()
+               and path.stem == video_id and path.suffix.casefold() in {".mp4", ".mkv", ".webm", ".mov"}
+               and path.is_file() and 0 < path.stat().st_size < DIRECT_SECTION_MAX_BYTES]
+    if result.returncode or len(targets) != 1:
+        detail = (result.stderr or "YouTube did not return a usable media section.").strip()
+        raise RuntimeError(detail[-500:] + " SOE did not try the full video.")
+    from soe_clip_factory import ffprobe_duration
+    duration = ffprobe_duration(targets[0])
+    if not math.isfinite(duration) or abs(duration - (end - start)) > .75:
+        raise RuntimeError("The returned section did not match the requested length. SOE did not try the full video.")
+    return targets[0]
+
+
+def download_youtube_video(item: dict[str, Any], *, exact_public: bool = False) -> Path:
     """Download a public video through yt-dlp's standard extractor path."""
     YT_DOWNLOAD_ROOT.mkdir(parents=True, exist_ok=True)
     video_id = str(item["external_id"])
+    url = str(item["url"])
+    if exact_public:
+        canonical_id, url = parse_direct_youtube_link(url)
+        if canonical_id != video_id:
+            raise RuntimeError("The YouTube source ID does not match the requested public link.")
+    def exact_media(path: Path) -> bool:
+        return (
+            not path.is_symlink() and path.resolve().parent == YT_DOWNLOAD_ROOT.resolve()
+            and path.stem == video_id and path.suffix.casefold() in {".mp4", ".webm", ".mkv", ".mov"}
+        )
     existing = sorted(YT_DOWNLOAD_ROOT.glob(video_id + ".*"))
     existing = [p for p in existing if p.is_file() and not p.name.endswith((".part", ".ytdl"))]
+    if exact_public:
+        existing = [path for path in existing if exact_media(path)]
     if existing and existing[0].stat().st_size > 100_000:
         return existing[0]
-    command = yt_dlp_command() + youtube_runtime_args() + [
+    public_only = (
+        ["--ignore-config", "--match-filters", "live_status = not_live",
+         "--match-filters", "live_status = was_live"] if exact_public else []
+    )
+    command = yt_dlp_command() + public_only + youtube_runtime_args() + [
         "--quiet", "--no-progress",
         "--no-playlist", "--socket-timeout", "20", "--retries", "1", "--fragment-retries", "1",
         "--format", "bv*[height<=1080]+ba/b[height<=1080]/best",
         "--merge-output-format", "mp4", "--max-filesize", "1G",
         "--output", str(YT_DOWNLOAD_ROOT / "%(id)s.%(ext)s"),
-        "--print", "after_move:filepath", str(item["url"])
+        "--print", "after_move:filepath", url,
     ]
     result = run_cancellable(command, timeout=240)
     printed = [Path(line.strip().strip('"')) for line in result.stdout.splitlines() if line.strip()]
     candidates = [p for p in printed if p.is_file()]
-    if not candidates:
+    if exact_public:
+        candidates = [path for path in candidates if exact_media(path)]
+    elif not candidates:
         candidates = sorted(YT_DOWNLOAD_ROOT.glob(video_id + ".*"))
         candidates = [p for p in candidates if p.is_file() and not p.name.endswith((".part", ".ytdl"))]
     if result.returncode != 0 or not candidates:
@@ -1564,6 +1707,8 @@ def enqueue_processed_outputs(platform: str, external_id: str, source_url: str,
     UPLOAD_QUEUE_DIR.mkdir(parents=True, exist_ok=True)
     queued = 0
     for manifest in clips_root.rglob("selected_clips.json"):
+        if manifest.relative_to(clips_root).parts[0] == DIRECT_SOURCE_FOLDER:
+            continue  # an exact-link job is local-only, including future automatic scans
         try:
             records = json.loads(manifest.read_text(encoding="utf-8"))
         except (OSError, json.JSONDecodeError):
@@ -1699,11 +1844,12 @@ def reserve_scan() -> bool:
         try:
             CANCEL_FILE.unlink(missing_ok=True)
             SCAN_FINISHED.clear()
+            soe_edit_activity.begin()
             set_state(
                 status="starting",
                 message="SOE is preparing your recent GTA VI scan…",
                 found=0, downloaded=0, processed=0, errors=[], cancel_requested=False,
-                twitch_reused_inputs=0, twitch_new_inputs=0,
+                twitch_reused_inputs=0, twitch_new_inputs=0, direct_source=None,
             )
             soe_review_miss.clear()
         except BaseException:
@@ -1722,7 +1868,10 @@ def finish_scan(**state: Any) -> None:
             if cancel_requested():
                 state.update(
                     status="cancelled",
-                    message="Scan cancelled. Completed clips and downloads were kept.",
+                    message=(
+                        "Exact-video edit cancelled. No other source was opened."
+                        if STATE.get("direct_source") else "Scan cancelled. Completed clips and downloads were kept."
+                    ),
                     cancel_requested=True,
                 )
             if state.get("status") in {"cancelled", "error"}:
@@ -1775,8 +1924,155 @@ def update_scan_processing_progress(source: str, stage: str) -> None:
     with LOCK:
         if STATE.get("status") != "processing" or STATE.get("cancel_requested"):
             return
+        soe_edit_activity.worker_stage(source, stage)
         STATE["message"] = f"{stage} · {source}"
         STATE["updated_at"] = datetime.now(timezone.utc).isoformat()
+
+
+def edit_exact_youtube_source(
+    item: dict[str, str], limit: int, requested_range: tuple[int, int] | None = None,
+    *, profile: str = "gameplay",
+) -> None:
+    """Own the reserved editor slot; never discover, archive, or queue uploads."""
+    global SCAN_RUNNING
+    out_dir = None
+    section_dir: tempfile.TemporaryDirectory | None = None
+    found, downloaded, processed = 1, 0, 0
+    final_state = {"status": "error", "message": "The exact-link job ended before it could finish."}
+    errors: list[str] = []
+    stage = "check the exact public video"
+    try:
+        with SCAN_CONTROL_LOCK:
+            raise_if_cancelled()
+            with LOCK:
+                SCAN_RUNNING = True
+            configure_process_control(
+                cancel_checker=cancel_requested, process_observer=observe_active_process,
+                isolate_transcription=True, short_recheck_budget=1,
+                progress_reporter=lambda text: update_scan_processing_progress("Selected YouTube video", text),
+            )
+            set_state(status="starting", message="Checking this exact video’s replay status and length…",
+                      youtube_discovery_diagnostics={}, short_review_diagnostics={})
+        section = (
+            inspect_exact_youtube_source(item, requested_range)
+            if requested_range is not None else inspect_exact_youtube_source(item)
+        )
+        if requested_range is not None:
+            if section is None:
+                raise RuntimeError("The provider did not verify the requested time range.")
+            set_state(direct_source={"video_id": item["external_id"], "limit": limit, "profile": profile,
+                                     "section_start_seconds": section[0], "section_end_seconds": section[1]})
+        raise_if_cancelled()
+        stage = "verify the local visual editor"
+        set_state(status="starting", message="Checking Visual AI for this exact YouTube video…")
+        visual = scan_visual_ai_preflight(manual=True)
+        if not visual.get("ready"):
+            raise RuntimeError(str(visual.get("error") or "Visual AI is not ready."))
+        raise_if_cancelled()
+        stage = "retrieve that exact public YouTube video"
+        if section is None:
+            set_state(status="downloading", message="Opening only the requested public YouTube video…", found=1)
+            video = download_youtube_video(item, exact_public=True)
+        else:
+            set_state(status="downloading", message="Requesting only the selected time range from YouTube…", found=1)
+            YT_DOWNLOAD_ROOT.mkdir(parents=True, exist_ok=True)
+            section_dir = tempfile.TemporaryDirectory(prefix="exact-section-", dir=YT_DOWNLOAD_ROOT)
+            video = download_exact_youtube_section(item, section, Path(section_dir.name))
+        raise_if_cancelled()
+        downloaded = 1
+        stage = "review or render the requested video"
+        set_state(status="processing", message="Reviewing this video for verified moments…", downloaded=1)
+        output_root = CLIPS_ROOT / DIRECT_SOURCE_FOLDER
+        output_root.mkdir(parents=True, exist_ok=True)
+        out_dir = Path(tempfile.mkdtemp(prefix=item["external_id"] + "-", dir=output_root))
+        from soe_clip_factory import ffprobe_duration, process_twitch_clip, process_video
+        duration = ffprobe_duration(video)
+        if not math.isfinite(duration) or not 5 <= duration <= DIRECT_SOURCE_MAX_SECONDS:
+            raise RuntimeError("Local media length does not match the supported 5-second to 30-minute window.")
+        if profile == "streamer_irl":
+            from soe_streamer_irl import IRLReviewDeclined, export_automatic_journey
+
+            def run_irl() -> bool:
+                export_automatic_journey(video, out_dir, source_metadata={
+                    "platform": "YouTube", "video_id": item["external_id"], "url": item["url"],
+                })
+                return True
+
+            try:
+                outcome = run_edit_with_chime(run_irl)
+            except IRLReviewDeclined as exc:
+                errors.append(str(exc))
+                outcome = ContentRejection.NO_VERIFIED_REACTION
+        elif duration < 36 or (duration <= YT_SHORT_EDITOR_MAX_SECONDS and limit == 1):
+            outcome = run_edit_with_chime(
+                process_twitch_clip, video, "YouTube", item["external_id"], item["url"],
+                source_platform="YouTube", output_dir=out_dir,
+            )
+        else:
+            # A cap, not a quota. Smaller candidate windows can expose more
+            # independent moments; ranking, exact speech, camera, and quality don't change.
+            seconds = min(45, max(12, int(duration / (limit + 1))))
+            outcome = run_edit_with_chime(
+                process_video, video, clip_seconds=seconds, clip_count=limit, output_dir=out_dir,
+                source_metadata={"platform": "YouTube", "video_id": item["external_id"], "url": item["url"]},
+            )
+        if outcome is True:
+            records = load_json(out_dir / "selected_clips.json", [])
+            if not isinstance(records, list) or not 1 <= len(records) <= limit:
+                raise RuntimeError("The local export list could not be verified.")
+            outputs = {Path(record["file"]).resolve() for record in records}
+            if len(outputs) != len(records) or not all(
+                path.parent == out_dir.resolve() and path.is_file() and path.stat().st_size > 0
+                for path in outputs
+            ):
+                raise RuntimeError("The local export files could not be verified.")
+            if section is not None:
+                for record in records:
+                    start, end = float(record["start"]), float(record["end"])
+                    if not 0 <= start < end <= section[1] - section[0] + .75:
+                        raise RuntimeError("An export fell outside the verified section.")
+                    # Keep local clip/ASS times intact. Source link metadata points
+                    # back to the exact place in the original completed replay.
+                    record["source_video_start_seconds"] = round(section[0] + start, 3)
+                    record["source_video_end_seconds"] = round(min(section[1], section[0] + end), 3)
+                manifest = out_dir / "selected_clips.json"
+                staged_manifest = manifest.with_suffix(".tmp")
+                save_json(staged_manifest, records)
+                staged_manifest.replace(manifest)
+            processed = len(records)
+            final_state = {"status": "complete", "message":
+                           f"Made {processed} verified clip(s) from this exact video. Nothing was uploaded."}
+        elif isinstance(outcome, ContentRejection):
+            if profile == "streamer_irl":
+                message = "No verified IRL journey from this video. Nothing else was searched or uploaded."
+            else:
+                message = "No verified creator-reaction clips from this video. Nothing else was searched or uploaded."
+            final_state = {"status": "complete", "message": message}
+            detail = load_exact_editor_failure(out_dir)
+            if detail:
+                errors.append(detail)
+        else:
+            raise RuntimeError(load_exact_editor_failure(out_dir) or "The editor did not finish.")
+    except InterruptedError:
+        final_state = {"status": "cancelled", "message": "Exact-video edit cancelled. No other source was opened."}
+    except Exception as exc:
+        errors.append(str(exc)[:360])
+        final_state = {"status": "error", "message": f"SOE could not {stage}. Check the details and try the same link again."}
+    finally:
+        if section_dir is not None:
+            try:
+                section_dir.cleanup()
+            except OSError:
+                errors.append("SOE could not remove the temporary downloaded section.")
+        finish_scan(**final_state, found=found, downloaded=downloaded, processed=processed, errors=errors)
+
+
+def load_exact_editor_failure(directory: Path) -> str:
+    try:
+        return (directory / "processing_error.txt").read_text(encoding="utf-8").strip()[-600:]
+    except OSError:
+        return ""
+
 
 
 def scan_and_process(*, mutex_acquired: bool = False, manual: bool = False) -> None:
@@ -1888,6 +2184,8 @@ def scan_and_process(*, mutex_acquired: bool = False, manual: bool = False) -> N
                           found=total_found, downloaded=downloaded, processed=processed, errors=errors[-8:])
                 ok = run_scanned_edit("YouTube", process_youtube_item, item, video)
                 raise_if_cancelled()
+                soe_edit_activity.edit_outcome(processing_source, success=ok is True,
+                    rejected=ok is ContentRejection.NO_VERIFIED_CORNER_FACECAM)
                 if ok:
                     processed += 1
                     archive.add(str(item["external_id"]))
@@ -1986,6 +2284,8 @@ def scan_and_process(*, mutex_acquired: bool = False, manual: bool = False) -> N
                         source_platform="Twitch",
                     )
                     raise_if_cancelled()
+                    soe_edit_activity.edit_outcome(processing_source, success=ok is True,
+                        rejected=ok is ContentRejection.NO_VERIFIED_CORNER_FACECAM)
                     if ok:
                         processed += 1
                         queued = enqueue_processed_outputs(
@@ -2561,6 +2861,18 @@ class Handler(BaseHTTPRequestHandler):
                 update_status = dict(UPDATE_STATUS)
             self.send_json(200, update_status)
             return
+        if parsed.path == "/api/creator-watchlist":
+            if not self.cache_request_is_local():
+                self.send_json(403, {"error": "Open the watchlist in the local SOE app."})
+                return
+            from soe_creator_watchlist import get_watchlist
+            try:
+                result = get_watchlist(REVIEW_DIR / "creator_watchlist.json")
+            except (OSError, ValueError):
+                self.send_json(500, {"error": "Could not read this device’s creator watchlist."})
+                return
+            self.send_json(200, result)
+            return
         if parsed.path == "/api/live/tracker":
             from soe_live_tracker import snapshot_live_tracker
             from soe_twitch_creator_hints import snapshot_creator_hints
@@ -2739,6 +3051,7 @@ class Handler(BaseHTTPRequestHandler):
                 "twitch_source": "public",
                 "twitch_login_required": False,
                 "state": current,
+                "edit_activity": soe_edit_activity.snapshot() if self.cache_request_is_local() else [],
                 "review_miss": soe_review_miss.summary() if self.cache_request_is_local()
                     and current.get("status") not in {"starting", "cancelling", "cancelled", "error"} else None,
                 "can_cancel": current.get("status") in {"running", "searching", "downloading", "processing", "cancelling"}
@@ -2799,6 +3112,8 @@ class Handler(BaseHTTPRequestHandler):
                             "video_url": f"/media/{urllib.parse.quote(clip_id, safe='')}",
                             "duration": clip_duration,
                             "score": record.get("editorial_potential_score"),
+                            "source_video_start_seconds": record.get("source_video_start_seconds"),
+                            "source_video_end_seconds": record.get("source_video_end_seconds"),
                             "source": record.get("source") or {
                                 "platform": record.get("source_platform", "Local"),
                                 "title": record.get("source_title", "")
@@ -2967,6 +3282,23 @@ class Handler(BaseHTTPRequestHandler):
                 self.send_json(202, {"ok": True, "message": "Retrying the same request with the original Idempotency-Key."})
             except Exception as exc:
                 self.send_json(400, {"error": str(exc)[:500]})
+            return
+        if path == "/api/creator-watchlist":
+            if (not self.cache_request_is_local() or self.headers.get("Origin") != f"http://127.0.0.1:{PORT}"
+                    or self.headers.get("X-SOE-Watchlist-Intent") != "save"
+                    or self.headers.get_content_type() != "application/json"):
+                self.send_json(403, {"error": "Save creators only in the local SOE app."})
+                return
+            from soe_creator_watchlist import change_watchlist
+            try:
+                result = change_watchlist(REVIEW_DIR / "creator_watchlist.json", data)
+            except ValueError as exc:
+                self.send_json(400, {"error": str(exc)[:160]})
+                return
+            except OSError:
+                self.send_json(500, {"error": "Could not save this device’s creator watchlist."})
+                return
+            self.send_json(200, result)
             return
         if path == "/api/settings/notifications":
             if (not self.cache_request_is_local() or self.headers.get("Origin") != f"http://127.0.0.1:{PORT}"
@@ -3444,6 +3776,48 @@ class Handler(BaseHTTPRequestHandler):
             except Exception as exc:
                 self.send_json(500, {"error": f"Could not open the music folder: {exc}"})
             return
+        if path == "/api/youtube/edit-exact":
+            if not self.cache_request_is_local() or self.headers.get_content_type() != "application/json":
+                self.send_json(403, {"error": "Start an exact-video edit from the local SOE app."})
+                return
+            try:
+                video_id, canonical_url = parse_direct_youtube_link(data.get("url"))
+                limit = data.get("limit", 3)
+                if type(limit) is not int or not 1 <= limit <= 5:
+                    raise ValueError("Choose a maximum of 1 to 5 clips.")
+                profile = data.get("profile", "gameplay")
+                if profile not in ("gameplay", "streamer_irl"):
+                    raise ValueError("Choose GTA creator reactions or IRL moments.")
+                if profile == "streamer_irl":
+                    limit = 1
+                start, end = data.get("start_seconds"), data.get("end_seconds")
+                requested_range = None
+                if start is not None or end is not None:
+                    if (type(start) is not int or type(end) is not int or not 0 <= start < end <= 604_800
+                            or not 5 <= end - start <= DIRECT_SECTION_MAX_SECONDS):
+                        raise ValueError("Enter both timestamps for a range of 5 seconds to 10 minutes.")
+                    requested_range = (start, end)
+            except (AttributeError, ValueError) as exc:
+                self.send_json(400, {"error": str(exc)})
+                return
+            if not reserve_scan():
+                self.send_json(409, {"error": "An edit or scan is already active. Stop it or wait for it to finish."})
+                return
+            try:
+                set_state(direct_source={"video_id": video_id, "limit": limit, "profile": profile},
+                          message="Preparing to edit the exact YouTube link…")
+                worker = threading.Thread(
+                    target=edit_exact_youtube_source,
+                    args=({"external_id": video_id, "url": canonical_url}, limit, requested_range),
+                    kwargs={"profile": profile}, daemon=True, name="SOE-exact-youtube",
+                )
+                worker.start()
+            except Exception:
+                finish_scan(status="error", message="SOE could not start the exact-video editor.")
+                self.send_json(500, {"error": "SOE could not start the exact-video editor."})
+                return
+            self.send_json(202, {"ok": True, "video_id": video_id, "limit": limit})
+            return
         if path == "/api/scan":
             if not reserve_scan():
                 self.send_json(409, {"ok": False, "message": "A scan is already running."})
@@ -3472,6 +3846,7 @@ class Handler(BaseHTTPRequestHandler):
                 soe_review_miss.clear()
                 with LOCK:
                     STATE["status"] = "cancelling"
+                    soe_edit_activity.scan_status("cancelling")
                     STATE["message"] = "Stopping the active search, download, transcription or render…"
                     STATE["cancel_requested"] = True
                     # Dismiss any stale dashboard toast (including old Google OAuth notices).

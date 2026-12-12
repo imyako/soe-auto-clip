@@ -282,6 +282,31 @@ body[data-workspace-view="studio"] .hero-actions{gap:5px}
 @media(max-width:900px){.app-shell{grid-template-columns:minmax(0,1fr)}.side-nav,.nav-menu{min-width:0}}
 @media(max-width:680px){.studio-workspace{grid-template-columns:minmax(0,1fr)}.studio-player-column{order:1}.studio-inspector{order:2}.studio-library-rail{order:3}.studio-viewer{height:clamp(300px,55vh,520px)}.studio-section-heading{align-items:flex-start}.hero .actionrow{justify-content:flex-start}}
 </style>
+<style id="soe-phone-review-feed">
+/* Only the Studio mount uses a phone/feed shape; Dashboard keeps the shared player in 16:9. */
+#editorPanel #studioEditorPreviewMount #studioReviewDeck{position:relative;justify-items:center;align-items:center;grid-template-columns:minmax(0,1fr);gap:7px;padding:6px 8px 0;overflow:clip;background:radial-gradient(ellipse at center,var(--theme-panel,#23182f) 0%,transparent 71%)}
+#editorPanel #studioEditorPreviewMount #studioSwipeCard{justify-self:center;width:min(100%,276px);height:auto;min-height:0;max-height:none;aspect-ratio:9/16;border-radius:21px;background:#0a0810;border:1px solid var(--theme-line,#48365c);outline:4px solid var(--theme-raised,#2a2036);outline-offset:1px;box-shadow:0 15px 38px #0007}
+#editorPanel #studioEditorPreviewMount #studioSwipeCard:focus-visible{outline-color:var(--theme-focus,#d7abff)}
+#editorPanel #studioEditorPreviewMount #studioPlayer{object-fit:contain}
+#editorPanel #studioEditorPreviewMount .studio-empty{width:min(185px,calc(100% - 18px));padding:8px;text-align:center}
+#editorPanel #studioEditorPreviewMount #studioSwipeGrip{width:min(100%,380px);margin:1px 0 0;min-height:35px}
+#editorPanel #studioEditorPreviewMount .studio-swipe-stamp{top:13px;font-size:clamp(12px,1.25vw,20px)}
+#editorPanel #studioEditorPreviewMount .studio-phone-kicker{display:inline}
+.studio-phone-kicker{display:none}
+@media(min-width:1030px) and (min-height:670px){
+ #editorPanel #studioEditorPreviewMount #studioReviewDeck{container-type:size}
+ #editorPanel #studioEditorPreviewMount #studioSwipeCard{width:min(100%,320px,max(92px,calc((100cqh - 48px) * .5625)))}
+}
+@media(max-width:680px){
+ #editorPanel #studioEditorPreviewMount .studio-player-column{padding-inline:0;border-inline:0;background:none}
+ #editorPanel #studioEditorPreviewMount .studio-player-header{padding-inline:7px}
+ #editorPanel #studioEditorPreviewMount #studioReviewDeck{padding:0;gap:0;background:none;align-items:start;container-type:normal}
+ #editorPanel #studioEditorPreviewMount #studioSwipeCard{width:100%;height:auto;border:0;outline:none;border-radius:2px;box-shadow:none;scroll-margin-block-end:68px}
+ #editorPanel #studioEditorPreviewMount #studioSwipeCard:focus-visible{outline:2px solid var(--theme-focus,#d7abff);outline-offset:-2px}
+ #editorPanel #studioEditorPreviewMount #studioSwipeGrip{width:100%;margin:6px 0 0;min-height:44px}
+ #editorPanel #studioEditorPreviewMount .studio-central-review .review-actions button{min-height:44px}
+}
+</style>
 <style id="soe-swipe-review-style">
 .studio-review-deck{position:relative;isolation:isolate;overflow:hidden;padding:1px;margin:-1px}
 #studioSwipeCard[data-awaiting-review-frame]{opacity:0}
@@ -406,6 +431,83 @@ body[data-workspace-view="studio"] .hero .scan-state{font-size:9px;}
  #studioClipActions .review-actions{position:fixed;z-index:10;bottom:calc(8px + env(safe-area-inset-bottom,0px));left:12px;right:12px;width:auto;margin:0;padding:5px;background:#17111ff2;border:1px solid #59496d;border-radius:12px;box-shadow:0 8px 28px #0009}
  #studioClipActions .review-hint{display:none}
 }
+</style>
+<style id="soe-studio-discover-live-polish">
+/* Editor, Discover, and Live only; the landing dashboard owns its existing layout. */
+#editorPanel .studio-player-column{grid-template-rows:auto minmax(0,1fr) auto auto auto}
+#editorPanel .studio-central-review{display:grid;min-width:0}
+#editorPanel .studio-central-review:not(:has(.review-actions)){display:none}
+#editorPanel .studio-central-review .review-actions{margin:6px 0 0;gap:6px}
+#editorPanel .studio-central-review .review-actions button{min-height:41px}
+#editorPanel .studio-central-review .review-hint{margin:4px 0 0;text-align:left}
+#editorPanel .studio-central-review .studio-review-status{height:auto;min-height:0;margin:3px 0 0}
+#editorPanel .studio-central-review .studio-review-status:empty{display:none}
+#editorPanel .studio-inspector-review{border-bottom:1px solid var(--theme-line,#42364e);padding-bottom:9px;margin-bottom:6px}
+#editorPanel .studio-inspector-evidence h3{margin:5px 0 8px;color:var(--theme-link,#e1c9f2);font-size:12px;line-height:1.3}
+#editorPanel .studio-library-heading strong{color:var(--theme-ink,#f0e5fa);font-size:13px}
+body[data-workspace-view="discover"] #workspaceGrid{grid-template-columns:minmax(0,1.64fr) minmax(0,1fr);align-items:start;gap:12px}
+body[data-workspace-view="discover"] #workspaceGrid>section{min-width:0}
+body[data-workspace-view="discover"] #recentDiscoveriesPanel,
+body[data-workspace-view="discover"] #researchPanel{grid-column:1/-1}
+#scoutingPanel .sdl-workbench-heading,#sourcesPanel .sdl-workbench-heading,#researchPanel .sdl-workbench-heading,#recentDiscoveriesPanel .sdl-workbench-heading,
+#liveMonitorPanel .sdl-workbench-heading{margin-bottom:10px}
+.sdl-workbench-heading h2{margin:3px 0 5px}
+.sdl-workbench-heading p{margin:0}
+.sdl-workbench-kicker{font-size:10px;font-weight:820;letter-spacing:.13em;color:var(--theme-link,#d5b8fa)}
+#scoutingPanel #status{margin:9px 0 8px;background:linear-gradient(155deg,var(--theme-raised,#231a30),var(--theme-field,#120f19));border-color:var(--theme-line,#4e3d62);white-space:pre-wrap;overflow-wrap:anywhere;max-height:285px;overflow:auto;overscroll-behavior:contain}
+#scoutingPanel .scout-actions,#sourcesPanel .scout-actions{margin:8px 0;gap:6px}
+#scoutingPanel .scout-group{margin-top:10px;padding:10px 12px;background:var(--theme-field,#14101a);border:1px solid var(--theme-line,#463751);border-radius:9px}
+#scoutingPanel .scout-group summary{cursor:pointer;color:var(--theme-link,#e5cffb);font-weight:750;font-size:12px;padding:4px 0}
+#scoutingPanel .scout-group .automation-controls{margin:8px 0 0}
+#sourcesPanel .source-workflow{display:grid;gap:9px;margin:12px 0}
+#sourcesPanel .source-workflow div{padding:11px;border-left:2px solid var(--theme-edge,#8056b4);border-radius:5px;background:var(--theme-field,#16101e)}
+#sourcesPanel .source-workflow b{display:block;font-size:13px;margin-bottom:4px}
+#sourcesPanel .source-workflow p{margin:0}
+#liveMonitorPanel{display:grid;grid-template-columns:minmax(310px,1.42fr) minmax(240px,1fr);align-items:start;gap:12px;padding:0;background:none;border:0;box-shadow:none}
+#liveMonitorPanel[hidden]{display:none}
+#liveMonitorPanel .tracker{margin:0;min-width:0}
+#liveMonitorPanel .live-capture{min-width:0;padding:clamp(14px,2vw,22px);border:1px solid var(--theme-line,#483851);border-radius:14px;background:linear-gradient(155deg,var(--theme-panel,#1b1524),var(--theme-field,#110e16))}
+#liveMonitorPanel .capture-fields{display:grid;gap:10px;margin-top:12px}
+#liveMonitorPanel .capture-fields label,#liveMonitorPanel .capture-fields select{display:block}
+#liveMonitorPanel .capture-fields :is(input,select){width:100%;margin:3px 0 0}
+#liveMonitorPanel .capture-consent{display:flex;align-items:flex-start;gap:7px;margin:12px 0 7px;padding:9px;border:1px solid var(--theme-line,#51405c);border-radius:8px;background:var(--theme-field,#181220);font-size:12px;line-height:1.4}
+#liveMonitorPanel .capture-consent input{ flex:none;margin-top:3px}
+#liveMonitorPanel .capture-actions{margin:7px 0;gap:6px}
+#liveMonitorPanel .capture-actions button{flex:1;min-height:39px;white-space:normal}
+#liveMonitorPanel #liveStatus{max-height:270px;overflow:auto;overflow-wrap:anywhere;white-space:pre-wrap}
+#liveMonitorPanel .tracker-jump{padding:7px 9px}
+#scoutingPanel :is(h2,summary),#liveMonitorPanel :is(#trackerTitle,#liveChannelUrl){scroll-margin-block-start:86px}
+@media(max-width:900px){
+ body[data-workspace-view="discover"] #workspaceGrid,
+ #liveMonitorPanel{grid-template-columns:minmax(0,1fr)}
+}
+@media(max-width:680px){
+ #editorPanel .studio-central-review .review-actions button,
+ #liveMonitorPanel .capture-actions button,#liveMonitorPanel .tracker-jump,
+ #scoutingPanel .scout-actions button,#sourcesPanel .scout-actions button{min-height:44px}
+ #editorPanel .studio-central-review .review-hint{display:none}
+ #editorPanel .studio-player-column{grid-template-rows:auto minmax(0,1fr) auto auto auto}
+ #scoutingPanel #status{max-height:245px}
+}
+</style>
+<style id="soe-studio-edit-activity">
+#editorPanel .edit-activity{margin:3px 0 11px;padding:9px 9px 8px;min-width:0;background:var(--theme-field,#15101d);border:1px solid var(--theme-line,#4a3a56);border-radius:8px}
+#editorPanel .edit-activity summary{display:flex;align-items:center;justify-content:space-between;gap:6px;padding:2px 0;color:var(--theme-ink,#f3e5fb);font-size:12px;font-weight:790;cursor:pointer}
+#editorPanel .edit-activity summary::after{content:"+";color:var(--theme-link,#dfc5f1);font-size:14px}
+#editorPanel .edit-activity[open] summary::after{content:"−"}
+#editorPanel .edit-activity p{font-size:11px;line-height:1.35;color:var(--theme-muted,#cbbbd7);margin:6px 0}
+#editorPanel .edit-activity #studioEditActivityStatus{font-weight:725;color:var(--theme-ink,#f0e1fa)}
+#editorPanel .edit-activity-list{padding:0;margin:6px 0 2px;list-style:none}
+#editorPanel .edit-activity-list:empty{display:none}
+#editorPanel .edit-activity-list li{position:relative;margin:0 0 0 4px;padding:5px 0 5px 12px;border-left:1px solid var(--theme-line,#5a476a);display:grid;gap:2px;color:var(--theme-muted,#cbbbd7);font-size:10px}
+#editorPanel .edit-activity-list li::before{content:"";position:absolute;left:-3px;top:8px;width:5px;height:5px;background:var(--theme-edge,#9f76bc);border-radius:50%}
+#editorPanel .edit-activity-list li:first-child::before{background:var(--theme-focus,#ddb0ff)}
+#editorPanel .edit-activity-list li strong{font-size:11px;color:var(--theme-ink,#eddef6)}
+#editorPanel .edit-activity-list li time{font-variant-numeric:tabular-nums}
+#editorPanel .edit-activity-list li[data-terminal="failed"] strong{color:#ffc2cd}
+#editorPanel .edit-activity-list li[data-terminal="stopped"] strong,#editorPanel .edit-activity-list li[data-terminal="skipped"] strong{color:#ffdaa3}
+#editorPanel .studio-activity-jump{font-size:10px;padding:5px 7px;letter-spacing:normal}
+@media(max-width:680px){#editorPanel .edit-activity summary{min-height:44px}#editorPanel .edit-activity-list li{padding-block:7px}}
 </style>
 <style id="soe-dashboard-layout">
 /* The landing workspace, with the same live scan and review controls as Studio. */
@@ -708,6 +810,53 @@ body[data-workspace-view="dashboard"] .hero p{font-size:12px;line-height:1.4;mar
 @keyframes soe-custom-scan-beacon{0%,100%{box-shadow:0 0 0 0 transparent}50%{box-shadow:0 0 0 4px var(--theme-halo)}}
 [data-soe-theme="custom"] .dashboard-scan-status[data-active="true"] .dashboard-phase::before{animation-name:soe-custom-scan-beacon}
 </style>
+<style id="soe-settings-workspace">
+#workspaceGrid>#settingsPanel{min-width:0;padding:0;border:0;background:none;box-shadow:none}
+#settingsPanel .settings-intro{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:16px;margin-bottom:14px;padding:17px 19px;border:1px solid var(--theme-line,#4d3b5d);border-radius:15px;background:linear-gradient(110deg,var(--theme-raised,#281e34),var(--theme-panel,#171321))}
+#settingsPanel .settings-intro h2{margin:0 0 4px;font-size:19px;letter-spacing:-.01em}
+#settingsPanel .settings-intro p{margin:0}
+#settingsPanel .settings-jump{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;min-width:0}
+#settingsPanel .settings-jump a{display:flex;justify-content:center;align-items:center;min-height:40px;padding:0 10px;border:1px solid var(--theme-line,#4d3b5d);border-radius:8px;background:var(--theme-panel,#191323);font-size:12px;font-weight:700;color:var(--theme-link,#e4cfff);text-decoration:none}
+#settingsPanel .settings-jump a:hover,#settingsPanel .settings-card:has(h2:target){border-color:var(--theme-edge,#a47acb)}
+#settingsPanel .settings-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;align-items:start}
+#settingsPanel .settings-card{display:flex;flex-direction:column;gap:12px;min-width:0;border:1px solid var(--theme-line,#4d3b5d);border-radius:15px;background:var(--theme-panel,#191421);padding:17px}
+#settingsPanel .settings-card-heading{display:flex;gap:11px;align-items:flex-start;min-width:0}
+#settingsPanel .settings-card-heading h2{margin:0 0 3px;font-size:17px;scroll-margin-top:96px;color:var(--theme-ink,#f3eafa)}
+#settingsPanel .settings-card-heading p,#settingsPanel .settings-card>.small{margin:0;line-height:1.5}
+#settingsPanel .settings-icon{display:grid;flex:none;place-items:center;width:33px;height:33px;border-radius:9px;border:1px solid var(--theme-line,#5e4771);color:var(--theme-link,#dec4ff);background:var(--theme-raised,#30223e)}
+#settingsPanel .settings-icon svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}
+#settingsPanel .settings-actions{display:flex;flex-wrap:wrap;align-items:center;gap:7px;margin:0}
+#settingsPanel .settings-actions button,#settingsPanel .settings-actions a{min-height:42px}
+#settingsPanel .settings-actions:has(>#installUpdateButton[hidden]){display:none}
+#settingsPanel .settings-actions a{display:inline-flex;align-items:center;padding:0 8px;font-size:12px}
+#settingsPanel .settings-card .status{margin:0;padding:10px 11px;font-size:13px;min-width:0;overflow-wrap:anywhere}
+#settingsPanel .settings-color-row{display:flex;align-items:center;gap:10px;padding:9px 11px;border:1px solid var(--theme-line,#4d3b5d);border-radius:9px;min-width:0;background:var(--theme-raised,#251b30)}
+#settingsPanel .settings-color-row label{font-size:13px;font-weight:750}
+#settingsPanel .settings-color-row input{width:55px;min-width:55px;height:44px;flex:none;padding:3px}
+#settingsPanel .settings-card .cache-auto{margin-top:0;padding-top:11px;border-color:var(--theme-line,#4d3b5d)}
+#settingsPanel .settings-card .cache-auto-copy{min-width:min(100%,160px)}
+#settingsPanel .settings-card .cache-toggle{min-width:92px;min-height:44px}
+#settingsPanel .settings-card .cache-auto-feedback:empty{margin:0}
+#settingsPanel .settings-card .cache-plan{margin:0;max-width:none}
+#settingsPanel .settings-card .cache-plan div{border-color:var(--theme-line,#4d3b5d);background:var(--theme-raised,#251b30)}
+#settingsPanel .settings-card .cache-plan dt,#settingsPanel .settings-card .cache-auto-feedback{color:var(--theme-muted,#cab9db)}
+#settingsPanel .settings-card .cache-plan dd,#settingsPanel .settings-card .cache-auto-copy strong{color:var(--theme-ink,#f3eafa)}
+#settingsPanel :is(.settings-jump a,.settings-card h2):focus-visible{outline:2px solid var(--theme-focus,#d9b5ff);outline-offset:3px;border-radius:3px}
+@media(max-width:760px){
+ #settingsPanel .settings-grid{grid-template-columns:minmax(0,1fr)}
+ #settingsPanel .settings-intro{padding:14px}
+ #settingsPanel .settings-jump{width:100%}
+ #settingsPanel .settings-card{padding:14px}
+}
+@media(max-width:400px){
+ #settingsPanel .settings-jump{grid-template-columns:repeat(2,minmax(0,1fr))}
+ #settingsPanel .settings-jump a{min-height:44px}
+ #settingsPanel .settings-actions button{min-height:44px}
+}
+@media(prefers-reduced-motion:reduce){
+ #settingsPanel,#settingsPanel :is(.settings-jump a,.settings-card,button,input){scroll-behavior:auto;transition:none;animation:none}
+}
+</style>
 <style id="soe-update-transfer">
 .update-transfer{padding:10px 12px;margin:8px 0;border:1px solid var(--line);border-radius:10px;background:var(--panel)}
 .update-transfer[hidden]{display:none}
@@ -727,6 +876,20 @@ body[data-workspace-view="dashboard"] .hero p{font-size:12px;line-height:1.4;mar
 .review-miss [hidden]{display:none}
 .review-miss figcaption{font-size:11px;color:var(--theme-muted,#c8b8d4);overflow-wrap:anywhere}
 .review-miss textarea{width:100%;min-height:100px}
+</style>
+<style id="soe-creator-watchlist">
+#creatorWatchlist{margin:16px 0 20px;padding:16px;border:1px solid var(--theme-line,#493857);border-radius:14px;background:var(--theme-panel,#1b1524)}
+#creatorWatchlist .watchlist-heading{display:flex;align-items:flex-start;justify-content:space-between;gap:10px;flex-wrap:wrap}
+#creatorWatchlist h3{margin:0 0 4px;font-size:17px;color:var(--theme-ink,#f7ebff)}
+#creatorWatchlist p{margin:0 0 8px}
+#creatorWatchlist .watchlist-count{font-size:12px;color:var(--theme-link,#dfc7ff)}
+#creatorWatchlist .watchlist-list{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:10px 0 0;padding:0;list-style:none}
+#creatorWatchlist .watchlist-list li{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 10px;border:1px solid var(--theme-line,#493857);border-radius:9px;background:var(--theme-raised,#251c30);min-width:0}
+#creatorWatchlist .watchlist-list li[data-saved="true"]{border-color:var(--theme-edge,#9669c4)}
+#creatorWatchlist .watchlist-list a{overflow-wrap:anywhere;color:var(--theme-link,#dfc7ff);font-weight:740;text-underline-offset:3px}
+#creatorWatchlist button{min-height:44px;white-space:nowrap}
+#creatorWatchlist :is(a,button):focus-visible{outline:2px solid var(--theme-focus,#d2a2ff);outline-offset:3px}
+@media(max-width:650px){#creatorWatchlist{padding:12px}#creatorWatchlist .watchlist-list{grid-template-columns:minmax(0,1fr)}}
 </style>
 <style id="soe-clip-bin">
 #editorPanel .studio-library-rail{grid-template-rows:auto auto auto auto minmax(0,1fr)}
@@ -755,6 +918,80 @@ body[data-workspace-view="dashboard"] .hero p{font-size:12px;line-height:1.4;mar
  #editorPanel .studio-bin-jump{display:inline-flex;align-items:center;min-height:44px;padding:5px 8px}
  #editorPanel #studioEditorActionsMount .review-actions button{min-height:44px}
 }
+</style>
+
+<style id="soe-audio-learning-layout">
+:is(#musicPanel,#learningPanel,#skillsPanel) .al-head{display:flex;align-items:flex-start;justify-content:space-between;gap:14px;margin-bottom:16px;flex-wrap:wrap}
+:is(#musicPanel,#learningPanel,#skillsPanel) .al-head h2{font-size:clamp(19px,2vw,24px);margin:4px 0}
+:is(#musicPanel,#learningPanel,#skillsPanel) .al-kicker{display:block;color:var(--accent,#be9bff);font-size:10px;font-weight:750;letter-spacing:.13em;text-transform:uppercase}
+:is(#musicPanel,#learningPanel,#skillsPanel) .al-head p,:is(#musicPanel,#learningPanel) .al-card p{margin:6px 0 0}
+:is(#musicPanel,#learningPanel) .al-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+:is(#musicPanel,#learningPanel) .al-card{min-width:0;padding:clamp(12px,2vw,19px);border:1px solid #423650;border-radius:13px;background:#120f1a;overflow-wrap:anywhere}
+:is(#musicPanel,#learningPanel) .al-card h3{font-size:15px;margin:4px 0 8px}
+:is(#musicPanel,#learningPanel) :is(.al-card button,.al-head button,.al-card select,.al-card a){max-width:100%;min-height:40px}
+:is(#musicPanel,#learningPanel) :is(.al-card button,.al-card select,.al-card a,.al-head button):focus-visible,#musicPanel input:focus-visible,#musicPanel summary:focus-visible{outline:2px solid var(--accent,#be9bff);outline-offset:3px}
+:is(#musicPanel,#learningPanel) .al-field{display:grid;gap:5px;min-width:0}
+:is(#musicPanel,#learningPanel) .al-field select{width:100%;min-width:0;margin:0}
+#musicPanel .al-controls{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px;margin-top:12px}
+#musicPanel .al-level{display:flex;align-items:center;justify-content:space-between;gap:9px;margin-top:14px}
+#musicPanel #musicVolume{width:100%;margin:4px 0 8px}
+#musicPanel .al-chart-actions{align-items:center;justify-content:space-between}
+#musicPanel .al-chart-actions a,#musicPanel #musicPicks a{display:inline-flex;align-items:center}
+#musicPanel #musicPicks{display:grid;grid-template-columns:1fr;margin-top:10px;gap:6px}
+#musicPanel #musicPicks .clip{padding:9px 10px}
+#musicPanel #musicPicks h3{font-size:13px;margin:0 0 3px}
+#musicPanel .al-rights{margin-top:12px;line-height:1.6}
+#musicPanel .al-rights summary{min-height:36px;line-height:36px;cursor:pointer}
+#learningPanel #learningStatus{margin-bottom:12px}
+#learningPanel dl{display:grid;grid-template-columns:repeat(auto-fit,minmax(96px,1fr));gap:8px;margin:10px 0}
+#learningPanel dl div{border:1px solid #392e47;border-radius:9px;padding:8px}
+#learningPanel dt{font-size:11px;color:var(--muted)}
+#learningPanel dd{margin:3px 0;font-size:19px;font-weight:700}
+#learningPanel .al-tags{list-style:none;display:flex;gap:6px;flex-wrap:wrap;padding:0;margin:8px 0}
+#learningPanel .al-tags li{border:1px solid #392e47;border-radius:9px;padding:5px 8px;font-size:11px}
+#learningPanel #learningEvidence[hidden]{display:none}
+#skillsPanel #skillsLibrary{margin-top:10px;grid-template-columns:repeat(auto-fit,minmax(min(100%,195px),1fr));gap:8px}
+#skillsPanel #skillsLibrary .feature-card{min-width:0;overflow-wrap:anywhere}
+@media(max-width:780px){:is(#musicPanel,#learningPanel) .al-grid{grid-template-columns:minmax(0,1fr)}}
+@media(prefers-reduced-motion:reduce){:is(#musicPanel,#learningPanel,#skillsPanel),:is(#musicPanel,#learningPanel,#skillsPanel) *{animation:none!important;transition:none!important}}
+</style>
+<style id="soe-publishing-layout">
+#workspaceGrid>section[data-view="publish"]{grid-column:1/-1;min-width:0;padding:clamp(16px,2.2vw,28px)}
+#workspaceGrid>section[data-view="publish"] .publish-head{display:flex;align-items:flex-start;justify-content:space-between;gap:16px;flex-wrap:wrap;margin-bottom:18px}
+#workspaceGrid>section[data-view="publish"] .publish-head h2{font-size:clamp(20px,2.1vw,28px);margin:2px 0 6px;letter-spacing:-.03em}
+#workspaceGrid>section[data-view="publish"] .publish-kicker{color:var(--theme-link,#c7a8ff);text-transform:uppercase;font-size:10px;font-weight:750;letter-spacing:.14em}
+#workspaceGrid>section[data-view="publish"] .publish-copy{color:var(--theme-muted,#b8adca);max-width:66ch;margin:0;font-size:13px;line-height:1.5}
+#youtubePublishingPanel .publish-provider-grid{display:grid;grid-template-columns:minmax(0,.92fr) minmax(0,1.08fr);gap:14px;align-items:start}
+#youtubePublishingPanel .publish-provider{min-width:0;padding:clamp(12px,1.6vw,20px);margin:0;background:linear-gradient(150deg,var(--theme-panel,#1c1428),var(--theme-field,#100d17));border:1px solid var(--theme-line,#453454);border-radius:14px}
+#youtubePublishingPanel .publish-provider-title{display:flex;align-items:center;gap:9px;margin:0 0 8px;color:#f4edff;font-size:17px}
+#youtubePublishingPanel .publish-provider-title .upload-destination-icon{height:30px;flex-basis:30px}
+#youtubePublishingPanel .publish-controls,#youtubePublishingPanel .publish-connection{display:grid;gap:9px;margin-top:14px;padding-top:13px;border-top:1px solid var(--theme-line,#453454)}
+#youtubePublishingPanel .publish-connection h4,#publishingQueuePanel .publish-subhead{margin:0;font-size:14px;color:#f0e8fb}
+#youtubePublishingPanel .publish-disclosure{margin-top:5px;border:1px solid var(--theme-line,#453454);border-radius:10px;padding:10px}
+#youtubePublishingPanel .publish-disclosure summary{color:var(--theme-link,#c7a8ff);font-weight:700;cursor:pointer}
+#youtubePublishingPanel .publish-disclosure[open] summary{margin-bottom:10px}
+#youtubePublishingPanel .publish-disclosure .oauth-guide{margin-bottom:10px}
+#youtubePublishingPanel .publish-controls :is(.status,.actionrow),#youtubePublishingPanel .publish-connection :is(.status,.actionrow){margin:0}
+#youtubePublishingPanel .publish-provider .status{overflow-wrap:anywhere}
+#youtubePublishingPanel .upload-destination-grid{grid-template-columns:repeat(auto-fit,minmax(min(100%,148px),1fr))}
+#youtubePublishingPanel .upload-destination-name{overflow-wrap:normal;word-break:normal}
+#youtubePublishingPanel .upload-destination{min-height:44px}
+#publishingQueuePanel .publish-steps{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;padding:0;margin:0 0 16px;list-style:none;counter-reset:publish-step}
+#publishingQueuePanel .publish-steps li{counter-increment:publish-step;display:flex;gap:9px;align-items:center;padding:10px;border:1px solid var(--theme-line,#453454);border-radius:9px;color:#e9ddf6;font-size:12px;font-weight:650;background:var(--theme-field,#171121)}
+#publishingQueuePanel .publish-steps li::before{content:counter(publish-step,decimal-leading-zero);color:var(--theme-link,#c7a8ff);font-weight:800}
+#publishingQueuePanel .publish-options{display:grid;gap:6px;padding:14px 0;margin:0 0 14px;border-block:1px solid var(--theme-line,#453454)}
+#publishingQueuePanel .publish-schedule{width:min(100%,260px);margin:0;min-width:0}
+#publishingQueuePanel :is(.queue-job,.upload-post-job){margin:0;min-width:0;overflow-wrap:anywhere;gap:12px}
+#publishingQueuePanel :is(.queue-job,.upload-post-job)>.actionrow{margin:0;flex-shrink:0;max-width:100%}
+#publishingQueuePanel .queue-title,#publishingQueuePanel .upload-post-job strong{font-size:14px}
+#publishingQueuePanel .queue-meta,#publishingQueuePanel .upload-post-job small{font-size:12px}
+#publishingQueuePanel .publish-queue-state{display:inline-flex;width:fit-content;max-width:100%;border-radius:99px;padding:3px 8px;margin-top:6px;background:var(--theme-raised,#2a2037);border:1px solid var(--theme-line,#524169);color:#e4d8f2;font-size:10px;font-weight:700;line-height:1.35}
+#publishingQueuePanel .publish-queue-state[data-tone="ready"]{color:#a3e6bf;background:#102821;border-color:#38664f}
+#publishingQueuePanel .publish-queue-state[data-tone="attention"]{color:#ffe0a1;background:#312414;border-color:#785b33}
+#workspaceGrid>section[data-view="publish"] :is(button,summary,input,select):focus-visible{outline:2px solid var(--theme-link,#d1a5ff);outline-offset:3px}
+#workspaceGrid>section[data-view="publish"] button:disabled{opacity:.55;cursor:not-allowed}
+@media(max-width:1060px){#youtubePublishingPanel .publish-provider-grid{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:680px){#publishingQueuePanel .publish-steps{grid-template-columns:minmax(0,1fr)}#publishingQueuePanel :is(.queue-job,.upload-post-job){align-items:stretch;flex-direction:column}#publishingQueuePanel .publish-head .actionrow{margin:0}}
 </style>
 </head><body>
 <header><div class="brand"><img class="logo" src="/brand.svg?v=20261211" alt="SOE Stream Optimization Engine logo"><div>SOE <span style="color:var(--theme-link,#b48aff)">STREAM OPTIMIZATION ENGINE</span><div class="sub">RESEARCH · DISCOVER · EDIT · PUBLISH · LEARN</div></div></div><span id="conn" class="badge">Twitch · Public source ready</span></header>
@@ -837,24 +1074,13 @@ body[data-workspace-view="dashboard"] .hero p{font-size:12px;line-height:1.4;mar
  </div>
  <div class="dashboard-status-bar"><span id="dashLocalStatus">Connecting to local workspace</span><span id="dashModelStatus">Checking Visual AI</span><span id="dashUpdateTime">Scan not yet checked</span></div>
 </section>
-<section class="panel" id="sourcesPanel" data-view="discover">
- <h2>Public clip sources</h2>
- <div class="muted">SOE searches the public Twitch Grand Theft Auto VI clip directory and YouTube. No Twitch account, sign-in, Client ID, or channel permissions are required for public clips.</div>
- <div class="steps">
-  <div class="step">Twitch source: <b>Public category clips</b></div>
-  <div class="step">Account connection: <b>Not required</b></div>
-  <div class="step">Clip downloads: <b>Public clip URLs via yt-dlp</b></div>
- </div>
- <div class="small">Twitch is a public clip source, not an account SOE needs to connect. Live Monitor also uses public channel playback and does not require a Twitch account link.</div>
- <div class="actionrow"><button type="button" onclick="setActiveView('live');el('trackerTitle').focus()">Open Live Tracker</button><span class="muted">Public live rankings are separate from clip discovery.</span></div>
-</section>
 <section class="panel wide" id="liveMonitorPanel" data-view="live">
  <section class="tracker" aria-labelledby="trackerTitle">
   <div class="tracker-head">
    <div>
-    <div class="muted">PUBLIC TWITCH · BY CONCURRENT VIEWERS</div>
+    <div class="sdl-workbench-kicker">01 · PUBLIC TWITCH</div>
     <h2 id="trackerTitle" tabindex="-1">Live Tracker</h2>
-    <div class="small">Find streams that are live now. Looking up streams does not start a recording.</div>
+    <div class="small">Live rankings use concurrent viewers. Looking up a stream does not start recording.</div>
    </div>
    <div class="tracker-filters">
     <label for="liveTrackerScope" class="muted">Category</label>
@@ -862,6 +1088,7 @@ body[data-workspace-view="dashboard"] .hero p{font-size:12px;line-height:1.4;mar
     <button id="liveTrackerRefresh" type="button" onclick="loadLiveTracker()">Refresh</button>
    </div>
   </div>
+  <div class="actionrow"><button class="tracker-jump" type="button" onclick="el('liveChannelUrl').focus({preventScroll:true});el('liveChannelUrl').scrollIntoView({block:'center',behavior:'instant'})">Go to capture setup ↓</button></div>
   <div id="liveTrackerStatus" class="tracker-state" role="status" aria-live="polite">Loading public streams when this view opens.</div>
   <div class="tracker-fallback">
    <a href="https://www.twitch.tv/directory" target="_blank" rel="noopener noreferrer">Browse Twitch directory ↗</a>
@@ -882,34 +1109,65 @@ body[data-workspace-view="dashboard"] .hero p{font-size:12px;line-height:1.4;mar
    <ul class="tracker-recent-list" id="liveTrackerRecentRows" aria-label="Creators found in recent public clips"></ul>
   </section>
  </section>
- <h2>Live Twitch monitor</h2>
- <div class="muted">Enter a public Twitch channel. SOE listens for streamer reaction speech, uses audio and public-chat spikes as supporting evidence, and sends confirmed reaction moments through the editor. When a stable webcam face is found, SOE adds a face-camera inset over the gameplay. Live monitoring is independent from Manual Scan and Scheduled Scans.</div>
- <label for="liveChannelUrl" class="muted">Twitch channel URL or channel name</label>
- <input id="liveChannelUrl" autocomplete="off" placeholder="https://www.twitch.tv/channelname">
- <div class="actionrow" style="margin-top:10px">
-  <label for="liveBufferMinutes" class="muted">Rolling buffer</label>
-  <select id="liveBufferMinutes" style="width:auto;min-width:130px;margin:0">
-   <option value="3">3 minutes</option><option value="5" selected>5 minutes</option><option value="10">10 minutes</option>
-  </select>
-  <button class="primary" id="liveStart" onclick="startLiveMonitor()">Start live monitor</button>
-  <button id="liveStop" onclick="stopLiveMonitor()" disabled>Stop monitor</button>
- </div>
- <label style="display:block;margin:13px 0 7px;font-size:12px;color:#c9bed5"><input id="liveRightsConfirm" type="checkbox"> I own this stream or have permission to record, edit, and create clips from it.</label>
- <div class="status" id="liveStatus" aria-live="polite">Live monitoring is off. SOE will not connect to a stream until you start it here.</div>
- <div class="small">The first version monitors one Twitch channel at a time. It uses the public stream and chat feed, does not need your Twitch password, and keeps recordings locally in a bounded buffer. Finished clips enter the SOE editor and remain subject to the existing rights and publishing approvals.</div>
+ <section class="live-capture" aria-labelledby="liveCaptureTitle">
+  <div class="sdl-workbench-heading"><span class="sdl-workbench-kicker">02 · LOCAL CAPTURE</span><h2 id="liveCaptureTitle">Live Twitch monitor</h2><p class="muted">Pick one channel you have permission to record. Capture is separate from public listings and scheduled scans.</p></div>
+  <div class="capture-fields">
+   <label for="liveChannelUrl" class="muted">Twitch channel URL or channel name<input id="liveChannelUrl" autocomplete="off" placeholder="https://www.twitch.tv/channelname"></label>
+   <label for="liveBufferMinutes" class="muted">Rolling buffer<select id="liveBufferMinutes">
+    <option value="3">3 minutes</option><option value="5" selected>5 minutes</option><option value="10">10 minutes</option>
+   </select></label>
+  </div>
+  <label class="capture-consent"><input id="liveRightsConfirm" type="checkbox"><span>I own this stream or have permission to record, edit, and create clips from it.</span></label>
+  <div class="actionrow capture-actions">
+   <button class="primary" id="liveStart" onclick="startLiveMonitor()">Start live monitor</button>
+   <button id="liveStop" onclick="stopLiveMonitor()" disabled>Stop monitor</button>
+  </div>
+  <div class="status" id="liveStatus" aria-live="polite">Live monitoring is off. SOE will not connect to a stream until you start it here.</div>
+  <p class="small">The rolling buffer stays local. SOE uses speech, audio, chat and available facecam evidence to identify reaction moments. Finished clips still need the existing review and publishing approvals.</p>
+ </section>
+ <section id="creatorWatchlist" aria-labelledby="creatorWatchlistTitle" style="grid-column:1/-1">
+  <div class="watchlist-heading">
+   <div>
+    <h3 id="creatorWatchlistTitle">Creator watchlist</h3>
+    <p class="small">Save official YouTube channel links on this device. Saving does not check live status, start recording, download clips, or grant upload rights.</p>
+    <p class="watchlist-count" id="creatorWatchlistCount">No creators saved yet.</p>
+   </div>
+   <button type="button" class="primary" id="saveStarterCreators" disabled>Save all 8 starter creators</button>
+  </div>
+  <p class="small" id="creatorWatchlistStatus" role="status"></p>
+  <ul class="watchlist-list" id="creatorWatchlistRows" aria-label="Starter creators"></ul>
+ </section>
+</section>
+<section class="panel" id="exactYoutubePanel" data-view="discover" aria-labelledby="exactYoutubeTitle">
+ <h2 id="exactYoutubeTitle">Edit one YouTube video</h2>
+ <p class="muted">Paste a completed public video you have permission to edit. Full videos can be up to 30 minutes, or choose up to 10 minutes from a longer replay. These edits never upload automatically.</p>
+ <form id="exactYoutubeForm" onsubmit="startExactYoutubeEdit(event)">
+  <label for="exactYoutubeUrl">YouTube video link</label>
+  <input id="exactYoutubeUrl" type="url" required maxlength="2048" inputmode="url" autocomplete="off" placeholder="https://www.youtube.com/watch?v=…">
+  <details id="exactYoutubeRange">
+   <summary>Use a specific time range (optional)</summary>
+   <div class="actionrow">
+    <label for="exactYoutubeStartTime">Start timestamp</label><input id="exactYoutubeStartTime" style="width:auto;margin:0" autocomplete="off" placeholder="1:02:00">
+    <label for="exactYoutubeEndTime">End timestamp</label><input id="exactYoutubeEndTime" style="width:auto;margin:0" autocomplete="off" placeholder="1:08:00">
+   </div>
+   <p class="muted">Use MM:SS or HH:MM:SS. Both timestamps are required for a section of 5 seconds to 10 minutes.</p>
+  </details>
+  <div class="actionrow">
+   <label for="exactYoutubeProfile">Review style</label>
+   <select id="exactYoutubeProfile" onchange="updateExactYoutubeProfile()" style="width:auto;margin:0">
+    <option value="gameplay">GTA creator reactions</option><option value="streamer_irl">IRL moments</option>
+   </select>
+   <label for="exactYoutubeLimit">Maximum clips</label>
+   <select id="exactYoutubeLimit" style="width:auto;margin:0"><option>1</option><option>2</option><option selected>3</option><option>4</option><option>5</option></select>
+   <button id="exactYoutubeStart" class="primary" type="submit">Edit this video</button>
+   <button id="exactYoutubeCancel" type="button" onclick="cancelScan()" hidden>Stop edit</button>
+  </div>
+ </form>
+ <p class="muted" id="exactYoutubeIrlHint" hidden>IRL finds up to one real-life story from setup through payoff. A facecam isn't required.</p>
+ <p class="muted" id="exactYoutubeStatus" role="status" aria-live="polite"></p>
 </section>
 <section class="panel" id="scoutingPanel" data-view="discover">
- <h2 tabindex="-1">Automatic scouting and editing status</h2>
- <div class="automation-controls">
-  <div><span class="badge" id="autoScanBadge">MANUAL · ON DEMAND</span><div class="automation-meta" id="autoScanNext">Scheduled scans paused. Manual Scan is ready.</div></div>
-  <div class="actionrow">
-   <select id="autoScanInterval" aria-label="Automatic scan interval" style="width:auto;min-width:150px;margin:0">
-    <option value="1">Every hour</option><option value="3">Every 3 hours</option><option value="6" selected>Every 6 hours</option><option value="12">Every 12 hours</option><option value="24">Every 24 hours</option>
-   </select>
-   <button onclick="saveAutomationSettings()">Save interval</button>
-   <button id="autoScanToggle" onclick="toggleAutoScan()">Enable schedule</button>
-  </div>
- </div>
+ <div class="sdl-workbench-heading"><span class="sdl-workbench-kicker">01 · SCAN ACTIVITY</span><h2 tabindex="-1">Scan activity</h2><p class="muted">See what SOE found, reused, edited or skipped. A scan still starts only when you choose Scan, unless you enable a schedule.</p></div>
  <div class="status" id="status">Checking SOE…</div>
  <section class="review-miss" aria-labelledby="reviewMissTitle">
   <h3 id="reviewMissTitle">Latest skipped reaction</h3>
@@ -926,28 +1184,47 @@ body[data-workspace-view="dashboard"] .hero p{font-size:12px;line-height:1.4;mar
    <textarea id="reviewMissCopyFallback" readonly aria-label="Text report to copy manually" hidden></textarea>
   </details>
  </section>
- <div class="actionrow"><button onclick="refreshStatus()">Refresh status</button><button onclick="openClipsFolder()">Open Videos\\clips</button><button id="testYoutube" onclick="testYouTubeDiscovery()">Test YouTube discovery</button><span class="muted">A safe metadata-only search test. It does not download or edit videos.</span></div> <div class="status" id="setupHealth" style="margin-top:12px">Checking desktop app setup…</div>
+ <div class="actionrow scout-actions"><button onclick="refreshStatus()">Refresh status</button><button onclick="openClipsFolder()">Open Videos\\clips</button><button id="testYoutube" onclick="testYouTubeDiscovery()">Test YouTube discovery</button></div><p class="small">The YouTube test checks search metadata only. It does not download or edit videos.</p>
+ <details class="scout-group"><summary>Scheduled scan settings</summary>
+ <div class="automation-controls">
+  <div><span class="badge" id="autoScanBadge">MANUAL · ON DEMAND</span><div class="automation-meta" id="autoScanNext">Scheduled scans paused. Manual Scan is ready.</div></div>
+  <div class="actionrow">
+   <select id="autoScanInterval" aria-label="Automatic scan interval" style="width:auto;min-width:150px;margin:0">
+    <option value="1">Every hour</option><option value="3">Every 3 hours</option><option value="6" selected>Every 6 hours</option><option value="12">Every 12 hours</option><option value="24">Every 24 hours</option>
+   </select>
+   <button onclick="saveAutomationSettings()">Save interval</button>
+   <button id="autoScanToggle" onclick="toggleAutoScan()">Enable schedule</button>
+  </div>
+ </div>
+ </details>
+ <details class="scout-group"><summary>Local AI setup and health</summary>
+<div class="status" id="setupHealth" style="margin-top:12px">Checking desktop app setup…</div>
  <div class="actionrow"><button onclick="refreshHealth()">Check SOE setup</button><button id="visualAISetupButton" class="primary" onclick="startVisualAISetup()">Set up Visual AI automatically</button><a href="https://ollama.com/download" target="_blank" rel="noopener noreferrer">Install Ollama ↗</a><button type="button" onclick="copyVisualAISetupCommand()">Copy model command</button></div>
  <div id="visualAISetupProgress" class="status" role="status" aria-live="polite" style="margin-top:10px">Visual AI is required for creator-reaction verification. SOE can start Ollama and download the model automatically.</div>
  <div class="small">The model download is several gigabytes. SOE asks before starting, shows progress, and never publishes unverified gameplay as a creator reaction.</div>
- <div class="small">Manual Scan is the default. Scheduled scans are optional and stay paused until you explicitly enable them. The scan checks YouTube and Twitch when connected.</div>
+ <div class="small">Manual Scan is the default. Scheduled scans are optional and stay paused until you explicitly enable them. Public Twitch clip discovery does not require an account link.</div>
+ </details>
 </section>
-<section class="panel" id="youtubePublishingPanel" data-view="publish">
- <h2>YouTube publishing</h2>
- <div class="muted">Finished edits stay in the review queue. Automatic uploads through the YouTube Data API are off by default. Connecting Google does not turn them on, and uploads default to Private.</div>
- <label style="display:block;margin:14px 0 4px;font-size:13px"><input id="autoUpload" type="checkbox" onchange="noteAutoUploadChoice(this.checked)"> Automatically upload approved clips to YouTube</label>
- <label for="uploadPrivacy" class="muted">Default visibility for new uploads</label>
- <select id="uploadPrivacy">
-  <option value="private">Private — only you can view</option>
-  <option value="unlisted">Unlisted — anyone with the link</option>
-  <option value="public">Public — publish to your channel</option>
- </select>
- <div class="actionrow"><button class="primary" onclick="saveUploadSettings()">Save publishing settings</button><button id="connectYoutubeQuick" onclick="connectYoutube(this)" disabled>Connect saved Google account</button></div>
- <div class="small" id="autoUploadSettingStatus" role="status">Automatic uploads: off unless explicitly enabled.</div>
- <div class="status" id="uploadInfo">Waiting for YouTube upload status…</div>
- <div class="small" id="youtubeDestinationRoute" role="status">Checking the active YouTube publishing destination…</div>
- <div class="status youtube-connection-status" id="youtubeConnectionStatus" role="status" aria-live="polite">YouTube account: not connected</div>
+<section class="panel" id="sourcesPanel" data-view="discover" aria-labelledby="discoverSourcesTitle">
+ <div class="sdl-workbench-heading"><span class="sdl-workbench-kicker">02 · INPUT SOURCES</span><h2 id="discoverSourcesTitle">Public clip sources</h2><p class="muted">Clip discovery is separate from account linking, public live rankings, and recording.</p></div>
+ <div class="source-workflow">
+  <div><b>YouTube public videos</b><p class="small">SOE searches public GTA VI videos. Use the metadata-only test in Scan activity to check discovery.</p></div>
+  <div><b>Twitch public clips</b><p class="small">SOE searches the public GTA VI clip directory. No Twitch account, sign-in, Client ID, or channel permissions are required for public clips.</p></div>
+ </div>
+ <div class="actionrow scout-actions"><button type="button" onclick="setActiveView('live');el('trackerTitle').focus({preventScroll:true});el('trackerTitle').scrollIntoView({block:'start',behavior:'instant'})">Open Live Tracker ↗</button></div>
+</section>
 
+<section class="panel wide" id="youtubePublishingPanel" data-view="publish" aria-labelledby="publishDestinationsTitle">
+ <div class="publish-head"><div><div class="publish-kicker">Account setup</div><h2 id="publishDestinationsTitle">Publishing destinations</h2><p class="publish-copy">Use the direct YouTube connection or set up Upload-Post to send approved clips to more platforms. Save each provider separately.</p></div></div>
+ <div class="publish-provider-grid">
+ <div class="publish-provider">
+ <h3 class="publish-provider-title"><span class="upload-destination-icon" style="--destination-accent:#ff7b85" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" focusable="false"><rect x="3" y="5.5" width="18" height="13" rx="4"/><path d="m10 9 5 3-5 3z" fill="currentColor"/></svg></span>YouTube</h3>
+ <p class="publish-copy">Upload directly through the YouTube Data API. Uploads default to Private. Connecting Google does not turn on automatic uploads.</p>
+ <div class="publish-connection">
+ <h4>Google account</h4>
+ <div class="status youtube-connection-status" id="youtubeConnectionStatus" role="status" aria-live="polite">YouTube account: not connected</div>
+ <div class="actionrow"><button id="connectYoutubeQuick" onclick="connectYoutube(this)" disabled>Connect saved Google account</button></div>
+ <details class="publish-disclosure"><summary>First-time Google setup · import your Desktop JSON</summary>
  <div class="oauth-guide">
   <div class="oauth-step"><span class="step-number">1</span><div><b>Create or select a Google Cloud project.</b> Enable <b>YouTube Data API v3</b> in the API Library. <a href="https://console.cloud.google.com/apis/library/youtube.googleapis.com" target="_blank" rel="noopener">Open YouTube Data API v3 ↗</a></div></div>
   <div class="oauth-step"><span class="step-number">2</span><div><b>Configure Google Auth Platform.</b> For an External app in Testing, add your Google account under Audience → Test users. <a href="https://console.cloud.google.com/auth/audience" target="_blank" rel="noopener">Open Audience settings ↗</a></div></div>
@@ -960,9 +1237,26 @@ body[data-workspace-view="dashboard"] .hero p{font-size:12px;line-height:1.4;mar
  <input id="googleOAuthFile" type="file" accept=".json,application/json" hidden>
  <div class="status" id="oauthFileInfo" aria-live="polite">No Google client file selected yet. Your JSON stays on this device and is sent only to SOE's local service.</div>
  <div class="actionrow"><button class="primary" id="connectYoutube" onclick="connectYoutube(this)" disabled>Validate &amp; save Google JSON</button></div>
- <div class="feature-card upload-post-card">
-  <div class="upload-post-heading"><b>Publishing destinations</b><div class="upload-destination-state"><span class="badge" id="uploadPostEnabledState">Checking settings</span><span class="badge" id="uploadPostCredentialState">Key status unknown</span></div></div>
-  <p>Optional · Upload-Post sends only clips you approve. Your API key stays in the operating-system credential vault.</p>
+ </details>
+ </div>
+ <div class="publish-controls">
+ <h4 class="publish-provider-title">YouTube upload preferences</h4>
+ <label class="upload-post-enable"><input id="autoUpload" type="checkbox" onchange="noteAutoUploadChoice(this.checked)"> Automatically upload approved clips to YouTube</label>
+ <div class="small" id="autoUploadSettingStatus" role="status">Automatic uploads: off unless explicitly enabled.</div>
+ <label for="uploadPrivacy" class="muted">Default visibility for new uploads</label>
+ <select id="uploadPrivacy">
+  <option value="private">Private — only you can view</option>
+  <option value="unlisted">Unlisted — anyone with the link</option>
+  <option value="public">Public — publish to your channel</option>
+ </select>
+ <div class="actionrow"><button class="primary" onclick="saveUploadSettings()">Save YouTube settings</button></div>
+ <div class="status" id="uploadInfo" role="status">Waiting for YouTube upload status…</div>
+ <div class="small" id="youtubeDestinationRoute" role="status">Checking the active YouTube publishing destination…</div>
+ </div>
+ </div>
+ <div class="feature-card upload-post-card publish-provider">
+  <div class="upload-post-heading"><h3 class="publish-provider-title">Upload-Post</h3><div class="upload-destination-state"><span class="badge" id="uploadPostEnabledState">Checking settings</span><span class="badge" id="uploadPostCredentialState">Key status unknown</span></div></div>
+  <p class="publish-copy">Optional · Send approved clips to multiple platforms. Your API key stays in your device’s credential vault.</p>
   <div class="upload-destination-fields">
    <label class="muted">Upload-Post API key<input id="uploadPostApiKey" type="password" disabled autocomplete="off" placeholder="Paste your API key"></label>
    <label class="muted">Upload-Post profile<input id="uploadPostProfile" disabled autocomplete="off" placeholder="Your Upload-Post user name"></label>
@@ -991,30 +1285,45 @@ body[data-workspace-view="dashboard"] .hero p{font-size:12px;line-height:1.4;mar
   <label class="upload-post-enable"><input id="uploadPostEnabled" type="checkbox" disabled> Enable Upload-Post publishing</label>
   <div class="actionrow"><button class="primary" id="uploadPostTestButton" onclick="saveUploadPostSettings(true)" disabled>Save &amp; test connection</button><button id="uploadPostSaveButton" onclick="saveUploadPostSettings(false)" disabled>Save settings</button></div>
   <div class="status" id="uploadPostStatus" role="status" aria-live="polite">Checking saved Upload-Post settings…</div>
-  <div class="small">Upload-Post availability depends on your plan and connected accounts. SOE uses asynchronous status checks and a stable Idempotency-Key so uncertain uploads can be reconciled safely.</div>
+  <div class="small">Available destinations depend on your Upload-Post plan and linked accounts. Use the queue below to check or retry an existing submission.</div>
+ </div>
  </div>
  <div class="small">Google may show an unverified-app warning while your OAuth project is in Testing. Continue only with the project and account you created. Do not share your JSON or your SOE review_data folder.</div>
 </section>
-<section class="panel" id="musicPanel" data-view="audio">
- <h2>Music for Shorts</h2>
- <div class="muted">Default: SOE generates original instrumental music. Upload settings are managed separately in Publishing. Choose Official Shorts music only when you want the licensed music picker; that workflow requires you to add the track in YouTube.</div>
- <label for="musicMode" class="muted">Music workflow</label>
- <select id="musicMode" onchange="updateUploadModeControls()">
-  <option value="shorts_library">Official YouTube Shorts music (manual recommended option)</option>
-  <option value="local">Use local licensed music files</option>
-  <option value="original" selected>Generate original music automatically (default)</option>
- </select>
- <label for="musicVolume" class="muted">Local/original music level</label>
- <input id="musicVolume" type="range" min="0" max="50" step="1" value="22" oninput="updateMusicVolumeLabel()">
- <div class="actionrow"><span class="badge" id="musicVolumeLabel">22%</span><button class="primary" onclick="saveMusicSettings()">Save music settings</button><button onclick="openMusicFolder()">Open music folder</button><button onclick="loadMusicTrends(true)">Refresh trending songs</button></div>
- <div class="status" id="musicInfo">Checking music settings…</div>
- <div class="actionrow" style="margin-top:10px"><label class="muted" for="musicCountry">Market</label><select id="musicCountry"><option value="US">United States</option><option value="GB">United Kingdom</option><option value="CA">Canada</option><option value="AU">Australia</option><option value="IN">India</option></select><label class="muted" for="musicPeriod">Chart</label><select id="musicPeriod"><option value="daily">Daily</option><option value="weekly">Weekly</option></select><a id="musicChartLink" href="https://chartex.com/charts/youtube-shorts/daily/united-states" target="_blank" rel="noopener">Open chart ↗</a></div>
- <div class="cards" id="musicPicks"></div>
- <div class="small">SOE ranks songs from the YouTube Shorts Top Songs chart, then matches candidates to the clip's style. Tap <b>Find song</b> to open the song search; add the official sound from YouTube's Shorts Audio Picker. The picker is not exposed by the upload API, so Shorts-library clips stay local until you finish them in YouTube. Song availability and permitted duration can vary by track and channel.</div>
- <div class="small">Other modes allow automatic YouTube uploads only if you turn them on in Publishing. For local music, use only music you own or have a license to use.</div>
+<section class="panel" id="musicPanel" data-view="audio" aria-labelledby="musicHeading">
+ <div class="al-head"><div><span class="al-kicker">Soundtrack &amp; rights</span><h2 id="musicHeading">Music for Shorts</h2><p class="muted">Choose what goes into your exports, or look up a track to add in YouTube. Automatic uploads are managed in Publishing.</p></div></div>
+ <div class="al-grid">
+  <div class="al-card">
+   <span class="al-kicker">Export setup</span><h3>Soundtrack mix</h3>
+   <label class="al-field" for="musicMode"><span class="muted">Music workflow</span>
+    <select id="musicMode" onchange="updateUploadModeControls()">
+     <option value="original" selected>Original instrumentals (default)</option>
+     <option value="local">Licensed files from my device</option>
+     <option value="shorts_library">Official Shorts music (add in YouTube)</option>
+    </select>
+   </label>
+   <div class="al-level"><label for="musicVolume" class="muted">Local / original music level</label><output class="badge" id="musicVolumeLabel" for="musicVolume">22%</output></div>
+   <input id="musicVolume" type="range" min="0" max="50" step="1" value="22" oninput="updateMusicVolumeLabel()">
+   <div class="actionrow"><button type="button" class="primary" onclick="saveMusicSettings()">Save music settings</button><button type="button" onclick="openMusicFolder()">Open music folder</button></div>
+   <div class="status" id="musicInfo" role="status">Checking music settings…</div>
+   <p class="small">Use only local music you own or have permission to use.</p>
+  </div>
+  <div class="al-card">
+   <span class="al-kicker">Track research</span><h3>Trending Shorts songs</h3>
+   <p class="muted">SOE ranks chart songs and looks for a match to your latest clip's style.</p>
+   <div class="al-controls">
+    <label class="al-field" for="musicCountry"><span class="muted">Market</span><select id="musicCountry"><option value="US">United States</option><option value="GB">United Kingdom</option><option value="CA">Canada</option><option value="AU">Australia</option><option value="IN">India</option></select></label>
+    <label class="al-field" for="musicPeriod"><span class="muted">Chart</span><select id="musicPeriod"><option value="daily">Daily</option><option value="weekly">Weekly</option></select></label>
+   </div>
+   <div class="actionrow al-chart-actions"><button type="button" onclick="loadMusicTrends(true)">Refresh trending songs</button><a id="musicChartLink" href="https://chartex.com/charts/youtube-shorts/daily/united-states" target="_blank" rel="noopener">Open chart ↗</a></div>
+   <p class="small" id="musicChartStatus" role="status" hidden></p>
+   <div id="musicPicks" aria-label="Song recommendations"></div>
+  </div>
+ </div>
+ <details class="al-rights"><summary>How official Shorts music works</summary><p class="small">Use <b>Find song</b> to open the song search, then add the official track in YouTube's Shorts Audio Picker. The upload API can't add it: the Shorts-library workflow leaves the edit on this device until you finish it in YouTube. Track availability and allowed duration vary by track and channel. The other workflows only upload automatically if you turn that on in Publishing.</p></details>
 </section>
 <section class="panel wide" id="recentDiscoveriesPanel" data-view="discover">
- <h2>Recent GTA 6 discoveries across sources</h2>
+ <div class="sdl-workbench-heading"><span class="sdl-workbench-kicker">03 · SCAN RESULTS</span><h2>Recent GTA VI discoveries</h2></div>
  <div class="muted">The discovery list shows GTA 6 results from YouTube and public Twitch clips. Twitch discovery does not require an account. Some source files may still be unavailable to retrieve.</div>
  <div class="cards" id="clips"></div>
 </section>
@@ -1029,7 +1338,7 @@ body[data-workspace-view="dashboard"] .hero p{font-size:12px;line-height:1.4;mar
   <div id="outputs" class="studio-clip-rail" aria-label="Finished clips"><div class="status">Checking finished clips…</div></div>
  </aside>
  <div class="studio-editor-player-mount" id="studioEditorPreviewMount"><div class="studio-player-column" id="sharedStudioPlayer">
-  <div class="studio-player-header"><span>PREVIEW MONITOR</span><span class="preview-format">9:16 · SHORT-FORM</span><button type="button" class="studio-bin-jump" onclick="jumpWithinStudio('studioBinSearch')">Library ↓</button></div>
+  <div class="studio-player-header"><span>PREVIEW MONITOR</span><span class="preview-format">9:16 · SHORT-FORM</span><button type="button" class="studio-activity-jump" onclick="el('studioEditActivity').open=true;jumpWithinStudio('studioEditActivityToggle')">Activity ↓</button><button type="button" class="studio-bin-jump" onclick="jumpWithinStudio('studioBinSearch')">Library ↓</button></div>
   <div class="studio-review-deck" id="studioReviewDeck">
   <div class="studio-viewer" id="studioSwipeCard" tabindex="-1" aria-label="Selected export preview" aria-describedby="studioSwipeHelp">
    <video id="studioPlayer" class="studio-player" controls playsinline preload="metadata"></video>
@@ -1046,8 +1355,12 @@ body[data-workspace-view="dashboard"] .hero p{font-size:12px;line-height:1.4;mar
   </div>
   <div class="studio-transport">
    <button type="button" id="studioPlay" onclick="toggleStudioPlayback()" disabled>▶ Play</button>
-   <div class="studio-timeline-head"><span id="studioTime">00:00 / 00:00</span></div>
+   <span class="studio-phone-kicker muted">Vertical review</span><div class="studio-timeline-head"><span id="studioTime">00:00 / 00:00</span></div>
   </div>
+  <div class="studio-central-review" id="studioEditorActionsMount"><div id="sharedStudioActions">
+   <div id="studioClipActions" class="actionrow"></div>
+   <div id="studioReviewStatus" class="studio-review-status" role="status"></div>
+  </div></div>
   <div class="studio-timeline">
    <div class="studio-timeline-head"><span>EDIT TIMELINE</span><span>REACTION MARKERS</span></div>
    <input id="studioSeek" type="range" min="0" max="0" step="0.01" value="0" aria-label="Seek to a time in the selected clip" oninput="seekStudio(this.value)" disabled>
@@ -1060,12 +1373,17 @@ body[data-workspace-view="dashboard"] .hero p{font-size:12px;line-height:1.4;mar
   <div id="studioClipTitle" class="inspector-title">No clip selected</div>
   <div id="studioClipMeta" class="inspector-meta">Select a clip to see its source, length, and editorial score.</div>
   <div class="inspector-scorecard"><span>EDITORIAL SCORE</span><strong id="studioScore">—</strong></div>
-  <div id="studioEditorActionsMount"><div id="sharedStudioActions">
-   <div id="studioClipActions" class="actionrow"></div>
-   <div id="studioReviewStatus" class="studio-review-status" role="status"></div>
-  </div></div>
   </div>
   <div class="studio-inspector-evidence" id="studioInspectorEvidence">
+  <details class="edit-activity" id="studioEditActivity" open>
+   <summary id="studioEditActivityToggle">Editing activity</summary>
+   <p id="studioEditActivityStatus" role="status" aria-live="polite">No scan activity yet.</p>
+   <ol class="edit-activity-list" id="studioEditActivityRows" aria-label="Recent edit milestones, newest first"></ol>
+   <p>Last five observed checkpoints. SOE edits automatically and does not wait for choices here.</p>
+  </details>
+
+</div><div class="studio-inspector-evidence">
+  <h3>Clip evidence</h3>
   <div class="inspector-block"><div class="inspector-label">Creator speech evidence</div><div id="studioReactionSpeech" class="inspector-value">Transcript evidence appears when a clip is selected.</div></div>
   <div class="inspector-block"><div class="inspector-label">Visual editorial check</div><div id="studioClipVisual" class="inspector-value">Creator-reaction verification and confidence appear with reviewed clips.</div></div>
   <div class="inspector-block"><div class="inspector-label">AI editorial reasoning</div><div id="studioClipReason" class="inspector-value">Waiting for a clip selection.</div></div>
@@ -1078,21 +1396,35 @@ body[data-workspace-view="dashboard"] .hero p{font-size:12px;line-height:1.4;mar
   </div>
  </aside>
 </div></section>
-<section class="panel wide" id="learningPanel" data-view="learn">
- <h2>GTA 6 AI learning</h2>
- <div class="muted">SOE learns from your keep/reject reviews and, after enough linked uploads have mature seven-day reports, from actual YouTube audience performance. Analytics stay local. Missing metrics are never filled in as zero.</div>
- <div class="status" id="learningStatus">Loading GTA learning profile…</div>
- <div class="actionrow"><button id="syncAnalytics" onclick="syncLearningAnalytics()">Sync now (optional)</button><button onclick="loadLearning()">Refresh learning</button></div>
- <div class="actionrow">
-  <button onclick="createLearningSnapshot()">Create backup snapshot</button>
-  <select id="learningSnapshotSelect" aria-label="Learning snapshot" style="flex:1;min-width:220px"><option value="">No saved snapshots</option></select>
-  <button onclick="restoreLearningSnapshot()">Restore selected snapshot</button>
+<section class="panel wide" id="learningPanel" data-view="learn" aria-labelledby="learningHeading">
+ <div class="al-head"><div><span class="al-kicker">Local profile · GTA 6</span><h2 id="learningHeading">What SOE is learning</h2><p class="muted">See what scans and your reviews have taught SOE. Eligible YouTube results can inform ranking later; missing metrics never count as zero.</p></div><button type="button" onclick="loadLearning()">Refresh learning</button></div>
+ <div class="status" id="learningStatus" role="status">Loading GTA learning profile…</div>
+ <div class="al-grid">
+  <div class="al-card" id="learningEvidence" hidden>
+   <span class="al-kicker">Editorial feedback</span><h3>Scan &amp; review evidence</h3>
+   <dl><div><dt>Creator reviews</dt><dd id="learnReviewCount"></dd></div><div><dt>Scans</dt><dd id="learnScanCount"></dd></div><div><dt>Candidate observations</dt><dd id="learnCandidateCount"></dd></div><div><dt>Unique sources</dt><dd id="learnSourceCount"></dd></div></dl>
+   <p class="small" id="learnPreference"></p>
+   <p class="small" id="learnFeatures"></p>
+   <ul class="al-tags" id="learnTags" aria-label="Review results by style tag"></ul>
+  </div>
+  <div class="al-card">
+   <span class="al-kicker">Optional · stays local</span><h3>YouTube audience signals</h3>
+   <div id="learnAudienceData" hidden><p class="muted" id="learnAudienceState"></p><dl><div><dt>Linked videos</dt><dd id="learnLinked"></dd></div><div><dt>Complete reports</dt><dd id="learnComplete"></dd></div><div><dt>Pending reports</dt><dd id="learnPending"></dd></div></dl><p class="small" id="learnSyncTime"></p></div>
+   <p class="small">Needs at least 5 eligible clips with 30+ engaged views each and completed seven-day reports. SOE links normal uploads; manually uploaded Shorts can be linked after it verifies channel ownership.</p>
+   <p class="small">After channel permission, SOE checks once per day. Sync now requests an early refresh.</p>
+   <div class="actionrow"><button type="button" id="syncAnalytics" onclick="syncLearningAnalytics()">Sync now (optional)</button></div>
+  </div>
+  <div class="al-card">
+   <span class="al-kicker">Local recovery</span><h3>Learning profile backups</h3>
+   <p class="small">Keep/Reject reviews create snapshots. A restore first backs up your current profile.</p>
+   <label class="al-field" for="learningSnapshotSelect"><span class="muted">Saved snapshot</span><select id="learningSnapshotSelect"><option value="">No saved snapshots</option></select></label>
+   <div class="actionrow"><button type="button" onclick="createLearningSnapshot()">Create backup snapshot</button><button type="button" id="learningRestore" onclick="restoreLearningSnapshot()" disabled>Restore selected snapshot</button></div>
+   <p class="small" id="learningSnapshotStatus" role="status">Checking local snapshots…</p>
+  </div>
  </div>
- <div class="small" id="learningSnapshotStatus">SOE automatically saves a local learning snapshot after each Keep/Reject review. Restoring a snapshot first creates a recovery point of the current profile.</div>
- <div class="small">SOE refreshes linked YouTube Analytics automatically once per day after channel permission is granted. Use Sync now only to request an early refresh. Normal uploads are linked automatically; past Shorts published manually can be linked as an optional exception after SOE verifies channel ownership. Audience-based ranking needs at least 5 eligible clips with 30+ engaged views each.</div>
 </section>
 <section class="panel wide" id="researchPanel" data-view="discover">
- <h2>Research &amp; AI Trend Analyzer</h2>
+ <div class="sdl-workbench-heading"><span class="sdl-workbench-kicker">04 · OPTIONAL RESEARCH</span><h2>Research &amp; AI Trend Analyzer</h2></div>
  <div class="muted">Search a GTA 6 angle manually, compare newest versus relevance results, and inspect trend clusters from independent creators. Search never downloads anything until you start Scan.</div>
  <div class="actionrow"><input id="researchQuery" placeholder="Search a topic: police chase, funny fails, heists…" style="flex:1;min-width:220px"><select id="researchSort" style="max-width:170px"><option value="date">Newest first</option><option value="relevance">Most relevant</option></select><button class="primary" onclick="searchVideos()">Search videos</button><button onclick="loadTrendReport()">Refresh trends</button></div>
  <div class="status" id="researchStatus">Research is ready. Use a custom topic or refresh observed trend clusters.</div>
@@ -1100,55 +1432,83 @@ body[data-workspace-view="dashboard"] .hero p{font-size:12px;line-height:1.4;mar
  <div id="trendReport" class="cards"></div>
 </section>
 <section class="panel wide" id="skillsPanel" data-view="learn">
- <h2>SOE Skill Library</h2>
- <div class="muted">These separate, versioned skills guide discovery, story editing, caption timing, audio, metadata, rights, audience strategy, trend analysis, and learning. SOE loads relevant skills inside the editing and publishing pipeline.</div>
+ <div class="al-head"><div><span class="al-kicker">Pipeline guidance</span><h2>SOE Skill Library</h2><p class="muted">Versioned skills guide discovery, story, captions, audio, metadata, rights, audience strategy, trends and learning. SOE loads each relevant skill when it runs that part of the pipeline.</p></div></div>
  <div id="skillsLibrary" class="cards"><div class="status">Loading SOE skills…</div></div>
 </section>
-<section class="panel wide" id="publishingQueuePanel" data-view="publish">
- <h2>Publishing review queue</h2>
- <div class="muted">SOE generates metadata and prepares uploads, but third-party source clips stay held until you confirm usage rights and approve the finished edit. This avoids silently republishing material you may not have permission to use.</div>
+<section class="panel wide" id="publishingQueuePanel" data-view="publish" aria-labelledby="publishQueueTitle">
+ <div class="publish-head"><div><div class="publish-kicker">Review &amp; delivery</div><h2 id="publishQueueTitle">Publishing queue</h2><p class="publish-copy">Only approve clips you own or have permission to use. Confirm rights and review the finished edit before it can be sent.</p></div><div class="actionrow"><button onclick="loadPublishingQueue();refreshUploadPostJobs()">Refresh queue &amp; status</button></div></div>
+ <ol class="publish-steps"><li>Review the export</li><li>Confirm rights &amp; approve</li><li>Send or schedule</li></ol>
+ <div class="publish-options">
+  <label for="uploadPostSchedule" class="publish-subhead">Schedule an Upload-Post send</label><input id="uploadPostSchedule" class="publish-schedule" type="datetime-local" aria-describedby="uploadPostScheduleHelp">
+  <p id="uploadPostScheduleHelp" class="publish-copy">Optional. Leave blank to send now when you choose Send to platforms on an approved clip.</p>
+ </div>
+ <h3 class="publish-subhead">Clips to publish</h3>
  <div id="publishingQueue" class="cards"><div class="status">Loading publishing queue…</div></div>
- <div class="actionrow" style="margin-top:14px"><label class="muted" for="uploadPostSchedule">Optional schedule time</label><input id="uploadPostSchedule" type="datetime-local" style="max-width:240px"><span class="muted">Leave blank to publish as soon as accepted by the selected platforms.</span></div>
- <div class="small">A clip must pass the rights and final-edit approval above before SOE can send it to Upload-Post.</div>
- <div id="uploadPostJobs" class="upload-post-jobs"></div>
- <div class="actionrow"><button onclick="loadPublishingQueue();refreshUploadPostJobs()">Refresh queue &amp; status</button></div>
+ <h3 class="publish-subhead">Upload-Post activity</h3>
+ <div id="uploadPostJobs" class="upload-post-jobs"><div class="status">Loading submission activity…</div></div>
 </section>
-<section class="panel wide" id="settingsPanel" data-view="settings">
- <h2>Updates &amp; appearance</h2>
- <div class="muted">Check for new builds, keep previous releases available for rollback, and personalize the whole SOE workspace. Your accent updates surfaces, navigation and buttons in every view.</div>
- <div class="actionrow"><label for="accentColor" class="muted">Accent color</label><input id="accentColor" type="color" value="#a66bff" style="width:52px;min-width:52px;height:36px;padding:3px" oninput="previewAccentColor(this.value)"><button type="button" onclick="saveAccentColor()">Save accent color</button><button type="button" onclick="resetAccentColor()">Reset to SOE violet</button><button id="updateCheckButton" onclick="checkUpdates()">Check for updates</button></div>
- <div id="updateCheckResult" class="status" role="status" aria-live="polite">Update check has not run yet.</div>
- <section id="updateTransfer" class="update-transfer" aria-label="Update progress" hidden>
-  <div class="update-transfer-heading"><strong id="updateTransferTitle">Downloading update</strong><span id="updateTransferDetail"></span></div>
-  <progress id="updateTransferBar" max="100" aria-labelledby="updateTransferTitle" aria-describedby="updateTransferDetail" hidden></progress>
- </section>
- <div class="actionrow"><button class="primary" id="installUpdateButton" onclick="installCheckedUpdate()" hidden>Download and install</button><a id="updateReleaseLink" href="https://github.com/imyako/soe-auto-clip/releases" target="_blank" rel="noopener noreferrer">View releases ↗</a></div>
- <div class="small">Windows opens the normal Setup wizard only after you confirm a checked update. macOS updates are installed manually from the matching release ZIP.</div>
-</section>
-<section class="panel wide" id="notificationSettingsPanel" data-view="settings" aria-labelledby="notificationSettingsTitle">
- <h2 id="notificationSettingsTitle">Notifications</h2>
- <div class="cache-auto">
-  <div class="cache-auto-copy"><strong id="editReadyChimeLabel">Edit-ready sound</strong><p class="muted" id="editReadyChimeHelp">A short chime when a new verified edit is ready from Scan or Live Monitor. On by default.</p></div>
-  <button type="button" class="cache-toggle" role="switch" aria-labelledby="editReadyChimeLabel" aria-describedby="editReadyChimeHelp" aria-checked="false" id="editReadyChimeSwitch" disabled>Loading…</button>
-  <p class="cache-auto-feedback" id="editReadyChimeStatus" role="status"></p>
+<section class="wide" id="settingsPanel" data-view="settings" aria-labelledby="settingsWorkspaceTitle">
+ <div class="settings-intro">
+  <div><h2 id="settingsWorkspaceTitle">App settings</h2><p class="muted">Manage this installation and personalize SOE.</p></div>
+  <nav class="settings-jump" aria-label="Settings sections">
+   <a href="#settingsUpdatesTitle">Updates</a>
+   <a href="#settingsAppearanceTitle">Appearance</a>
+   <a href="#notificationSettingsTitle">Notifications</a>
+   <a href="#downloadCacheTitle">Storage</a>
+  </nav>
  </div>
-</section>
-<section class="panel wide" id="downloadCachePanel" data-view="settings" aria-labelledby="downloadCacheTitle">
- <h2 id="downloadCacheTitle">Download Cache</h2>
- <p class="muted">Reclaim space from older YouTube downloads made by SOE after a successful edit. Original videos, downloads eligible for retry, and finished edits are not included.</p>
- <dl class="cache-plan">
-  <div><dt>Cache size</dt><dd id="downloadCacheTotal">—</dd></div>
-  <div><dt>Eligible for cleanup</dt><dd id="downloadCacheEligible">—</dd></div>
- </dl>
- <div class="actionrow">
-  <button id="downloadCacheRefresh" type="button" onclick="loadDownloadCache()">Refresh cache</button>
-  <button id="downloadCacheCleanup" type="button" class="primary" onclick="cleanDownloadCache()" disabled>Review cleanup</button>
- </div>
- <p id="downloadCacheStatus" class="status" role="status" aria-live="polite">Open Settings to check the local cache.</p>
- <div class="cache-auto" id="downloadCacheAutomatic" hidden>
-  <div class="cache-auto-copy"><strong id="downloadCacheAutoLabel">Automatic cleanup</strong><p class="muted" id="downloadCacheAutoHelp">Off by default. When enabled, SOE checks eligible old downloads while the workspace is idle.</p></div>
-  <button type="button" role="switch" aria-labelledby="downloadCacheAutoLabel" aria-describedby="downloadCacheAutoHelp" aria-checked="false" class="cache-toggle" id="downloadCacheAutoToggle" onclick="toggleDownloadCacheAuto()" disabled>Off</button>
-  <p class="cache-auto-feedback" id="downloadCacheAutoStatus" role="status" aria-live="polite"></p>
+ <div class="settings-grid">
+  <section class="settings-card" aria-labelledby="settingsUpdatesTitle">
+   <div class="settings-card-heading"><span class="settings-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 4v11m-4-4 4 4 4-4M5 16v3h14v-3"/></svg></span><div>
+    <h2 id="settingsUpdatesTitle" tabindex="-1">Updates</h2><p class="muted">Check your installed build and release channel.</p>
+   </div></div>
+   <div class="settings-actions"><button type="button" id="updateCheckButton" onclick="checkUpdates()">Check for updates</button><a id="updateReleaseLink" href="https://github.com/imyako/soe-auto-clip/releases" target="_blank" rel="noopener noreferrer">View releases ↗</a></div>
+   <div id="updateCheckResult" class="status" role="status" aria-live="polite">Update check has not run yet.</div>
+   <section id="updateTransfer" class="update-transfer" aria-label="Update progress" hidden>
+    <div class="update-transfer-heading"><strong id="updateTransferTitle">Downloading update</strong><span id="updateTransferDetail"></span></div>
+    <progress id="updateTransferBar" max="100" aria-labelledby="updateTransferTitle" aria-describedby="updateTransferDetail" hidden></progress>
+   </section>
+   <div class="settings-actions"><button type="button" class="primary" id="installUpdateButton" onclick="installCheckedUpdate()" hidden>Download and install</button></div>
+   <p class="small">On Windows, checking does not install anything. SOE asks before opening Setup. On macOS, install manually from the matching release ZIP.</p>
+  </section>
+  <section class="settings-card" aria-labelledby="settingsAppearanceTitle">
+   <div class="settings-card-heading"><span class="settings-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 4a8 8 0 1 0 0 16h1a2 2 0 0 0 1.6-3.2 1.3 1.3 0 0 1 1-2.1h1.5A2.9 2.9 0 0 0 20 12a8 8 0 0 0-8-8z"/><path d="M7.5 12h.01M9 8.5h.01M13 7.5h.01M16.5 10h.01"/></svg></span><div>
+    <h2 id="settingsAppearanceTitle" tabindex="-1">Appearance</h2><p class="muted">Pick an accent for buttons, navigation, and highlights.</p>
+   </div></div>
+   <div class="settings-color-row"><input id="accentColor" type="color" value="#a66bff" oninput="previewAccentColor(this.value)"><label for="accentColor">Accent color</label></div>
+   <p class="small">Colors preview immediately. Save to keep your choice on this device.</p>
+   <div class="settings-actions"><button type="button" class="primary" onclick="saveAccentColor()">Save accent color</button><button type="button" onclick="resetAccentColor()">Reset to SOE violet</button></div>
+  </section>
+  <section class="settings-card" id="notificationSettingsPanel" aria-labelledby="notificationSettingsTitle">
+   <div class="settings-card-heading"><span class="settings-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M6 16v-5a6 6 0 0 1 12 0v5l1 1H5l1-1m4 3a2 2 0 0 0 4 0"/></svg></span><div>
+    <h2 id="notificationSettingsTitle" tabindex="-1">Notifications</h2><p class="muted">Choose what SOE plays when an edit is ready.</p>
+   </div></div>
+   <div class="cache-auto">
+    <div class="cache-auto-copy"><strong id="editReadyChimeLabel">Edit-ready sound</strong><p class="muted" id="editReadyChimeHelp">Plays a chime when Scan or Live Monitor finishes a verified edit. On by default.</p></div>
+    <button type="button" class="cache-toggle" role="switch" aria-labelledby="editReadyChimeLabel" aria-describedby="editReadyChimeHelp" aria-checked="false" id="editReadyChimeSwitch" disabled>Loading…</button>
+    <p class="cache-auto-feedback" id="editReadyChimeStatus" role="status"></p>
+   </div>
+  </section>
+  <section class="settings-card" id="downloadCachePanel" aria-labelledby="downloadCacheTitle">
+   <div class="settings-card-heading"><span class="settings-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="14" rx="3"/><path d="M4 14h16M8 16.5h.01m3 0h.01"/></svg></span><div>
+    <h2 id="downloadCacheTitle" tabindex="-1">Storage</h2><p class="muted">Check how much space SOE downloads use.</p>
+   </div></div>
+   <p class="small">Cleanup only covers older YouTube copies already edited by SOE. It leaves original videos, downloads eligible for retry, and finished edits untouched.</p>
+   <dl class="cache-plan">
+    <div><dt>Download cache</dt><dd id="downloadCacheTotal">—</dd></div>
+    <div><dt>Eligible for cleanup</dt><dd id="downloadCacheEligible">—</dd></div>
+   </dl>
+   <p id="downloadCacheStatus" class="status" role="status" aria-live="polite">Open Settings to check the local cache.</p>
+   <div class="settings-actions">
+    <button id="downloadCacheRefresh" type="button" onclick="loadDownloadCache()">Refresh cache</button>
+    <button id="downloadCacheCleanup" type="button" onclick="cleanDownloadCache()" disabled>Review cleanup</button>
+   </div>
+   <div class="cache-auto" id="downloadCacheAutomatic" hidden>
+    <div class="cache-auto-copy"><strong id="downloadCacheAutoLabel">Automatic cleanup</strong><p class="muted" id="downloadCacheAutoHelp">Off by default. When enabled, SOE checks eligible old downloads while the workspace is idle.</p></div>
+    <button type="button" role="switch" aria-labelledby="downloadCacheAutoLabel" aria-describedby="downloadCacheAutoHelp" aria-checked="false" class="cache-toggle" id="downloadCacheAutoToggle" onclick="toggleDownloadCacheAuto()" disabled>Off</button>
+    <p class="cache-auto-feedback" id="downloadCacheAutoStatus" role="status" aria-live="polite"></p>
+   </div>
+  </section>
  </div>
 </section>
 
@@ -1210,7 +1570,7 @@ function setActiveView(view){
  const meta=VIEW_META[selected];
  updateStudioScanSummary();
  el("viewKicker").textContent=meta[0];el("viewTitle").textContent=meta[1];el("viewDescription").textContent=meta[2];
- if(selected==="live")loadLiveTracker();
+ if(selected==="live"){loadLiveTracker();void loadCreatorWatchlist();}
  if(selected==="settings"){loadDownloadCache();resumeUpdateProgress();void loadEditReadyChime();}
 }
 function initWorkspaceNavigation(){
@@ -1437,7 +1797,7 @@ function updateUploadModeControls(){
 function updateMusicVolumeLabel(){el("musicVolumeLabel").textContent=el("musicVolume").value+"%"}
 async function loadMusicSettings(){
  try{
-  const r=await fetch("/api/music/settings",{cache:"no-store"});const d=await r.json();
+  const r=await fetch("/api/music/settings",{cache:"no-store"});const d=await r.json();if(!r.ok)throw new Error(d.error||"Music settings request failed");
   el("musicMode").value=d.mode||"original";
   updateUploadModeControls();
   el("musicVolume").value=Math.round(Number(d.volume??0.22)*100);updateMusicVolumeLabel();
@@ -1465,6 +1825,7 @@ function renderMusicPicks(items){
  box.innerHTML=items.map(song=>'<div class="clip"><h3>#'+Number(song.rank||0)+' · '+esc(song.title||"Unknown song")+'</h3><div class="meta">'+esc(song.artists||"Artist unavailable")+' · Peak #'+Number(song.peak||song.rank||0)+' · '+(Number(song.rank_change)>0?'↑'+Number(song.rank_change):Number(song.rank_change)<0?'↓'+Math.abs(Number(song.rank_change)):'no change')+'</div><div class="small">'+esc(song.match_reason||"Trending on Shorts")+'</div><div style="margin-top:8px"><a href="'+esc(song.search_url||"#")+'" target="_blank" rel="noopener">Find song ↗</a></div></div>').join("");
 }
 async function loadMusicTrends(force=false){
+ const note=el("musicChartStatus");note.hidden=true;note.textContent="";
  const box=el("musicPicks");box.innerHTML='<div class="status">Loading current YouTube Shorts song chart…</div>';
  try{
   let latest={style_tags:[],transcript:""};
@@ -1474,7 +1835,7 @@ async function loadMusicTrends(force=false){
   const d=await r.json();if(!r.ok)throw new Error(d.error||"Could not load trending songs");
   renderMusicPicks(d.recommendations||[]);
   if(d.chart_url)el("musicChartLink").href=d.chart_url;
-  if(d.warning)el("musicInfo").textContent=d.warning;
+  if(d.warning){note.textContent=d.warning;note.hidden=false;}
  }catch(e){box.innerHTML='<div class="status">'+esc(e.message)+'</div>'}
 }
 async function scan(){
@@ -1708,6 +2069,57 @@ function renderTrackerRecent(snapshot){
  rows.replaceChildren(fragment);
  status.textContent=handled.size+" "+(handled.size===1?"creator":"creators")+" found in recent public clips.";
 }
+let creatorWatchlistBusy=false;
+function renderCreatorWatchlist(snapshot){
+ const rows=el("creatorWatchlistRows"), bulk=el("saveStarterCreators");
+ const ordered=[...snapshot.creators].sort((a,b)=>Number(b.saved===true)-Number(a.saved===true));
+ rows.replaceChildren();
+ for(const creator of ordered){
+  if(typeof creator.id!=="string"||!(/^[a-z0-9-]+$/).test(creator.id)||typeof creator.name!=="string")continue;
+  let url;
+  try{url=new URL(creator.url)}catch(_){continue}
+  if(url.origin!=="https://www.youtube.com"||url.username||url.password||url.search||url.hash||
+    !/^\/(?:channel\/UC[A-Za-z0-9_-]{22}|@[A-Za-z0-9_.-]{3,30})$/.test(url.pathname))continue;
+  const row=document.createElement("li"),link=document.createElement("a"),change=document.createElement("button");
+  row.dataset.saved=String(creator.saved===true);
+  link.href=url.href;link.target="_blank";link.rel="noopener noreferrer";link.textContent=creator.name+" ↗";
+  link.title="Open official YouTube channel";
+  change.type="button";change.dataset.creatorId=creator.id;
+  change.textContent=creator.saved===true?"Remove":"Save";
+  change.setAttribute("aria-label",change.textContent+" "+creator.name);
+  change.addEventListener("click",()=>loadCreatorWatchlist({action:creator.saved===true?"remove":"save",creator_id:creator.id},creator.name));
+  row.append(link,change);rows.append(row);
+ }
+ const saved=ordered.filter(creator=>creator.saved===true).length;
+ el("creatorWatchlistCount").textContent=saved+" of "+ordered.length+" starter creators saved";
+ bulk.hidden=!ordered.length||saved===ordered.length;
+ bulk.disabled=false;
+}
+async function loadCreatorWatchlist(action=null,creatorName=""){
+ if(creatorWatchlistBusy)return;
+ creatorWatchlistBusy=true;
+ const bulk=el("saveStarterCreators"),rows=el("creatorWatchlistRows"),status=el("creatorWatchlistStatus");
+ bulk.disabled=true;rows.querySelectorAll("button").forEach(button=>button.disabled=true);
+ status.textContent=action?"Saving watchlist…":"Loading creator watchlist…";
+ try{
+  const response=await fetch("/api/creator-watchlist",action?{
+    method:"POST",headers:{"Content-Type":"application/json","X-SOE-Watchlist-Intent":"save"},body:JSON.stringify(action)
+  }:{cache:"no-store"});
+  const snapshot=await response.json();
+  if(!response.ok||snapshot.mode!=="saved_source_links_only"||!Array.isArray(snapshot.creators))throw new Error(snapshot.error||"Could not load the creator watchlist.");
+  renderCreatorWatchlist(snapshot);
+  status.textContent=!action?"":action.action==="add_starters"?"Starter creators saved.":creatorName+(action.action==="remove"?" removed.":" saved.");
+  if(action&&document.body.dataset.workspaceView==="live"){
+   const target=[...rows.querySelectorAll("button")].find(button=>button.dataset.creatorId===action.creator_id)||rows.querySelector("button");
+   target?.focus({preventScroll:true});
+  }
+ }catch(error){
+  status.textContent=error.message;
+  rows.querySelectorAll("button").forEach(button=>button.disabled=false);
+  bulk.disabled=!rows.children.length;
+ }finally{creatorWatchlistBusy=false}
+}
+el("saveStarterCreators").addEventListener("click",()=>void loadCreatorWatchlist({action:"add_starters"}));
 async function loadLiveTracker(){
  const request=++liveTrackerRequest;
  const scope=el("liveTrackerScope").value==="all"?"all":"gta";
@@ -1785,6 +2197,11 @@ async function refreshLiveMonitor(){
   el("liveStart").disabled=active;
   el("liveStop").disabled=!active;
   const status=String(d.status||"idle").toUpperCase();
+  if(!active&&status==="IDLE"&&!d.channel&&!d.error){
+   const idle="Not recording. Choose a channel, confirm permission, then start the monitor.";
+   if(el("liveStatus").textContent!==idle)el("liveStatus").textContent=idle;
+   return;
+  }
   const lines=[
    status+" · "+(d.channel||"No channel selected"),
    d.title||"",
@@ -2005,6 +2422,95 @@ function twitchInputSummary(state){
  if(!Number.isSafeInteger(reused)||reused<0||!Number.isSafeInteger(newly)||newly<0||!(reused||newly))return "";
  return "Twitch inputs · "+newly+" new "+(newly===1?"download":"downloads")+" · "+reused+" reused from this device";
 }
+let exactYoutubeSubmitting=false;
+function exactSeconds(value){
+ const parts=value.trim().split(":");
+ if(parts.length<2||parts.length>3||!parts.every(part=>/^\d{1,3}$/.test(part))||
+    Number(parts.at(-1))>=60||(parts.length===3&&Number(parts[1])>=60))return NaN;
+ return parts.reduce((seconds,part)=>seconds*60+Number(part),0);
+}
+function updateExactYoutubeProfile(){
+ const irl=el("exactYoutubeProfile").value==="streamer_irl";
+ const limit=el("exactYoutubeLimit");
+ if(irl&&!limit.disabled){limit.dataset.gta=limit.value;limit.value="1";}
+ if(!irl&&limit.disabled)limit.value=limit.dataset.gta||"3";
+ limit.disabled=irl;
+ el("exactYoutubeIrlHint").hidden=!irl;
+}
+async function startExactYoutubeEdit(event){
+ event.preventDefault();
+ const button=el("exactYoutubeStart"), status=el("exactYoutubeStatus");
+ if(button.disabled)return;
+ exactYoutubeSubmitting=true;
+ button.disabled=true;status.textContent="Starting the exact-video edit…";
+ try{
+  const payload={url:el("exactYoutubeUrl").value.trim(),limit:Number(el("exactYoutubeLimit").value)};
+  if(el("exactYoutubeProfile").value==="streamer_irl"){payload.profile="streamer_irl";payload.limit=1;}
+  const start=el("exactYoutubeStartTime").value.trim(),end=el("exactYoutubeEndTime").value.trim();
+  if(start||end){
+   payload.start_seconds=exactSeconds(start);payload.end_seconds=exactSeconds(end);
+   const length=payload.end_seconds-payload.start_seconds;
+   if(!Number.isFinite(length)||length<5||length>600)throw new Error("Enter both timestamps for a range of 5 seconds to 10 minutes.");
+  }
+  const response=await fetch("/api/youtube/edit-exact",{method:"POST",headers:{"Content-Type":"application/json"},
+   body:JSON.stringify(payload)});
+  const result=await response.json();
+  if(!response.ok)throw new Error(result.error||"The edit could not start.");
+  await refreshStatus();
+ }catch(error){status.textContent=error.message;}
+ finally{exactYoutubeSubmitting=false;button.disabled=isStudioScanActive(studioScanState.status);}
+}
+function updateExactYoutubeState(state){
+ const active=isStudioScanActive(state.status), source=state.direct_source;
+ el("exactYoutubeStart").disabled=active||exactYoutubeSubmitting;
+ el("exactYoutubeCancel").hidden=!(source&&active);
+ el("exactYoutubeCancel").disabled=state.status==="cancelling";
+ if(source){
+  const formatTime=value=>[Math.floor(value/3600),Math.floor(value%3600/60),value%60].map((part,index)=>index===0?String(part):String(part).padStart(2,"0")).join(":");
+  const range=source.section_start_seconds==null?"":"Replay range: "+formatTime(source.section_start_seconds)+" to "+formatTime(source.section_end_seconds)+".";
+  el("exactYoutubeStatus").textContent=[state.message,range,...(state.errors||[])].filter(Boolean).join(" ");
+ }
+}
+let lastEditActivityKey="[]";
+const studioActivityLabels={
+ starting:"Preparing the scan",search:"Discovering potential sources",download:"Downloading source media",
+ source:"Opening a source for editing",speech:"Analyzing source audio or speech",candidate:"Finding candidate moments",
+ visual:"Reviewing sampled frames",camera:"Checking the creator camera",speaker:"Checking who is speaking",
+ render:"Rendering verified material and captions",edit_ready:"Edits made from this source",skipped:"Source skipped: no verified creator camera",
+ no_edit:"No edit from this source",stopping:"Stop requested",stopped:"Scan stopped",finished:"Scan completed",failed:"Scan failed"
+};
+function renderStudioEditActivity(events,scanStatus){
+ const list=el("studioEditActivityRows"),status=el("studioEditActivityStatus");
+ const valid=(Array.isArray(events)?events:[]).filter(item=>item&&Object.hasOwn(studioActivityLabels,item.step)
+   &&Number.isSafeInteger(item.sequence)&&typeof item.at==="string").slice(-5).reverse();
+ const latest=valid[0],newest=latest?.step;
+ const count=Number.isSafeInteger(latest?.edited_sources)&&latest.edited_sources>=0?latest.edited_sources:null;
+ let summary=newest?studioActivityLabels[newest]:"No scan activity yet.";
+ if(newest==="finished"&&count!==null)summary=count?("Scan complete · "+count+" "+(count===1?"source produced edits":"sources produced edits")):"Scan complete · no exports.";
+ if(scanStatus==="unavailable")summary="Current scan activity is unavailable.";
+ else if(!latest&&isStudioScanActive(scanStatus))summary="The scan is running. Waiting for an editor checkpoint.";
+ if(status.textContent!==summary)status.textContent=summary;
+ const key=JSON.stringify(valid);
+ if(key===lastEditActivityKey)return;
+ lastEditActivityKey=key;
+ const rows=document.createDocumentFragment();
+ for(const event of valid){
+  const row=document.createElement("li"),label=document.createElement("strong"),meta=document.createElement("span");
+  if(["failed","stopped","skipped"].includes(event.step))row.dataset.terminal=event.step;
+  const source=typeof event.source==="string"&&/^(?:YouTube source|Twitch clip) [1-9]\d{0,2}\/[1-9]\d{0,2}$/.test(event.source)?event.source:"";
+  label.textContent=studioActivityLabels[event.step];
+  if(source)meta.append(document.createTextNode(source+" · "));
+  const at=new Date(event.at);
+  if(Number.isFinite(at.getTime())){
+   const time=document.createElement("time");
+   time.dateTime=event.at;
+   time.textContent=at.toLocaleTimeString([], {hour:"numeric",minute:"2-digit",second:"2-digit"});
+   meta.append(time);
+  }
+  row.append(label,meta);rows.append(row);
+ }
+ list.replaceChildren(rows);
+}
 async function refreshStatus(){
  const request=++scanStatusRequest;
  lastScanStatusRequestedAt=Date.now();
@@ -2028,11 +2534,13 @@ async function refreshStatus(){
   el("status").textContent=`${s.state.message}\n\nPublic videos/clips found: ${s.state.found||0}\nDownloaded: ${s.state.downloaded||0}\nEdited: ${s.state.processed||0}${discoverySummary}${twitchInputSummary(s.state)?"\n"+twitchInputSummary(s.state)+" (sent to editor, not finished exports).":""}\nTwitch: public clips enabled · no account login required\nLast updated: ${s.state.updated_at?new Date(s.state.updated_at).toLocaleString():"—"}${s.state.errors?.length?"\n\nNotes:\n"+s.state.errors.join("\n"):""}`;
   const scanJustFinished=isStudioScanActive(studioScanState.status)&&s.state.status==="complete";
   studioScanState=s.state;
+  renderStudioEditActivity(s.edit_activity,s.state.status);
   if(scanJustFinished&&document.body.dataset.workspaceView==="live"&&!el("liveTrackerRefresh").disabled)void loadLiveTracker();
   renderReviewMiss(s.review_miss,s.state.status);
   if(!isStudioScanActive(s.state.status))scanStopAccepted=false;
   updateStudioScanSummary();
   updateScanButtons(s.state.status);
+  updateExactYoutubeState(s.state);
   await loadClips();await loadOutputs();
  }catch(e){
   if(request>=lastScanStatusApplied){
@@ -2046,6 +2554,7 @@ async function refreshStatus(){
    el("dashScanStatus").dataset.result="";
    el("dashScanMessage").textContent="Could not read the local scan status.";
    el("dashScanNext").hidden=true;
+   renderStudioEditActivity([],"unavailable");
    renderReviewMiss(null,"unavailable");
    renderDashboardScanSteps({},false);
   }
@@ -2895,9 +3404,9 @@ async function loadPublishingQueue(){
    if(ready&&!uploadState.status)actions+='<button class="primary" onclick="submitUploadPostClip(\''+id+'\')">Send to platforms</button>';
    else if(uploadState.status==="uncertain"||uploadState.status==="not_found")actions+='<button onclick="checkUploadPostStatus(\''+id+'\')">Check status</button><button onclick="retryUploadPost(\''+id+'\')">Retry same request</button>';
    else if(uploadState.status&&uploadState.status!=="completed"&&uploadState.status!=="failed")actions+='<button onclick="checkUploadPostStatus(\''+id+'\')">Check status</button>';
-   const statusLine=esc(job.status)+' · Rights '+(job.rights_confirmed?"confirmed":"not confirmed")+' · Final edit '+(job.approved_for_publish?"approved":"not approved")+' · Upload-Post '+esc(uploadState.status||"not sent");
-   return '<div class="queue-job"><div><div class="queue-title">'+esc(job.title)+'</div><div class="queue-meta">'+statusLine+'</div></div><div class="actionrow">'+actions+'</div></div>';
-  }).join("")||'<div class="status">No clips are waiting in the publishing queue.</div>';
+   const statusLine='Rights '+(job.rights_confirmed?"confirmed":"not confirmed")+' · Final edit '+(job.approved_for_publish?"approved":"not approved")+' · Upload-Post '+esc(uploadState.status||"not sent");
+   return '<div class="queue-job"><div><div class="queue-title">'+esc(job.title||"SOE clip")+'</div><span class="publish-queue-state" data-tone="'+(ready?"ready":"attention")+'">'+(ready?"Approved":"Needs review")+'</span><div class="queue-meta">'+statusLine+'</div></div><div class="actionrow">'+actions+'</div></div>';
+  }).join("")||'<div class="status">No clips are waiting. Finished edits will appear here when SOE queues them for approval.</div>';
  }catch(e){target.textContent="Publishing queue unavailable: "+e.message}
 }
 async function approvePublishingJob(encodedClipId){
@@ -3015,19 +3524,33 @@ async function installCheckedUpdate(){
 async function loadLearning(){
  try{
   const r=await fetch("/api/learning",{cache:"no-store"});const d=await r.json();
-  const tags=(d.tags||[]).map(t=>t.tag+": "+t.kept+" kept / "+t.rejected+" rejected").join("\n");
+  if(!r.ok)throw new Error(d.error||"Learning profile request failed");
   const a=d.youtube_analytics||{};
-  const audienceState=a.learning_ready
-   ?"Audience learning: active ("+a.performance_cohort+" eligible clips)"
-   :"Audience learning: waiting for "+Math.max(0,(a.minimum_cohort||5)-(a.performance_cohort||0))+" more eligible clips";
-  const analyticsLine="Linked YouTube videos: "+(a.linked_videos||0)+" · completed reports: "+(a.completed_windows||0)+" · pending: "+(a.pending_windows||0);
+  const n=value=>Number.isFinite(value)?value:"—";
+  el("learnReviewCount").textContent=n(d.feedback_count);
+  el("learnScanCount").textContent=n(d.scan_count);
+  el("learnCandidateCount").textContent=n(d.scan_candidate_count);
+  el("learnSourceCount").textContent=n(d.unique_candidates_observed);
+  el("learnLinked").textContent=n(a.linked_videos);
+  el("learnComplete").textContent=n(a.completed_windows);
+  el("learnPending").textContent=n(a.pending_windows);
+  el("learnAudienceState").textContent=a.learning_ready===true
+   ?"Active · "+n(a.performance_cohort)+" eligible clips"
+   :Number.isFinite(a.performance_cohort)?"Waiting for "+Math.max(0,(a.minimum_cohort||5)-a.performance_cohort)+" more eligible clips":"Audience learning status is not available yet.";
+  el("learnSyncTime").textContent=a.last_sync?"Last sync: "+new Date(a.last_sync).toLocaleString():"No audience sync recorded yet.";
   const evaluation=d.evaluation;
-  const preferenceLine=evaluation?.status==="measured"&&Number.isFinite(evaluation.preference_pairwise_score)&&Number.isFinite(evaluation.neutral_pairwise_score)
-   ? "Preference learning check (held-out reviews): "+Math.round(evaluation.preference_pairwise_score*100)+"% pair ranking vs "+Math.round(evaluation.neutral_pairwise_score*100)+"% neutral."
-   : evaluation?.status==="collecting_feedback"?"Preference learning check: collecting enough Keep/Reject reviews to measure ranking.":"";
-  const scanLine="Scan learning: "+(d.scan_count||0)+" scans · "+(d.scan_candidate_count||0)+" candidate observations · "+(d.unique_candidates_observed||0)+" unique sources";
-  const features=(d.scan_features||[]).slice(0,8).map(x=>x.tag+" "+x.seen+" seen").join(" · ");
-  el("learningStatus").textContent="Learning scope: GTA 6 only\nMode: live scan observations + Keep/Reject preferences + mature audience analytics\nCreator reviews: "+(d.feedback_count||0)+"\n"+(preferenceLine?preferenceLine+"\n":"")+scanLine+"\nObserved features: "+(features||"Building the first scan profile.")+"\n"+analyticsLine+"\n"+audienceState+"\n"+(tags||"No creator feedback yet. Review finished clips to teach SOE your preferences.\n")+(d.last_updated?"\nLast learned: "+new Date(d.last_updated).toLocaleString():"")+(a.last_sync?"\nLast analytics sync: "+new Date(a.last_sync).toLocaleString():"");
+  el("learnPreference").textContent=evaluation?.status==="measured"&&Number.isFinite(evaluation.preference_pairwise_score)&&Number.isFinite(evaluation.neutral_pairwise_score)
+   ? "Held-out ranking: "+Math.round(evaluation.preference_pairwise_score*100)+"% vs "+Math.round(evaluation.neutral_pairwise_score*100)+"% neutral."
+   : evaluation?.status==="collecting_feedback"?"Collecting enough Keep/Reject reviews to measure ranking.":"No held-out ranking result available yet.";
+  const features=(d.scan_features||[]).slice(0,8).map(x=>x.tag+" ("+x.seen+")").join(" · ");
+  el("learnFeatures").textContent=features?"Observed scan features: "+features:"No scan features recorded yet.";
+  const tags=(d.tags||[]).map(t=>t.tag+": "+t.kept+" kept / "+t.rejected+" rejected");
+  el("learnTags").replaceChildren(...(tags.length?tags:["No feedback by style yet. Review finished clips to teach SOE."]).map(text=>{
+   const tag=document.createElement("li");tag.textContent=text;return tag;
+  }));
+  el("learningEvidence").hidden=false;
+  el("learnAudienceData").hidden=false;
+  el("learningStatus").textContent=d.last_updated?"Last learned: "+new Date(d.last_updated).toLocaleString():"Local learning profile loaded.";
   const snapshots=Array.isArray(d.snapshots)?d.snapshots:[];
   const select=el("learningSnapshotSelect");
   const previous=select.value;
@@ -3038,6 +3561,7 @@ async function loadLearning(){
    option.textContent=new Date(snapshot.created_at).toLocaleString()+" · "+snapshot.feedback_count+" reviews · "+snapshot.label;
    select.appendChild(option);
   }
+  el("learningRestore").disabled=!snapshots.length;
   if(snapshots.length){
    select.value=snapshots.some(snapshot=>snapshot.snapshot_id===previous)?previous:snapshots[0].snapshot_id;
    el("learningSnapshotStatus").textContent=snapshots.length+" local snapshots saved (maximum 50). Rollback automatically backs up your current profile first.";
@@ -3045,7 +3569,11 @@ async function loadLearning(){
    const option=document.createElement("option");option.value="";option.textContent="No saved snapshots yet";select.appendChild(option);
    el("learningSnapshotStatus").textContent="No snapshots yet. SOE will save one automatically after your next Keep/Reject review.";
   }
- }catch(e){el("learningStatus").textContent="Learning profile unavailable: "+e.message}
+ }catch(e){
+  el("learningEvidence").hidden=true;el("learnAudienceData").hidden=true;el("learningRestore").disabled=true;
+  el("learningSnapshotStatus").textContent="Saved snapshots could not be checked. Refresh learning to retry.";
+  el("learningStatus").textContent="Learning profile unavailable: "+e.message;
+ }
 }
 async function createLearningSnapshot(){
  const status=el("learningSnapshotStatus");status.textContent="Saving a local learning snapshot…";

@@ -427,14 +427,18 @@ def score_audio_window(profile: dict[str, Any], start: float, end: float) -> flo
     return round(min(18.0, score), 1)
 
 
-def _whisper_for_worker(factory, device: str, compute_type: str):
+def _whisper_for_worker(factory, device: str, compute_type: str, *, local_files_only=False):
     # Keyed warm reuse adapts OpenShorts' WhisperModel cache. A separate
     # thread-local slot keeps Live Monitor and the scan worker independent.
-    key = (factory, WHISPER_MODEL, device, compute_type)
+    key = (factory, WHISPER_MODEL, device, compute_type, local_files_only)
     if getattr(_WHISPER_CACHE, "key", None) == key:
         return _WHISPER_CACHE.model
-    print(f"Loading Faster-Whisper '{WHISPER_MODEL}' ({device} {compute_type}). The first run downloads the model.")
-    model = factory(WHISPER_MODEL, device=device, compute_type=compute_type)
+    if local_files_only:
+        print(f"Loading installed Faster-Whisper '{WHISPER_MODEL}' ({device} {compute_type}).")
+        model = factory(WHISPER_MODEL, device=device, compute_type=compute_type, local_files_only=True)
+    else:
+        print(f"Loading Faster-Whisper '{WHISPER_MODEL}' ({device} {compute_type}). The first run downloads the model.")
+        model = factory(WHISPER_MODEL, device=device, compute_type=compute_type)
     _WHISPER_CACHE.key = key
     _WHISPER_CACHE.model = model
     return model
@@ -473,7 +477,7 @@ def _confirmed_cuda_12_loader_failure(error: Exception) -> bool:
     )
 
 
-def _transcribe_local(audio_path: Path, *, cpu_only=False, on_cuda_runtime_unavailable=None) -> tuple[list[SpeechSegment], list[dict[str, Any]], str]:
+def _transcribe_local(audio_path: Path, *, cpu_only=False, on_cuda_runtime_unavailable=None, local_files_only=False) -> tuple[list[SpeechSegment], list[dict[str, Any]], str]:
     try:
         from faster_whisper import WhisperModel
         from faster_whisper.audio import decode_audio
@@ -540,7 +544,7 @@ def _transcribe_local(audio_path: Path, *, cpu_only=False, on_cuda_runtime_unava
     if not cpu_only and not _cuda_is_definitely_absent():
         gpu_model = None
         try:
-            gpu_model = _whisper_for_worker(WhisperModel, "cuda", "float16")
+            gpu_model = _whisper_for_worker(WhisperModel, "cuda", "float16", local_files_only=local_files_only)
             check_process_cancelled()
             return run_model(gpu_model)
         except InterruptedError:
@@ -556,7 +560,7 @@ def _transcribe_local(audio_path: Path, *, cpu_only=False, on_cuda_runtime_unava
         import gc
         gc.collect()
 
-    cpu_model = _whisper_for_worker(WhisperModel, "cpu", "int8")
+    cpu_model = _whisper_for_worker(WhisperModel, "cpu", "int8", local_files_only=local_files_only)
     try:
         check_process_cancelled()
         return run_model(cpu_model)
@@ -613,10 +617,8 @@ def reaction_timeline_markers(
     return markers
 
 
-def finish_candidates_on_sentences(
-    candidates: list[Candidate], words: list[dict[str, Any]], scene_times: list[float],
-    audio_profile: dict[str, Any],
-) -> list[Candidate]:
+def candidate_word_windows(candidates: list[Candidate], words: list[dict[str, Any]]):
+    """Yield the word rows intersecting each candidate, indexing the source once."""
     # Index the timeline once, so a multi-hour transcript is not scanned
     # separately for each of up to 120 short windows.
     indexed = []
@@ -632,14 +634,21 @@ def finish_candidates_on_sentences(
     ends = []
     for _, end, _ in indexed:
         ends.append(max(end, ends[-1]) if ends else end)
-    result = []
     for candidate in candidates:
         check_process_cancelled()
         first = bisect_right(ends, candidate.start)
         last = bisect_left(starts, candidate.end)
-        window_words = [word for _, _, word in indexed[first:last]]
-        result.append(finish_candidate_on_sentence(candidate, window_words, scene_times, audio_profile))
-    return result
+        yield [word for _, _, word in indexed[first:last]]
+
+
+def finish_candidates_on_sentences(
+    candidates: list[Candidate], words: list[dict[str, Any]], scene_times: list[float],
+    audio_profile: dict[str, Any],
+) -> list[Candidate]:
+    return [
+        finish_candidate_on_sentence(candidate, window_words, scene_times, audio_profile)
+        for candidate, window_words in zip(candidates, candidate_word_windows(candidates, words))
+    ]
 
 
 def finish_candidate_on_sentence(
@@ -964,11 +973,41 @@ def make_candidates(
     return candidates[:120]
 
 
+def storyboard_sample_times(
+    candidate: Candidate, words: list[dict[str, Any]],
+) -> tuple[float, float, float, float]:
+    """Use four chronological frames, including a complete timed reaction when known."""
+    duration = max(.1, candidate.end - candidate.start)
+    start = candidate.start
+    baseline = tuple(start + duration * fraction for fraction in (.12, .38, .62, .88))
+    if duration < 12 or not words:
+        return baseline
+    markers = [
+        marker for marker in reaction_timeline_markers(words, start, candidate.end)
+        if 1.5 <= marker["start"] < marker["end"] <= duration - 2.5
+    ]
+    if not markers:
+        return baseline
+    # Pick one beat, not separate setup and payoff anchors from different events.
+    marker = min(markers, key=lambda item: abs((item["start"] + item["end"]) / 2 - duration * .55))
+    beat_start, beat_end = start + marker["start"], start + marker["end"]
+    on_reaction = (beat_start + beat_end) / 2
+    after_reaction = min(beat_end + 2.0, candidate.end - .75)
+    return (
+        min(baseline[0], beat_start - 1.25),
+        on_reaction,
+        after_reaction,
+        max(baseline[3], after_reaction + .4),
+    )
+
+
 def build_candidate_visual_contact_sheet(
     video: Path,
     candidates: list[Candidate],
     *,
     max_candidates: int = 12,
+    timed_words: list[dict[str, Any]] | None = None,
+    preserve_framing: bool = False,
 ) -> tuple[str, list[int]]:
     """Create a labeled visual storyboard for local multimodal editorial review.
 
@@ -987,14 +1026,15 @@ def build_candidate_visual_contact_sheet(
     if not selected:
         return "", []
 
-    frame_w, frame_h = 160, 90
+    frame_w, frame_h = (160, 160) if preserve_framing else (160, 90)
+    samples = (0.06, 0.23, 0.40, 0.57, 0.75, 0.94) if preserve_framing else (0.12, 0.38, 0.62, 0.88)
     frame_gap = 7
     card_pad = 9
     label_h = 22
-    card_w = card_pad * 2 + frame_w * 4 + frame_gap * 3
+    card_w = card_pad * 2 + frame_w * len(samples) + frame_gap * (len(samples) - 1)
     card_h = card_pad * 2 + label_h + frame_h
     outer_gap = 12
-    columns = 2
+    columns = 1 if preserve_framing else 2
     rows = (len(selected) + columns - 1) // columns
     canvas = np.full(
         (outer_gap + rows * (card_h + outer_gap),
@@ -1012,8 +1052,8 @@ def build_candidate_visual_contact_sheet(
         if fps <= 0.0 or frame_count <= 0:
             raise RuntimeError("Source video has no usable frame timeline for visual review.")
 
-        sample_fractions = (0.12, 0.38, 0.62, 0.88)
-        for position, candidate in enumerate(selected):
+        windows = candidate_word_windows(selected, timed_words or [])
+        for position, (candidate, words) in enumerate(zip(selected, windows)):
             check_process_cancelled()
             col = position % columns
             row = position // columns
@@ -1031,29 +1071,49 @@ def build_candidate_visual_contact_sheet(
                 cv2.LINE_AA,
             )
             span = max(0.1, candidate.end - candidate.start)
-            for frame_index, fraction in enumerate(sample_fractions):
+            previous = None
+            visible_change = False
+            timestamps = (
+                [candidate.start + span * fraction for fraction in samples]
+                if preserve_framing else storyboard_sample_times(candidate, words)
+            )
+            for frame_index, timestamp in enumerate(timestamps):
                 check_process_cancelled()
-                timestamp = candidate.start + span * fraction
-                capture.set(cv2.CAP_PROP_POS_MSEC, timestamp * 1000.0)
+                seek_ok = capture.set(cv2.CAP_PROP_POS_MSEC, timestamp * 1000.0)
+                if preserve_framing and not seek_ok:
+                    raise RuntimeError("IRL storyboard could not seek to every exact-window sample.")
                 ok, frame = capture.read()
                 if ok and frame is not None:
                     height, width = frame.shape[:2]
-                    target_ratio = frame_w / frame_h
                     if width > 0 and height > 0:
-                        scale = max(frame_w / width, frame_h / height)
+                        fit = min if preserve_framing else max
+                        scale = fit(frame_w / width, frame_h / height)
                         resized = cv2.resize(
                             frame,
-                            (max(frame_w, int(width * scale)),
-                             max(frame_h, int(height * scale))),
+                            (max(1 if preserve_framing else frame_w, int(width * scale)),
+                             max(1 if preserve_framing else frame_h, int(height * scale))),
                             interpolation=cv2.INTER_AREA,
                         )
                         ry, rx = resized.shape[:2]
                         sx = max(0, (rx - frame_w) // 2)
                         sy = max(0, (ry - frame_h) // 2)
-                        tile = resized[sy:sy + frame_h, sx:sx + frame_w].copy()
+                        if preserve_framing:
+                            tile = np.zeros((frame_h, frame_w, 3), dtype=np.uint8)
+                            px, py = (frame_w - rx) // 2, (frame_h - ry) // 2
+                            tile[py:py + ry, px:px + rx] = resized
+                            if previous is not None and previous.shape == resized.shape:
+                                diff = cv2.absdiff(previous, resized).max(axis=2)
+                                visible_change |= np.count_nonzero(diff > 12) / diff.size >= 0.005
+                            previous = resized
+                        else:
+                            tile = resized[sy:sy + frame_h, sx:sx + frame_w].copy()
                     else:
+                        if preserve_framing:
+                            raise RuntimeError("IRL storyboard contains an unusable frame.")
                         tile = np.zeros((frame_h, frame_w, 3), dtype=np.uint8)
                 else:
+                    if preserve_framing:
+                        raise RuntimeError("IRL storyboard did not decode every exact-window sample.")
                     tile = np.zeros((frame_h, frame_w, 3), dtype=np.uint8)
                     cv2.putText(
                         tile, "NO FRAME", (28, 48), cv2.FONT_HERSHEY_SIMPLEX,
@@ -1068,6 +1128,8 @@ def build_candidate_visual_contact_sheet(
                     cv2.FONT_HERSHEY_SIMPLEX, 0.32, (255, 255, 255), 1,
                     cv2.LINE_AA,
                 )
+            if preserve_framing and not visible_change:
+                raise RuntimeError("IRL storyboard shows no visible action between the sampled frames.")
         ok, encoded = cv2.imencode(
             ".jpg", canvas, [int(cv2.IMWRITE_JPEG_QUALITY), 82]
         )
@@ -1081,6 +1143,7 @@ def build_candidate_visual_contact_sheet(
 
 
 VISUAL_ACCEPT_CATEGORIES = {"creator_reaction"}
+IRL_ACCEPT_CATEGORY = "irl_moment"
 VISUAL_MONTAGE_HINT = "creator_montage_layout_change"
 
 
@@ -1145,7 +1208,48 @@ def decode_ollama_envelope(raw: bytes, *, status: int, content_type: Any) -> dic
     return envelope
 
 
-def decode_visual_rankings(envelope: dict[str, Any], expected_ids: set[int]) -> list[dict[str, Any]]:
+IRL_EVIDENCE_FIELDS = {
+    "continuous": {"type": "boolean"},
+    **{beat: {
+        "type": "object", "required": ["frame", "description"], "additionalProperties": False,
+        "properties": {"frame": {"type": "integer", "minimum": 1, "maximum": 6},
+                       "description": {"type": "string"}},
+    } for beat in ("setup", "action", "payoff")},
+}
+IRL_RANKING_FIELDS = {
+    **VISUAL_RANKING_FIELDS,
+    "irl_evidence": {"type": "object", "properties": IRL_EVIDENCE_FIELDS,
+                     "required": list(IRL_EVIDENCE_FIELDS), "additionalProperties": False},
+}
+IRL_VERDICT_SCHEMA = {
+    **VISUAL_VERDICT_SCHEMA,
+    "properties": {"rankings": {"type": "array", "items": {
+        "type": "object", "properties": IRL_RANKING_FIELDS,
+        "required": list(IRL_RANKING_FIELDS), "additionalProperties": False,
+    }}},
+}
+
+
+def irl_evidence_complete(item: dict[str, Any]) -> bool:
+    evidence = item.get("irl_evidence")
+    if not isinstance(evidence, dict) or evidence.get("continuous") is not True:
+        return False
+    numbers, descriptions = [], []
+    for phase in ("setup", "action", "payoff"):
+        beat = evidence.get(phase)
+        if not isinstance(beat, dict) or type(beat.get("frame")) is not int:
+            return False
+        description = beat.get("description")
+        if not isinstance(description, str) or len(description.strip()) < 8:
+            return False
+        descriptions.append(" ".join(description.lower().split()))
+        numbers.append(beat["frame"])
+    return 1 <= numbers[0] < numbers[1] < numbers[2] <= 6 and len(set(descriptions)) == 3
+
+
+def decode_visual_rankings(
+    envelope: dict[str, Any], expected_ids: set[int], *, irl: bool = False
+) -> list[dict[str, Any]]:
     if not isinstance(envelope, dict):
         raise VisualVerdictError("Ollama returned no JSON response envelope.")
     if envelope.get("error"):
@@ -1187,7 +1291,11 @@ def decode_visual_rankings(envelope: dict[str, Any], expected_ids: set[int]) -> 
             raise VisualVerdictError("Ollama visual rankings contain an incomplete or malformed verdict.")
         # Old, complete reject decisions did not need scoring evidence. A
         # possible accept still requires the same full editorial rubric.
-        if keep and category.strip().lower() in VISUAL_ACCEPT_CATEGORIES and confidence >= 0.58:
+        category_key = category.strip().lower()
+        accepted_category = category_key == IRL_ACCEPT_CATEGORY if irl else category_key in VISUAL_ACCEPT_CATEGORIES
+        if keep and accepted_category and confidence >= 0.58:
+            if irl and (not 0 <= confidence <= 1 or not irl_evidence_complete(item)):
+                raise VisualVerdictError("IRL acceptance lacks ordered, distinct visual setup/action/payoff evidence.")
             breakdown = item.get("breakdown")
             if not isinstance(breakdown, dict) or not all(
                 finite_number(breakdown.get(key)) for key in VISUAL_RUBRIC_LIMITS
@@ -1279,14 +1387,32 @@ def _post_ollama_request(body: bytes, *, retry_timeout: float | None = None) -> 
     )
 
 
+DURATION_REVIEW_FLAGS = (
+    "understandable_hook", "visible_creator_reaction", "payoff_resolved_before_cut",
+)
+
+
+def duration_review_schema() -> dict[str, Any]:
+    from copy import deepcopy
+    schema = deepcopy(VISUAL_VERDICT_SCHEMA)
+    item = schema["properties"]["rankings"]["items"]
+    item["properties"].update({flag: {"type": "boolean"} for flag in DURATION_REVIEW_FLAGS})
+    item["required"].extend(DURATION_REVIEW_FLAGS)
+    return schema
+
+
 def ask_ollama_to_rank(
     candidates: list[Candidate],
     *,
     video: Path | None = None,
     bounded_timeout: float | None = None,
     allow_montage_hint: bool = False,
+    timed_words: list[dict[str, Any]] | None = None,
+    input_profile: str = "gameplay",
+    require_resolved_payoff: bool = False,
 ) -> None:
     """Score candidate moments with transcript plus actual sampled video frames."""
+    irl = input_profile == "streamer_irl"
     if not candidates:
         return
     for candidate in candidates:
@@ -1300,7 +1426,11 @@ def ask_ollama_to_rank(
 
     try:
         report_process_progress("Sampling candidate video frames for visual review")
-        image_data, visual_ids = build_candidate_visual_contact_sheet(video, candidates)
+        image_data, visual_ids = (
+            build_candidate_visual_contact_sheet(video, candidates, preserve_framing=True)
+            if irl else build_candidate_visual_contact_sheet(video, candidates, timed_words=timed_words)
+            if timed_words else build_candidate_visual_contact_sheet(video, candidates)
+        )
         if not image_data or not visual_ids:
             raise RuntimeError("SOE could not create a visual storyboard for candidate review.")
         candidates_by_id = {candidate.index: candidate for candidate in candidates}
@@ -1339,12 +1469,13 @@ def ask_ollama_to_rank(
             "not whether the whole clip is worth keeping. "
             if allow_montage_hint else ""
         )
-        prompt = (
-            editorial_skills + "\n\n"
+        gameplay_guidance = (
             "You are SOE's GTA VI short-form visual editor. Judge the actual video moments, "
             "not keyword matches or transcript phrasing. You receive one storyboard contact "
             "sheet: each labeled CANDIDATE card contains four chronological frames sampled "
-            "across that candidate's exact time window. Match the card ID to the candidate "
+            "across that candidate's exact time window, with the middle frames near the timed reaction when known. "
+            "Treat a visible face or timed words as insufficient without consistent creator reaction evidence. "
+            "Match the card ID to the candidate "
             "record with the same id. The transcript and numeric audio score are supporting "
             "context only; the frames are the primary evidence for what is happening. "
             "A visible, separate and persistent creator camera (corner, side inset, or split panel) is REQUIRED for this default creator-"
@@ -1357,11 +1488,26 @@ def ask_ollama_to_rank(
             "generic narration, unrelated footage, and unclear moments. Never mistake an "
             "in-game face or dialogue for a creator webcam or creator reaction. Do not infer "
             "the speaker from mixed audio unless the visible facecam supports the reaction. "
-            + montage_guidance +
-            "Score the full editorial story with hook clarity (16), context (12), "
-            "build/tension (12), payoff (18), emotional value (10), standalone clarity "
-            "(10), pacing (8), integrity (8), and evidence strength (6). "
-            "Return JSON only in this exact shape: "
+            + montage_guidance
+        )
+        irl_guidance = (
+            "You are SOE's real-life moments editor. Judge the six numbered, chronological, uncropped "
+            "frames from this exact window in a real-life recording. The camera may face away from the "
+            "creator the entire time; neither a visible face, a selfie shot, nor speech is required. "
+            "ACCEPT irl_moment only for one coherent real-world action, interaction, reveal, or event "
+            "with an observable setup, the action advancing, and a payoff or outcome. Those three beats "
+            "must be visibly supported by three different frames in chronological order. Mark "
+            "irl_evidence.continuous true only if the samples support the same event; do not invent what "
+            "happened in gaps or from dialogue. Optional transcript or ambient context never proves "
+            "an event, speaker, or identity. Reject static or empty clips, generic walking with no "
+            "outcome, ambiguous images, misleading cuts, unrelated montages, in-game video or cutscenes. "
+            "Do not name or identify anyone from appearance. Return keep=false if the visible material "
+            "does not establish the event, even if the transcript sounds exciting. For a reject, use "
+            "irl_evidence.continuous=false and short neutral placeholders for unavailable beats. "
+        )
+        output_example = (
+            "Use visual_category=irl_moment for accepts; each irl_evidence beat has frame (1–6) and a "
+            "distinct description of the observable content. " if irl else (
             "{\"rankings\":[{\"id\":1,\"keep\":true,"
             "\"visual_category\":\"creator_reaction\",\"visual_confidence\":0.92,"
             "\"visual_reason\":\"short description of the visible moment\","
@@ -1369,17 +1515,37 @@ def ask_ollama_to_rank(
             "\"build\":9,\"payoff\":15,\"emotion\":8,\"standalone\":8,"
             "\"pacing\":7,\"integrity\":7,\"evidence\":3},"
             "\"reason\":\"brief evidence-based editorial reason\"}]}. "
+            )
+        )
+        prompt = (
+            ("" if irl else editorial_skills + "\n\n")
+            + (irl_guidance if irl else gameplay_guidance) +
+            "Score the full editorial story with hook clarity (16), context (12), "
+            "build/tension (12), payoff (18), emotional value (10), standalone clarity "
+            "(10), pacing (8), integrity (8), and evidence strength (6). "
+            "Return JSON only. " + output_example +
             "Use one ranking for every supplied candidate. Keep must be false for every "
             "REJECT category. Confidence is 0.0–1.0 and measures certainty that the "
             "moment is genuinely clip-worthy from these sampled frames. Never promise views. "
             "Candidates:\n" + json.dumps(compact, ensure_ascii=False)
         )
+        if require_resolved_payoff:
+            prompt += (
+                "\nThis is a proposed tighter cut. Use only the evidence inside these exact clip "
+                "boundaries. Confirm understandable_hook only if the setup is intelligible from "
+                "the clip's start without an earlier sentence; visible_creator_reaction only for the "
+                "separate creator camera reacting to the action; and payoff_resolved_before_cut only "
+                "if the action and reaction reach an observable outcome inside the clip, and it does "
+                "not cut away a necessary spoken ending. Set keep=false if any answer is false or "
+                "unclear. Include all three booleans in the ranking."
+            )
         request = {
             "model": OLLAMA_MODEL,
             "prompt": prompt,
             "images": [image_data],
             "stream": False,
-            "format": VISUAL_VERDICT_SCHEMA,
+            "format": (IRL_VERDICT_SCHEMA if irl else duration_review_schema()
+                       if require_resolved_payoff else VISUAL_VERDICT_SCHEMA),
             "options": {"temperature": 0.1, "num_ctx": 8192},
         }
         if OLLAMA_MODEL.split(":", 1)[0].lower() == "qwen3.5":
@@ -1391,7 +1557,7 @@ def ask_ollama_to_rank(
 
         print(
             f"\nAsking local {OLLAMA_MODEL} to visually review "
-            f"{len(review_candidates)} GTA highlight candidates..."
+            f"{len(review_candidates)} {'live-action IRL' if irl else 'GTA'} highlight candidates..."
         )
         report_process_progress(f"Sending {len(review_candidates)} candidate(s) to local {OLLAMA_MODEL} for visual review")
         by_id = {candidate.index: candidate for candidate in review_candidates}
@@ -1401,7 +1567,7 @@ def ask_ollama_to_rank(
                 _post_ollama_request(body) if bounded_timeout is None
                 else _post_ollama_request(body, retry_timeout=bounded_timeout)
             )
-            rankings = decode_visual_rankings(response, expected_ids)
+            rankings = decode_visual_rankings(response, expected_ids, irl=irl) if irl else decode_visual_rankings(response, expected_ids)
         except VisualVerdictError as first:
             if bounded_timeout is not None:
                 raise  # the fallback has a fixed budget, no extra model retry
@@ -1413,16 +1579,19 @@ def ask_ollama_to_rank(
                 envelope = _post_ollama_request(
                     json.dumps(request).encode("utf-8"), retry_timeout=VISUAL_RETRY_TIMEOUT,
                 )
-                rankings = decode_visual_rankings(envelope, expected_ids)
+                rankings = decode_visual_rankings(envelope, expected_ids, irl=irl) if irl else decode_visual_rankings(envelope, expected_ids)
             except VisualVerdictError as second:
                 raise VisualVerdictError(f"Visual verdict still unusable after one retry: {second}") from second
         for item in rankings:
             candidate = by_id[item["id"]]
             category = str(item.get("visual_category") or "unrelated_or_unclear").strip().lower()
             confidence = max(0.0, min(1.0, float(item.get("visual_confidence") or 0.0)))
-            keep = item.get("keep") is True
+            keep = item.get("keep") is True and (
+                not require_resolved_payoff or all(item.get(flag) is True for flag in DURATION_REVIEW_FLAGS)
+            )
             visual_reason = str(item.get("visual_reason") or item.get("reason") or "").strip()[:240]
-            if category not in VISUAL_ACCEPT_CATEGORIES or not keep or confidence < 0.58:
+            accepted_category = category == IRL_ACCEPT_CATEGORY if irl else category in VISUAL_ACCEPT_CATEGORIES
+            if not accepted_category or not keep or confidence < 0.58:
                 hint_evidence = item.get("visual_reason")
                 candidate.visual_category = VISUAL_MONTAGE_HINT if (
                     allow_montage_hint and category == VISUAL_MONTAGE_HINT and not keep
@@ -1969,11 +2138,49 @@ def build_technical_qa_record(
     }
 
 
+def clear_stack_gameplay_crop(
+    source_width: int, source_height: int, region: dict[str, Any],
+) -> tuple[int, int, int, int] | None:
+    """Fit the bottom panel outside the sampled creator footprint, if practicable."""
+    exclusion = region.get("gameplay_exclusion_bounds", region.get("panel_bounds"))
+    if not isinstance(exclusion, (list, tuple)) or len(exclusion) != 4 or not all(type(v) is int for v in exclusion):
+        return None
+    left, top, right, bottom = exclusion
+    if not (0 <= left < right <= source_width and 0 <= top < bottom <= source_height):
+        return None
+
+    # Keep the full width/height of the usual crop when a horizontal or
+    # vertical shift can clear the camera. Fill the panel without stretching.
+    def fit(x1: int, y1: int, x2: int, y2: int) -> tuple[int, int, int, int]:
+        x1, y1 = (x1 + 1) // 2 * 2, (y1 + 1) // 2 * 2
+        x2, y2 = x2 // 2 * 2, y2 // 2 * 2
+        width = int(min(x2 - x1, (y2 - y1) * 1080 / 1184)) // 2 * 2
+        height = int(min(y2 - y1, (x2 - x1) * 1184 / 1080)) // 2 * 2
+        x = max(x1, min(x2 - width, (source_width - width) // 4 * 2))
+        return x, y2 - height, width, height
+
+    normal = fit(0, 0, source_width, source_height)
+    x, y, width, height = normal
+    if x + width <= left or x >= right or y + height <= top or y >= bottom:
+        return normal
+    crops = [
+        fit(0, 0, left, source_height), fit(right, 0, source_width, source_height),
+        fit(0, 0, source_width, top), fit(0, bottom, source_width, source_height),
+    ]
+    # Don't blow up a narrow sliver of game footage just to avoid a camera.
+    viable = [crop for crop in crops if crop[2] >= width * .65 and crop[3] >= height * .65]
+    return max(viable, default=None, key=lambda c: (
+        c[2] * c[3], -abs(c[0] + c[2] / 2 - source_width / 2), c[1],
+    ))
+
+
 def build_vertical_video_filter(
     ass_name: str,
     burn_captions: bool = True,
     facecam_region: dict[str, Any] | None = None,
     *, creator_layout: str = "inset",
+    gameplay_crop: tuple[int, int, int, int] | None = None,
+    input_profile: str = "gameplay",
 ) -> str:
     """Build a vertical gameplay edit with a detected streamer-camera inset.
 
@@ -1986,20 +2193,30 @@ def build_vertical_video_filter(
         "[base]scale=1080:1920:force_original_aspect_ratio=increase:flags=lanczos,"
         "crop=1080:1920,setsar=1[game]"
     )
-    if facecam_region:
+    if input_profile == "streamer_irl":
+        composed = (
+            "[0:v]scale=w='if(gte(dar,9/16),1080,max(2,trunc(1920*dar/2)*2))':"
+            "h='if(gte(dar,9/16),max(2,trunc(1080/dar/2)*2),1920)':flags=lanczos,"
+            "setsar=1,pad=1080:1920:(ow-iw)/2:(oh-ih)/2:black[composed]"
+        )
+    elif facecam_region:
         x = max(0, int(facecam_region.get("x", 0)))
         y = max(0, int(facecam_region.get("y", 0)))
         width = max(1, int(facecam_region.get("width", 1)))
         height = max(1, int(facecam_region.get("height", 1)))
         if creator_layout == "streamer_stack":
-            # Fill two distinct panels with independently verified source media.
-            # Anchor gameplay to the bottom to keep existing lower captions in view.
+            # Anchor gameplay low to keep existing source captions in view
+            # whenever possible; crop away a known creator panel before scaling.
+            lower_crop = ""
+            if gameplay_crop is not None:
+                gx, gy, gw, gh = gameplay_crop
+                lower_crop = f"crop={gw}:{gh}:{gx}:{gy},"
             composed = (
                 "[0:v]split=2[base][camraw];"
                 f"[camraw]crop={width}:{height}:{x}:{y},"
                 "scale=1080:736:force_original_aspect_ratio=increase:flags=lanczos,"
                 "crop=1080:736,setsar=1[cam];"
-                "[base]scale=1080:1184:force_original_aspect_ratio=increase:flags=lanczos,"
+                f"[base]{lower_crop}scale=1080:1184:force_original_aspect_ratio=increase:flags=lanczos,"
                 "crop=1080:1184:(iw-ow)/2:ih-oh,setsar=1[game];"
                 "[cam][game]vstack=inputs=2:shortest=1[composed]"
             )
@@ -2043,7 +2260,7 @@ def export_clip(
     out_dir: Path,
     facecam_region: dict[str, Any] | None = None,
     reaction_context: dict[str, Any] | None = None,
-    *, source_info: RenderSourceInfo | None = None,
+    *, source_info: RenderSourceInfo | None = None, input_profile: str = "gameplay",
 ) -> Path:
     check_process_cancelled()
     ass_name = f"clip_{index:02d}.ass"
@@ -2073,12 +2290,22 @@ def export_clip(
     if keep_sidecar:
         write_srt(words, clip.start, clip.end, srt_path)
 
+    irl = input_profile == "streamer_irl"
     creator_layout = configured_creator_layout() if facecam_region else "inset"
+    if irl and facecam_region:
+        raise ValueError("IRL exports cannot inject a gameplay camera inset.")
+    gameplay_crop = (
+        clear_stack_gameplay_crop(source_info.width, source_info.height, facecam_region)
+        if facecam_region and source_info and creator_layout == "streamer_stack" else None
+    )
+    if creator_layout == "streamer_stack" and gameplay_crop is None:
+        print("No sufficiently large camera-free gameplay crop verified; keeping the standard stack framing.")
     filter_complex = build_vertical_video_filter(
         ass_name, burn_captions=burn_captions, facecam_region=facecam_region, creator_layout=creator_layout,
+        gameplay_crop=gameplay_crop, input_profile=input_profile,
     )
     clip_duration = max(0.1, clip.end - clip.start)
-    music_mode = configured_music_mode()
+    music_mode = "source_only" if irl else configured_music_mode()
     music_volume = configured_music_volume()
     if source_info is not None:
         source_has_audio = source_info.has_audio
@@ -2089,8 +2316,10 @@ def export_clip(
             raise
         except Exception:
             source_has_audio = False
-    music_track, music_style, music_source = resolve_music_bed(
-        clip_duration, out_dir, clip.style_tags, clip.transcript, music_mode
+    music_track, music_style, music_source = (
+        (None, "", "source_only") if irl else resolve_music_bed(
+            clip_duration, out_dir, clip.style_tags, clip.transcript, music_mode
+        )
     )
     if music_source in {"generated_original", "generated_fallback"}:
         print(f"SOE embedded an original {music_style} soundtrack ({music_source}).")
@@ -2182,16 +2411,20 @@ def export_clip(
         "source_start_seconds": round(clip.start, 3),
         "source_end_seconds": round(clip.end, 3),
         "canvas": {"width": 1080, "height": 1920, "aspect_ratio": "9:16"},
-        "layout": VERTICAL_EDIT_LAYOUT,
-        "crop_mode": ("creator_above_gameplay" if creator_layout == "streamer_stack"
+        "layout": "irl_full_source_contain" if irl else VERTICAL_EDIT_LAYOUT,
+        "crop_mode": ("contain_with_padding" if irl else "creator_above_gameplay" if creator_layout == "streamer_stack"
                       else "center_crop_with_facecam_inset" if facecam_region else "center_crop"),
         "facecam": {
             "detected": bool(facecam_region),
             "region": facecam_region,
-            "layout": ("creator_above_gameplay" if creator_layout == "streamer_stack"
+            "layout": ("source_camera_only" if irl else "creator_above_gameplay" if creator_layout == "streamer_stack"
                        else "gameplay_with_facecam_inset" if facecam_region else "gameplay_center_crop"),
         },
         "reaction_context": reaction_context or {},
+        "gameplay_crop": (
+            {"x": gameplay_crop[0], "y": gameplay_crop[1], "width": gameplay_crop[2], "height": gameplay_crop[3]}
+            if gameplay_crop else None
+        ),
         "video_layers": 2 if facecam_region else 1,
         "blurred_background": False,
         "captions": {
@@ -2376,6 +2609,11 @@ def short_creator_speech_recheck(
     return region, verdict
 
 
+class NoVerifiedReaction(RuntimeError):
+    """A completed review did not establish the reaction or edit quality."""
+
+
+
 def process_twitch_clip(
     video: Path,
     broadcaster_name: str,
@@ -2384,6 +2622,7 @@ def process_twitch_clip(
     source_title: str = "",
     source_platform: str = "Twitch",
     reaction_context: dict[str, Any] | None = None,
+    *, output_dir: Path | None = None,
 ) -> bool | ContentRejection:
     """Polish a short source clip (typically 5-65 sec) as a vertical short."""
     video = video.resolve()
@@ -2394,7 +2633,7 @@ def process_twitch_clip(
     safe_broadcaster = re.sub(r"[^A-Za-z0-9_-]+", "_", broadcaster_name).strip("_") or "channel"
     safe_clip = re.sub(r"[^A-Za-z0-9_-]+", "_", clip_id).strip("_") or video.stem
     safe_platform = re.sub(r"[^A-Za-z0-9_-]+", "_", source_platform).strip("_") or "Source"
-    out_dir = OUTPUT_ROOT / f"{safe_platform}_{safe_broadcaster}_{safe_clip}"
+    out_dir = output_dir if output_dir is not None else OUTPUT_ROOT / f"{safe_platform}_{safe_broadcaster}_{safe_clip}"
     out_dir.mkdir(parents=True, exist_ok=True)
     check_process_cancelled()
     duration = ffprobe_duration(video)
@@ -2448,7 +2687,7 @@ def process_twitch_clip(
         else:
             recheck = short_creator_speech_recheck(video, duration, words)
         if not has_reaction and recheck is None:
-            raise RuntimeError(
+            raise NoVerifiedReaction(
                 "Rejected as gameplay/story footage: no explicit streamer reaction was confirmed."
             )
         # Ordinary gameplay cannot qualify regardless of scene cuts and loudness.
@@ -2509,7 +2748,8 @@ def process_twitch_clip(
         check_process_cancelled()
         if not visual_candidate_is_acceptable(candidate):
             detail = " ".join(candidate.visual_reason.split())
-            raise RuntimeError(
+            verdict_error = RuntimeError if candidate.visual_category == "unverified" else NoVerifiedReaction
+            raise verdict_error(
                 "SOE skipped this source: the sampled frames did not verify a creator reaction."
                 + (f" Visual review: {detail[:240]}" if detail else "")
             )
@@ -2534,7 +2774,10 @@ def process_twitch_clip(
         report_process_progress("Rendering the verified clip and captions")
         # Use a different file path so a fallback cannot replace content
         # referenced by a previously queued or manually approved normal edit.
-        review_dir = out_dir.with_name(out_dir.name + "_natural_speech_review") if recheck else out_dir
+        review_dir = (
+            out_dir.with_name(out_dir.name + "_natural_speech_review")
+            if recheck and output_dir is None else out_dir
+        )
         review_dir.mkdir(parents=True, exist_ok=True)
         manifest = review_dir / "selected_clips.json"
         previous_edits = existing_edits(manifest)
@@ -2604,6 +2847,10 @@ def process_twitch_clip(
         write_processing_error(out_dir, video.name, exc)
         print(str(exc))
         return ContentRejection.NO_VERIFIED_CORNER_FACECAM
+    except NoVerifiedReaction as exc:
+        write_processing_error(out_dir, video.name, exc)
+        print(str(exc))
+        return ContentRejection.NO_VERIFIED_REACTION if output_dir is not None else False
     except Exception as exc:
         write_processing_error(out_dir, video.name, exc)
         print(f"Could not polish {source_platform} clip {clip_id}: {type(exc).__name__}: {exc}")
@@ -2736,7 +2983,7 @@ def try_shot_reaction_review(
             style_tags=list(dict.fromkeys(infer_style_tags(transcript, end - start, 0) + ["streamer_reaction"])),
             audio_score=audio_score,
         )
-        ask_ollama_to_rank([candidate], video=video, bounded_timeout=45)
+        ask_ollama_to_rank([candidate], video=video, bounded_timeout=45, timed_words=absolute_words)
         check_process_cancelled()
         if candidate.visual_category == "unverified":
             raise RuntimeError(
@@ -2748,14 +2995,83 @@ def try_shot_reaction_review(
     return None
 
 
+def refine_verified_gta_durations(
+    video: Path, candidates: list[Candidate], regions: dict[int, dict[str, Any] | None],
+    words: list[dict[str, Any]], scene_times: list[float], audio_profile: dict[str, Any],
+    *, max_reviews: int = 2,
+) -> list[Candidate]:
+    """Try content-led bounds without carrying a verdict across a different cut."""
+    from soe_clip_duration import MIN_SECONDS, WordTimeline, plan_duration
+    from soe_facecam import detect_facecam_region
+
+    ranked = sorted(candidates, key=lambda candidate: candidate.final_score, reverse=True)
+    if not words:
+        return [candidate for candidate in ranked if candidate.end - candidate.start >= MIN_SECONDS]
+    timeline = WordTimeline(words)
+    cuts = sorted(cut for cut in scene_times if math.isfinite(cut))
+    reviewed = 0
+    result = []
+    for original in ranked:
+        check_process_cancelled()
+        if original.end - original.start < MIN_SECONDS:
+            continue
+        within = timeline.intersect(original.start, original.end)
+        markers = reaction_timeline_markers(
+            [{"start": word.start, "end": word.end, "word": word.text} for word in within],
+            original.start, original.end,
+        )
+        decision = plan_duration(
+            original.start, original.end, timeline,
+            [(original.start + marker["start"], original.start + marker["end"]) for marker in markers],
+            cuts[bisect_right(cuts, original.start):bisect_left(cuts, original.end)],
+        )
+        plan = decision.plan
+        if plan and reviewed < max_reviews and urlsplit(OLLAMA_URL).hostname in {"localhost", "127.0.0.1", "::1"}:
+            reviewed += 1
+            report_process_progress("Rechecking the natural hook-to-payoff edit")
+            score, reason = score_transcript(plan.transcript, plan.end - plan.start, 0)
+            audio_score = score_audio_window(audio_profile, plan.start, plan.end)
+            candidate = Candidate(
+                index=original.index, start=plan.start, end=plan.end,
+                heuristic_score=min(100.0, score + audio_score), ai_score=None,
+                final_score=min(100.0, score + audio_score),
+                reason=f"Natural hook-to-payoff duration; {reason}", transcript=plan.transcript,
+                style_tags=list(dict.fromkeys(
+                    infer_style_tags(plan.transcript, plan.end - plan.start, 0) + ["streamer_reaction"]
+                )), audio_score=audio_score,
+            )
+            ask_ollama_to_rank([candidate], video=video, bounded_timeout=45, require_resolved_payoff=True)
+            check_process_cancelled()
+            if visual_candidate_is_acceptable(candidate):
+                try:
+                    region = detect_facecam_region(
+                        video, start_seconds=plan.start, end_seconds=plan.end, allow_side_layout=True
+                    )
+                except InterruptedError:
+                    raise
+                except Exception:
+                    region = None  # exact changed viewport was not verified
+                if region:
+                    apply_review_preferences([candidate])
+                    candidate.reason = f"Natural hook-to-payoff duration; {candidate.reason}"
+                    regions[original.index] = region
+                    result.append(candidate)
+                    continue
+        if not decision.incomplete_ending:
+            result.append(original)
+    return result
+
+
+
 def process_video(video: Path, clip_seconds: int = DEFAULT_CLIP_SECONDS,
                   clip_count: int = DEFAULT_CLIP_COUNT,
-                  source_metadata: dict[str, Any] | None = None) -> bool | ContentRejection:
+                  source_metadata: dict[str, Any] | None = None, *,
+                  output_dir: Path | None = None) -> bool | ContentRejection:
     video = video.resolve()
     if not video.is_file() or video.suffix.lower() not in SUPPORTED_VIDEO:
         return False
 
-    out_dir = OUTPUT_ROOT / video.stem
+    out_dir = output_dir if output_dir is not None else OUTPUT_ROOT / video.stem
     out_dir.mkdir(parents=True, exist_ok=True)
     audio_path = out_dir / "source_audio_16k.wav"
 
@@ -2807,14 +3123,14 @@ def process_video(video: Path, clip_seconds: int = DEFAULT_CLIP_SECONDS,
             segments, duration, clip_seconds, scene_times, audio_profile
         )
         if not candidates:
-            raise RuntimeError(
+            raise NoVerifiedReaction(
                 "SOE could not locate likely highlight moments in this source. "
                 "No transcript hook, audio event, or scene-based candidate was strong enough."
             )
         candidates = finish_candidates_on_sentences(candidates, words, scene_times, audio_profile)
         print(f"Found {len(candidates)} candidate moments. Building visual storyboards...")
         check_process_cancelled()
-        ask_ollama_to_rank(candidates, video=video, allow_montage_hint=True)
+        ask_ollama_to_rank(candidates, video=video, allow_montage_hint=True, timed_words=words)
         check_process_cancelled()
         reviewed_candidates = candidates
         candidates = [candidate for candidate in reviewed_candidates if visual_candidate_is_acceptable(candidate)]
@@ -2836,7 +3152,7 @@ def process_video(video: Path, clip_seconds: int = DEFAULT_CLIP_SECONDS,
                 and reaction_timeline_markers(words, candidate.start, candidate.end)
             ), key=lambda candidate: candidate.heuristic_score, default=None)
             if montage_parent is None:
-                raise RuntimeError(
+                raise NoVerifiedReaction(
                     "No verified creator reactions were found. SOE requires strong reaction speech "
                     "and matching visual evidence; ordinary gameplay, Jason/Lucia story scenes, "
                     "and generic narration are intentionally skipped."
@@ -2894,7 +3210,7 @@ def process_video(video: Path, clip_seconds: int = DEFAULT_CLIP_SECONDS,
                     f"First error: {facecam_errors[0]}"
                 )
             if montage_parent is not None:
-                raise RuntimeError(
+                raise NoVerifiedReaction(
                     "The visual reviewer spotted a changing creator layout, but no shorter shot "
                     "independently verified a hard cut, stable creator camera and matching reaction."
                 )
@@ -2903,11 +3219,14 @@ def process_video(video: Path, clip_seconds: int = DEFAULT_CLIP_SECONDS,
                 "The source was skipped rather than exporting gameplay or in-game dialogue."
             )
         check_process_cancelled()
+        candidates = refine_verified_gta_durations(video, candidates, facecam_regions, words, scene_times, audio_profile)
+        if not candidates:
+            raise RuntimeError("No verified creator clip met 12 seconds and ended without cutting off the payoff.")
         write_report(candidates, out_dir / "candidate_report.csv")
 
         selected = select_non_overlapping(candidates, clip_count)
         if not selected:
-            raise RuntimeError("No non-overlapping verified creator reactions could be selected.")
+            raise NoVerifiedReaction("No non-overlapping verified creator reactions could be selected.")
 
         print("\nSelected verified creator reactions:")
         for i, candidate in enumerate(selected, 1):
@@ -2989,6 +3308,10 @@ def process_video(video: Path, clip_seconds: int = DEFAULT_CLIP_SECONDS,
         write_processing_error(out_dir, video.name, exc)
         print(str(exc))
         return ContentRejection.NO_VERIFIED_CORNER_FACECAM
+    except NoVerifiedReaction as exc:
+        write_processing_error(out_dir, video.name, exc)
+        print(str(exc))
+        return ContentRejection.NO_VERIFIED_REACTION if output_dir is not None else False
     except FileNotFoundError as exc:
         write_processing_error(out_dir, video.name, exc)
         print(f"Required program not found: {exc}")

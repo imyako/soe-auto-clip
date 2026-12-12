@@ -51,6 +51,10 @@ class FacecamMediaFixtureTests(unittest.TestCase):
             region = detect_facecam_region(positive)
             self.assertIsNotNone(region, "Haar did not verify the real corner crop.")
             self.assertGreaterEqual(region["face_hits"], 8)
+            left, top, right, bottom = region["gameplay_exclusion_bounds"]
+            self.assertEqual((left, top), (0, 0))
+            self.assertGreaterEqual(right, region["x"] + region["width"])
+            self.assertGreaterEqual(bottom, region["y"] + region["height"])
             self.assertIsNone(detect_facecam_region(negative), "A centered face is not a verified facecam.")
 
             transcript = (

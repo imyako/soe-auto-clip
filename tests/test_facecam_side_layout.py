@@ -82,6 +82,8 @@ class FacecamSideLayoutTests(unittest.TestCase):
                 self.assertIsNotNone(result)
                 self.assertEqual(result["placement"], "persistent_side_panel")
                 l, t, r, b = result["panel_bounds"]
+                el, et, er, eb = result["gameplay_exclusion_bounds"]
+                self.assertTrue(el <= l < r <= er and et <= t < b <= eb)
                 self.assertGreaterEqual(result["x"], l)
                 self.assertGreaterEqual(result["y"], t)
                 self.assertLessEqual(result["x"] + result["width"], r)

@@ -23,6 +23,7 @@ class NoVerifiedCreatorFacecam(RuntimeError):
 
 class ContentRejection(Enum):
     NO_VERIFIED_CORNER_FACECAM = "no_verified_corner_facecam"
+    NO_VERIFIED_REACTION = "no_verified_reaction"
 
     def __bool__(self) -> bool:
         # Keep existing callers' success/failure checks while allowing the
@@ -333,6 +334,28 @@ def detect_facecam_region(
             ):
                 return None
 
+            if panel is not None:
+                # The upper crop stays inside the panel intersection, but
+                # gameplay must avoid the union of all verified panel samples.
+                excluded = (
+                    math.floor(min(box[0] for box in boxes)), math.floor(min(box[1] for box in boxes)),
+                    math.ceil(max(box[2] for box in boxes)), math.ceil(max(box[3] for box in boxes)),
+                )
+            else:
+                # Corner layout has no independently traced seam. Conservatively
+                # reserve the edge and the widest sampled head/shoulders area.
+                # This estimates a no-gameplay region; it is not face evidence.
+                far_left = math.floor(min(x, *(item["cx"] - item["w"] * 2.3 for item in cluster)))
+                far_top = math.floor(min(y, *(item["cy"] - item["h"] * 1.6 for item in cluster)))
+                far_right = math.ceil(max(x + crop_w, *(item["cx"] + item["w"] * 2.3 for item in cluster)))
+                far_bottom = math.ceil(max(y + crop_h, *(item["cy"] + item["h"] * 2.2 for item in cluster)))
+                excluded = (
+                    0 if face_cx < width / 2 else max(0, far_left - math.ceil(width * .05)),
+                    0 if face_cy < height / 2 else max(0, far_top - math.ceil(height * .05)),
+                    width if face_cx >= width / 2 else min(width, far_right + math.ceil(width * .05)),
+                    height if face_cy >= height / 2 else min(height, far_bottom + math.ceil(height * .05)),
+                )
+
             return {
                 "x": x,
                 "y": y,
@@ -348,6 +371,7 @@ def detect_facecam_region(
                     min(height, math.ceil(face_cy + face_h / 2)),
                 ],
                 "is_facecam": True,
+                "gameplay_exclusion_bounds": list(excluded),
                 "placement": "persistent_side_panel" if panel else "persistent_corner_webcam",
                 **({"panel_bounds": list(panel)} if panel else {}),
             }
