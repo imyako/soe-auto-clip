@@ -4,14 +4,15 @@ from __future__ import annotations
 import base64
 import math
 import re
+from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
 from soe_core import check_process_cancelled
 
 
-def meaningful_speech_span(words: list[dict[str, Any]], duration: float) -> tuple[float, float, str] | None:
-    """Require a timed spoken phrase, not metadata, silence or a few vocalizations."""
+def meaningful_speech_spans(words: list[dict[str, Any]], duration: float) -> Iterator[tuple[float, float, str]]:
+    """Yield up to three nonoverlapping beats that meet the same speech threshold."""
     items: list[tuple[float, float, str]] = []
     for word in words:
         try:
@@ -25,8 +26,12 @@ def meaningful_speech_span(words: list[dict[str, Any]], duration: float) -> tupl
         ):
             items.append((start, end, token))
     items.sort()
+    attempts = 0
+    previous_end = -1.0
     for index in range(len(items)):
         start = items[index][0]
+        if start < previous_end:
+            continue
         end, phrase = items[index][1], [items[index][2]]
         for begin, stop, token in items[index + 1:index + 20]:
             if begin - end > 0.8 or stop - start > 7:
@@ -35,8 +40,16 @@ def meaningful_speech_span(words: list[dict[str, Any]], duration: float) -> tupl
             phrase.append(token)
             tokens = re.findall(r"[^\W\d_]+", " ".join(phrase).casefold())
             if len(phrase) >= 8 and len(set(tokens)) >= 5 and end - start >= 1.8:
-                return start, end, " ".join(phrase)
-    return None
+                yield start, end, " ".join(phrase)
+                attempts += 1
+                if attempts >= 3:
+                    return
+                previous_end = end
+                break
+
+
+def meaningful_speech_span(words: list[dict[str, Any]], duration: float) -> tuple[float, float, str] | None:
+    return next(meaningful_speech_spans(words, duration), None)
 
 
 def camera_speech_storyboard(

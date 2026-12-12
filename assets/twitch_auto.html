@@ -811,6 +811,7 @@ body[data-workspace-view="dashboard"] .hero p{font-size:12px;line-height:1.4;mar
     </ol>
     <p class="dashboard-live" id="dashScanMessage" role="status">Checking local scan status…</p>
     <p class="dashboard-phase-meta" id="dashScanPhaseMeta" hidden></p>
+    <p class="dashboard-phase-meta" id="dashTwitchInputs" hidden></p>
     <div class="dashboard-scan-next" id="dashScanNext" hidden><span id="dashScanNextText"></span><button type="button" class="studio-scan-link" id="dashScanNextAction" onclick="setActiveView('discover');el('scoutingPanel').querySelector('h2').focus()">Scan details ↗</button></div>
    </div>
    <div class="dashboard-source-row" aria-label="Scan sources"><span><i>▶</i>YouTube public search</span><span><i>◉</i>Twitch public clips</span><span id="dashScanMode">Scan mode loading</span></div>
@@ -1982,7 +1983,7 @@ async function testYouTubeDiscovery(){
   const lines=[
    "YouTube discovery test: "+Number(d.candidate_count||0)+" eligible candidates.",
    "Raw search entries: "+Number(stats.entries_seen||0),
-   "Filtered: "+Number(stats.invalid_id||0)+" invalid IDs, "+Number(stats.duration_filtered||0)+" duration, "+Number(stats.title_filtered||0)+" title.",
+   "Filtered: "+Number(stats.invalid_id||0)+" invalid IDs, "+Number(stats.duration_filtered||0)+" outside length limits, "+Number(stats.duration_unknown||0)+" unknown length, "+Number(stats.live_or_upcoming||0)+" live/upcoming, "+Number(stats.title_filtered||0)+" title.",
    "yt-dlp: "+(d.yt_dlp||"not found"),
    "Deno: "+(d.deno||"not found")
   ];
@@ -1999,6 +2000,11 @@ async function testYouTubeDiscovery(){
 }
 
 let scanStatusRequest=0,lastScanStatusApplied=0,lastScanStatusRequestedAt=0;
+function twitchInputSummary(state){
+ const reused=state.twitch_reused_inputs,newly=state.twitch_new_inputs;
+ if(!Number.isSafeInteger(reused)||reused<0||!Number.isSafeInteger(newly)||newly<0||!(reused||newly))return "";
+ return "Twitch inputs · "+newly+" new "+(newly===1?"download":"downloads")+" · "+reused+" reused from this device";
+}
 async function refreshStatus(){
  const request=++scanStatusRequest;
  lastScanStatusRequestedAt=Date.now();
@@ -2018,8 +2024,8 @@ async function refreshStatus(){
 
 
   const discovery=s.state.youtube_discovery_diagnostics||{};
-  const discoverySummary=Object.keys(discovery).length ? "\nYouTube discovery: "+(discovery.queries||0)+" successful queries, "+(discovery.failed_queries||0)+" failed · "+(discovery.entries_seen||0)+" raw entries · "+(discovery.accepted||0)+" eligible GTA VI candidates · "+(discovery.invalid_id||0)+" invalid IDs · "+(discovery.duration_filtered||0)+" duration-filtered · "+(discovery.title_filtered||0)+" title-filtered · "+(discovery.stale_filtered||0)+" older than 30 days · "+(discovery.missing_date_filtered||0)+" without upload dates." : "";
-  el("status").textContent=`${s.state.message}\n\nPublic videos/clips found: ${s.state.found||0}\nDownloaded: ${s.state.downloaded||0}\nEdited: ${s.state.processed||0}${discoverySummary}\nTwitch: public clips enabled · no account login required\nLast updated: ${s.state.updated_at?new Date(s.state.updated_at).toLocaleString():"—"}${s.state.errors?.length?"\n\nNotes:\n"+s.state.errors.join("\n"):""}`;
+  const discoverySummary=Object.keys(discovery).length ? "\nYouTube discovery: "+(discovery.queries||0)+" successful queries, "+(discovery.failed_queries||0)+" failed · "+(discovery.entries_seen||0)+" raw entries · "+(discovery.accepted||0)+" eligible GTA VI candidates · "+(discovery.invalid_id||0)+" invalid IDs · "+(discovery.duration_filtered||0)+" outside length limits · "+(discovery.duration_unknown||0)+" unknown length · "+(discovery.live_or_upcoming||0)+" live/upcoming · "+(discovery.title_filtered||0)+" title-filtered · "+(discovery.stale_filtered||0)+" older than 30 days · "+(discovery.missing_date_filtered||0)+" without upload dates." : "";
+  el("status").textContent=`${s.state.message}\n\nPublic videos/clips found: ${s.state.found||0}\nDownloaded: ${s.state.downloaded||0}\nEdited: ${s.state.processed||0}${discoverySummary}${twitchInputSummary(s.state)?"\n"+twitchInputSummary(s.state)+" (sent to editor, not finished exports).":""}\nTwitch: public clips enabled · no account login required\nLast updated: ${s.state.updated_at?new Date(s.state.updated_at).toLocaleString():"—"}${s.state.errors?.length?"\n\nNotes:\n"+s.state.errors.join("\n"):""}`;
   const scanJustFinished=isStudioScanActive(studioScanState.status)&&s.state.status==="complete";
   studioScanState=s.state;
   if(scanJustFinished&&document.body.dataset.workspaceView==="live"&&!el("liveTrackerRefresh").disabled)void loadLiveTracker();
@@ -2036,6 +2042,7 @@ async function refreshStatus(){
    el("dashScanPhase").textContent="Unavailable";
    el("dashScanStatus").dataset.active="false";
    el("dashScanPhaseMeta").hidden=true;
+   el("dashTwitchInputs").hidden=true;
    el("dashScanStatus").dataset.result="";
    el("dashScanMessage").textContent="Could not read the local scan status.";
    el("dashScanNext").hidden=true;
@@ -2164,6 +2171,12 @@ function dashboardScanPresentation(state,active){
  const editorIssue=notes.find(note=>/face.?cam|verif|editor|reaction/i.test(note));
  const found=Number(state.found)||0,downloaded=Number(state.downloaded)||0;
  const summary=found?found+" found · "+downloaded+" downloaded · 0 exports":"No eligible sources found · 0 exports";
+ const youtubeBlocker=state.youtube_discovery_diagnostics?.provider_blocker;
+ if(youtubeBlocker==="rate_limited"||youtubeBlocker==="access_verification")return {
+  title:youtubeBlocker==="rate_limited"?"YouTube rate limit":"YouTube access check",summary,
+  next:(youtubeBlocker==="rate_limited"?"YouTube rate-limited this scan. ":"YouTube asked for an access check. ")+
+       "SOE stopped YouTube requests. Twitch results are separate.",action:true
+ };
  if(dependencyIssue)return {title:"No new exports",summary,next:"SOE reported an OpenCV issue during this scan.",action:true};
  if(notes.length)return {title:"No new exports",summary,next:editorIssue?"An editing or verification issue was reported.":"The scan reported an issue.",action:true};
  return {title:"No new exports",summary,next:found?"Check the scan details before retrying.":"Check the sources in Discover or try another scan later.",action:true};
@@ -2199,6 +2212,9 @@ function updateStudioScanSummary(){
    const count=Number(value??0);setDashboardText(id,Number.isFinite(count)?String(count):"—");
   }
   setDashboardText("dashScanMode",mode);
+  const twitchInputs=twitchInputSummary(state);
+  el("dashTwitchInputs").hidden=!twitchInputs;
+  setDashboardText("dashTwitchInputs",twitchInputs);
   const currentPhase={idle:"Ready",starting:"Starting",running:"Scouting",searching:"Searching",downloading:"Downloading",processing:"Editing",cancelling:"Stop requested",cancelled:"Stopped",complete:"Complete",error:"Needs attention"}[state.status]||"Checking";
   const zero=state.status==="complete"&&state.processed!=null&&Number(state.processed)===0;
   setDashboardText("dashScanPhase",stopping?"Stop requested":zero?"No exports":currentPhase);
