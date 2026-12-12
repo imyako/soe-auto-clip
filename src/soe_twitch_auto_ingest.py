@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import mimetypes
 import os
 import re
@@ -27,7 +28,7 @@ from soe_automation import (
 )
 
 from soe_paths import CLIPS_ROOT, ROOT, SOURCE_ROOT, TOOLS_ROOT
-from soe_core import configure_process_control, engine_status, scan_media_files
+from soe_core import ShortReviewOutcome, configure_process_control, engine_status, scan_media_files
 from soe_live_stream import LiveStreamError, LiveTwitchSession, normalize_twitch_channel
 from soe_content_rotation import load_youtube_cooldowns, record_youtube_facecam_rejection
 from soe_facecam import ContentRejection
@@ -600,14 +601,60 @@ def parse_youtube_upload_date(value: Any) -> datetime | None:
     return None
 
 
+YOUTUBE_VIDEO_ID = re.compile(r"[A-Za-z0-9_-]{11}")
+YT_DURATION_CHECK_LIMIT = 6
+YT_DURATION_FALLBACK_QUERIES = ("GTA 6 streamer reaction short", "GTA VI trailer reaction facecam clip")
+YT_ENTRY_COUNTERS = (
+    "entries_seen", "invalid_id", "duration_filtered", "duration_unknown", "too_short",
+    "too_long", "live_or_upcoming", "unavailable_entries", "title_filtered",
+    "stale_filtered", "missing_date_filtered", "accepted",
+)
+
+
+def youtube_duration(entry: dict[str, Any]) -> float | None:
+    numeric = entry.get("duration")
+    if type(numeric) in (int, float, str):
+        try:
+            seconds = float(numeric)
+            if math.isfinite(seconds) and seconds > 0:
+                return seconds
+        except (TypeError, ValueError, OverflowError):
+            pass
+    # yt-dlp documents this alternative display field. Do not treat arbitrary
+    # title text, approximate video lengths, a stream start time, or zero as proof.
+    display = entry.get("duration_string")
+    if isinstance(display, str) and re.fullmatch(r"\d{1,3}(?::[0-5]\d){1,2}", display, flags=re.ASCII):
+        seconds = 0
+        for part in display.split(":"):
+            seconds = seconds * 60 + int(part)
+        return float(seconds) if seconds else None
+    return None
+
+
+def _blocked_youtube_entry(entry: dict[str, Any]) -> str | None:
+    if entry.get("is_live") is True or entry.get("live_status") in ("is_live", "is_upcoming", "post_live"):
+        return "live_or_upcoming"
+    if entry.get("availability") in ("private", "premium_only", "subscriber_only", "needs_auth", "unlisted"):
+        return "unavailable_entries"
+    return None
+
+
+def _canonical_youtube_url(video_id: str) -> str:
+    return f"https://www.youtube.com/watch?v={video_id}"
+
+
 def youtube_trend(entry: dict[str, Any]) -> tuple[float, float]:
-    import math
-    views = max(0, int(entry.get("view_count") or 0))
+    def safe_count(key: str) -> int:
+        try:
+            return max(0, min(2**53 - 1, int(entry.get(key) or 0)))
+        except (TypeError, ValueError, OverflowError):
+            return 0
+    views = safe_count("view_count")
     published = parse_youtube_upload_date(entry.get("upload_date"))
     age_hours = max(1.0, (datetime.now(timezone.utc) - published).total_seconds() / 3600) if published else 24 * 30
     velocity = views / age_hours
-    likes = max(0, int(entry.get("like_count") or 0))
-    comments = max(0, int(entry.get("comment_count") or 0))
+    likes = safe_count("like_count")
+    comments = safe_count("comment_count")
     like_rate = likes / max(views, 1)
     comment_rate = comments / max(views, 1)
     freshness = max(0.0, 1.0 - min(age_hours, 24 * 30) / (24 * 30))
@@ -658,7 +705,7 @@ def yt_dlp_command() -> list[str]:
 
 def search_youtube_with_diagnostics(
     query: str, sort_by: str = "relevance"
-) -> tuple[list[dict[str, Any]], dict[str, int | str | None]]:
+) -> tuple[list[dict[str, Any]], dict[str, Any]]:
     """Search YouTube without suppressing extractor errors and explain empty results."""
     if sort_by not in {"relevance", "date"}:
         raise ValueError("YouTube search sort must be relevance or date.")
@@ -679,23 +726,23 @@ def search_youtube_with_diagnostics(
     # omit the upload date or creator details needed by the eligibility gates.
     # Only the later, selected download needs to fetch streaming manifests.
     command = yt_dlp_command() + youtube_runtime_args() + [
-        "--skip-download", "--dump-single-json", "--ignore-no-formats-error",
+        "--ignore-config", "--skip-download", "--dump-single-json", "--ignore-no-formats-error",
         "--quiet", "--no-progress",
         "--extractor-args", "youtube:approximate_date;skip=hls,dash",
         "--socket-timeout", "12", *playlist_options, search_url
     ]
     result = run_cancellable(command, timeout=35)
     raw = (result.stdout or "").strip()
-    if not raw and result.returncode != 0:
+    provider_blocker = _youtube_provider_blocker(result.stderr or "")
+    if not raw and result.returncode != 0 and not provider_blocker:
         raise RuntimeError(
             (result.stderr or f"yt-dlp exited with code {result.returncode} and returned no search data.").strip()[-900:]
         )
     if not raw:
-        return [], {
-            "entries_seen": 0, "invalid_id": 0, "duration_filtered": 0,
-            "title_filtered": 0, "accepted": 0,
-            "warning": (result.stderr or "").strip()[-500:] or None,
-        }
+        return [], {**dict.fromkeys(YT_ENTRY_COUNTERS, 0), "duration_candidates": [],
+                    "provider_blocker": provider_blocker,
+                    "warning": (_youtube_provider_message(provider_blocker) if provider_blocker
+                                else (result.stderr or "").strip()[-500:] or None)}
 
     data: Any = None
     entries: list[Any] = []
@@ -720,53 +767,79 @@ def search_youtube_with_diagnostics(
             except json.JSONDecodeError:
                 continue
 
-    if not entries and result.returncode != 0:
+    if not entries and result.returncode != 0 and not provider_blocker:
         detail = (result.stderr or raw or f"yt-dlp exited with code {result.returncode}.").strip()
         raise RuntimeError(detail[-900:])
-    if not entries and parse_warning:
+    if not entries and parse_warning and not provider_blocker:
         raise RuntimeError((parse_warning + " Output: " + raw[-500:])[-900:])
 
+    found, counters, duration_candidates = _eligible_youtube_metadata(entries, query)
+    if sort_by == "date":
+        found.sort(key=lambda item: str(item.get("published_at") or ""), reverse=True)
+    warning = None
+    if provider_blocker:
+        # A successful process can contain partial JSON from a blocked query.
+        # Count it for diagnosis but never use it to authorize another request.
+        found, duration_candidates = [], []
+        counters["accepted"] = 0
+        warning = _youtube_provider_message(provider_blocker)
+    elif result.returncode != 0:
+        warning = (result.stderr or f"yt-dlp exited with code {result.returncode}.").strip()[-500:]
+    return found, {**counters, "warning": warning, "duration_candidates": duration_candidates,
+                   "provider_blocker": provider_blocker}
+
+
+def _eligible_youtube_metadata(entries: list, query: str):
     found: list[dict[str, Any]] = []
-    invalid_id = duration_filtered = title_filtered = 0
-    stale_filtered = missing_date_filtered = 0
+    counters = dict.fromkeys(YT_ENTRY_COUNTERS, 0)
+    counters["entries_seen"] = len(entries)
+    duration_candidates = []
+    now = datetime.now(timezone.utc)
     for entry in entries:
         if not isinstance(entry, dict):
-            invalid_id += 1
+            counters["invalid_id"] += 1
             continue
         video_id = str(entry.get("id") or "")
-        if not re.fullmatch(r"[A-Za-z0-9_-]{11}", video_id):
-            invalid_id += 1
+        if not YOUTUBE_VIDEO_ID.fullmatch(video_id):
+            counters["invalid_id"] += 1
             continue
-        try:
-            duration = float(entry.get("duration") or 0)
-        except (TypeError, ValueError):
-            duration = 0.0
-        if duration < 8 or duration > YT_MAX_SOURCE_SECONDS:
-            duration_filtered += 1
+        blocked = _blocked_youtube_entry(entry)
+        if blocked:
+            counters[blocked] += 1
+            continue
+        duration = youtube_duration(entry)
+        if duration is None:
+            counters["duration_unknown"] += 1
+            published = parse_youtube_upload_date(entry.get("upload_date"))
+            if (is_gta6_candidate_title(entry.get("title")) and is_reaction_source_candidate(entry)
+                    and (published is None or -timedelta(days=1) <= now - published <= timedelta(days=MAX_YOUTUBE_AGE_DAYS))):
+                duration_candidates.append(video_id)
+            continue
+        if not 8 <= duration <= YT_MAX_SOURCE_SECONDS:
+            counters["duration_filtered"] += 1
+            counters["too_short" if duration < 8 else "too_long"] += 1
             continue
         published = parse_youtube_upload_date(entry.get("upload_date"))
         if published is None:
-            missing_date_filtered += 1
+            counters["missing_date_filtered"] += 1
             continue
-        upload_age = datetime.now(timezone.utc) - published
-        if upload_age > timedelta(days=MAX_YOUTUBE_AGE_DAYS) or upload_age < -timedelta(days=1):
-            stale_filtered += 1
+        if not -timedelta(days=1) <= now - published <= timedelta(days=MAX_YOUTUBE_AGE_DAYS):
+            counters["stale_filtered"] += 1
             continue
-        score, velocity = youtube_trend(entry)
         title = str(entry.get("title") or "Untitled YouTube video")
         if not is_gta6_candidate_title(title):
-            title_filtered += 1
+            counters["title_filtered"] += 1
             continue
-        url = str(entry.get("webpage_url") or f"https://www.youtube.com/watch?v={video_id}")
+        score, velocity = youtube_trend(entry)
         try:
             views = max(0, int(entry.get("view_count") or 0))
-        except (TypeError, ValueError):
+        except (TypeError, ValueError, OverflowError):
             views = 0
         found.append({
             "id": f"youtube:{video_id}", "platform": "YouTube", "external_id": video_id,
             "title": title, "creator": str(entry.get("channel") or entry.get("uploader") or "YouTube creator"),
             "description": str(entry.get("description") or "")[:1000],
-            "url": url, "embed_url": f"https://www.youtube-nocookie.com/embed/{video_id}?rel=0",
+            "url": _canonical_youtube_url(video_id), "embed_url": f"https://www.youtube-nocookie.com/embed/{video_id}?rel=0",
             "thumbnail": str(entry.get("thumbnail") or f"https://img.youtube.com/vi/{video_id}/hqdefault.jpg"),
             "views": views, "likes": entry.get("like_count"),
             "comments": entry.get("comment_count"),
@@ -776,21 +849,62 @@ def search_youtube_with_diagnostics(
             "discovered_at": datetime.now(timezone.utc).isoformat()
         })
 
-    # yt-dlp's portable search extractor returns relevance order even when
-    # callers request newest-first. Apply the selected ordering locally so
-    # both the automatic scan and manual research endpoint behave consistently.
-    if sort_by == "date":
-        found.sort(key=lambda item: str(item.get("published_at") or ""), reverse=True)
+    counters["accepted"] = len(found)
+    return found, counters, duration_candidates
 
-    warning = None
-    if result.returncode != 0:
-        warning = (result.stderr or f"yt-dlp exited with code {result.returncode}.").strip()[-500:]
-    return found, {
-        "entries_seen": len(entries), "invalid_id": invalid_id,
-        "duration_filtered": duration_filtered, "title_filtered": title_filtered,
-        "stale_filtered": stale_filtered, "missing_date_filtered": missing_date_filtered,
-        "accepted": len(found), "warning": warning,
-    }
+
+class YouTubeDiscoveryRestricted(RuntimeError):
+    """YouTube explicitly rate-limited the request or requires verification."""
+
+    def __init__(self, reason: str):
+        self.reason = reason
+        super().__init__(_youtube_provider_message(reason))
+
+
+def _youtube_provider_blocker(message: str) -> str | None:
+    text = message.casefold()
+    if re.search(r"\b(?:http(?: error)?|status(?: code)?)[ :]+429\b", text) or "too many requests" in text:
+        return "rate_limited"
+    if any(term in text for term in ("not a bot", "captcha", "sign in to watch", "sign in to confirm", "login required")):
+        return "access_verification"
+    return None
+
+
+def _youtube_provider_message(reason: str) -> str:
+    if reason == "rate_limited":
+        return "YouTube rate-limited discovery. SOE stopped YouTube requests for this scan."
+    return "YouTube requested an access or sign-in check. SOE stopped YouTube requests for this scan."
+
+
+def _resolve_youtube_duration_metadata(video_ids: list[str]) -> list[dict[str, Any]]:
+    """One bounded metadata-only watch extraction; never download unresolved sources.
+
+    Unlike search, ask yt-dlp's normal watch extractor with its default clients
+    and normal manifest metadata enabled. No alternate client or auth workaround.
+    """
+    ids = list(dict.fromkeys(video_id for video_id in video_ids if YOUTUBE_VIDEO_ID.fullmatch(video_id)))[:YT_DURATION_CHECK_LIMIT]
+    if not ids:
+        return []
+    command = yt_dlp_command() + youtube_runtime_args() + [
+        "--ignore-config", "--skip-download", "--dump-json", "--ignore-errors",
+        "--no-playlist", "--ignore-no-formats-error", "--quiet", "--no-progress",
+        "--socket-timeout", "6", "--retries", "0", "--extractor-retries", "0",
+        "--extractor-args", "youtube:approximate_date", "--",
+        *(_canonical_youtube_url(video_id) for video_id in ids),
+    ]
+    result = run_cancellable(command, timeout=25)
+    blocker = _youtube_provider_blocker(result.stderr or "")
+    if blocker:
+        raise YouTubeDiscoveryRestricted(blocker)
+    resolved: dict[str, dict[str, Any]] = {}
+    for line in (result.stdout or "").splitlines():
+        try:
+            entry = json.loads(line)
+        except (ValueError, RecursionError):
+            continue
+        if isinstance(entry, dict) and isinstance(entry.get("id"), str) and entry["id"] in ids:
+            resolved.setdefault(entry["id"], entry)
+    return list(resolved.values())
 
 
 def search_youtube(query: str, sort_by: str = "relevance") -> list[dict[str, Any]]:
@@ -1122,23 +1236,31 @@ def discover_youtube_videos() -> list[dict[str, Any]]:
     by_id: dict[str, dict[str, Any]] = {}
     errors: list[str] = []
     search_totals = {
-        "queries": 0, "failed_queries": 0, "entries_seen": 0, "invalid_id": 0,
-        "duration_filtered": 0, "title_filtered": 0, "stale_filtered": 0,
-        "missing_date_filtered": 0, "accepted": 0,
+        **dict.fromkeys(YT_ENTRY_COUNTERS, 0), "queries": 0, "failed_queries": 0,
+        "duration_recheck_attempted": 0, "duration_recheck_returned": 0,
+        "duration_recheck_accepted": 0, "fallback_queries": 0, "provider_restricted": 0,
+        "provider_blocker": None,
     }
-    for index, query in enumerate(YT_DISCOVERY_QUERIES):
+    duration_candidates: dict[str, str] = {}
+
+    def search(query: str, sort_by: str, index: int, count: int):
         raise_if_cancelled()
-        sort_by = "date"
         set_state(
             status="searching",
-            message=f"YouTube search {index + 1}/{len(YT_DISCOVERY_QUERIES)} ({sort_by}): {query}"
+            message=f"YouTube search {index + 1}/{count} ({sort_by}): {query}"
         )
         try:
             results, diagnostics = search_youtube_with_diagnostics(query, sort_by=sort_by)
             search_totals["queries"] += 1
-            for key in ("entries_seen", "invalid_id", "duration_filtered", "title_filtered", "stale_filtered", "missing_date_filtered", "accepted"):
+            for key in YT_ENTRY_COUNTERS:
                 search_totals[key] += int(diagnostics.get(key) or 0)
-            if diagnostics.get("warning"):
+            for video_id in diagnostics.get("duration_candidates") or []:
+                duration_candidates.setdefault(video_id, query)
+            blocker = diagnostics.get("provider_blocker") or _youtube_provider_blocker(diagnostics.get("warning") or "")
+            if blocker:
+                search_totals["provider_restricted"] += 1
+                search_totals["provider_blocker"] = blocker
+            elif diagnostics.get("warning"):
                 errors.append(f"YouTube {sort_by} search '{query}': {diagnostics['warning']}")
             for item in results:
                 merge_discovery_result(by_id, item, query)
@@ -1146,7 +1268,66 @@ def discover_youtube_videos() -> list[dict[str, Any]]:
             raise
         except Exception as exc:
             search_totals["failed_queries"] += 1
-            errors.append(f"YouTube {sort_by} search '{query}': {str(exc)[:260]}")
+            blocker = _youtube_provider_blocker(str(exc))
+            if blocker:
+                search_totals["provider_restricted"] += 1
+                search_totals["provider_blocker"] = blocker
+            else:
+                errors.append(f"YouTube {sort_by} search '{query}': {str(exc)[:260]}")
+
+    for index, query in enumerate(YT_DISCOVERY_QUERIES):
+        search(query, "date", index, len(YT_DISCOVERY_QUERIES))
+        if search_totals["provider_restricted"]:
+            break
+
+    def recheck_lengths():
+        if (any(is_reaction_source_candidate(item) for item in by_id.values()) or not duration_candidates
+                or search_totals["failed_queries"] or search_totals["provider_restricted"]
+                or search_totals["duration_recheck_attempted"]):
+            return
+        raise_if_cancelled()
+        planned = list(duration_candidates)[:YT_DURATION_CHECK_LIMIT]
+        search_totals["duration_recheck_attempted"] = len(planned)
+        set_state(status="searching", message=f"Checking exact lengths for {len(planned)} promising YouTube source(s)…")
+        try:
+            resolved = _resolve_youtube_duration_metadata(planned)
+            raise_if_cancelled()
+            search_totals["duration_recheck_returned"] = len(resolved)
+            for entry in resolved:
+                if entry.get("id") not in planned:
+                    continue
+                rows, _, _ = _eligible_youtube_metadata([entry], duration_candidates[entry["id"]])
+                for row in rows:
+                    if is_reaction_source_candidate(row):
+                        merge_discovery_result(by_id, row, duration_candidates[entry["id"]])
+                        search_totals["duration_recheck_accepted"] += 1
+        except InterruptedError:
+            raise
+        except YouTubeDiscoveryRestricted as exc:
+            search_totals["provider_restricted"] += 1
+            search_totals["provider_blocker"] = exc.reason
+        except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as exc:
+            errors.append(f"YouTube length recheck unavailable: {type(exc).__name__}. No unknown-length source was downloaded.")
+
+    recheck_lengths()
+    if (not any(is_reaction_source_candidate(item) for item in by_id.values())
+            and search_totals["queries"] and not search_totals["failed_queries"]
+            and not search_totals["provider_restricted"]
+            and (search_totals["duration_filtered"] or search_totals["live_or_upcoming"]
+                 or search_totals["duration_unknown"])):
+        for index, query in enumerate(YT_DURATION_FALLBACK_QUERIES):
+            search_totals["fallback_queries"] += 1
+            search(query, "relevance", index, len(YT_DURATION_FALLBACK_QUERIES))
+            if (search_totals["failed_queries"] or search_totals["provider_restricted"]
+                    or any(is_reaction_source_candidate(item) for item in by_id.values())):
+                break
+        recheck_lengths()
+
+    if search_totals["provider_blocker"]:
+        # Even previously eligible rows would result in additional YouTube
+        # requests at download, so return no YouTube work for this scan.
+        by_id.clear()
+        errors.insert(0, _youtube_provider_message(search_totals["provider_blocker"]))
 
     ordered = sorted(
         by_id.values(),
@@ -1169,7 +1350,7 @@ def discover_youtube_videos() -> list[dict[str, Any]]:
         creator_counts[creator] = creator_counts.get(creator, 0) + 1
         diversified.append(item)
 
-    if not diversified:
+    if not diversified and not search_totals["provider_blocker"]:
         if search_totals["entries_seen"] == 0:
             errors.append(
                 f"YouTube discovery returned no search entries across {search_totals['queries']} "
@@ -1181,10 +1362,14 @@ def discover_youtube_videos() -> list[dict[str, Any]]:
                 f"YouTube returned {search_totals['entries_seen']} search entries, but none passed "
                 f"SOE's GTA VI and 8-second-to-20-minute filters "
                 f"(invalid IDs: {search_totals['invalid_id']}; "
-                f"duration rejected: {search_totals['duration_filtered']}; "
+                f"known lengths outside the limit: {search_totals['duration_filtered']}; "
+                f"length not reported: {search_totals['duration_unknown']}; "
+                f"live/upcoming: {search_totals['live_or_upcoming']}; "
+                f"unavailable: {search_totals['unavailable_entries']}; "
                 f"title rejected: {search_totals['title_filtered']}; "
                 f"older than {MAX_YOUTUBE_AGE_DAYS} days: {search_totals['stale_filtered']}; "
                 f"missing upload date: {search_totals['missing_date_filtered']})."
+                f" Exact-length recheck: {search_totals['duration_recheck_returned']}/{search_totals['duration_recheck_attempted']} returned metadata."
             )
     reaction_ready = [
         item for item in diversified if is_reaction_source_candidate(item)
@@ -1518,6 +1703,7 @@ def reserve_scan() -> bool:
                 status="starting",
                 message="SOE is preparing your recent GTA VI scan…",
                 found=0, downloaded=0, processed=0, errors=[], cancel_requested=False,
+                twitch_reused_inputs=0, twitch_new_inputs=0,
             )
             soe_review_miss.clear()
         except BaseException:
@@ -1601,6 +1787,12 @@ def scan_and_process(*, mutex_acquired: bool = False, manual: bool = False) -> N
     errors: list[str] = []
     downloaded = processed = total_found = 0
     processing_source = ""
+    short_review_counts: dict[str, int] = {}
+
+    def count_short_review(outcome: ShortReviewOutcome) -> None:
+        key = outcome.value
+        short_review_counts[key] = short_review_counts.get(key, 0) + 1
+
     final_state: dict[str, Any] = {"status": "error", "message": "SOE scan stopped unexpectedly."}
     try:
         with SCAN_CONTROL_LOCK:
@@ -1611,10 +1803,11 @@ def scan_and_process(*, mutex_acquired: bool = False, manual: bool = False) -> N
                 cancel_checker=cancel_requested, process_observer=observe_active_process,
                 isolate_transcription=True,
                 short_recheck_budget=2,
+                short_review_observer=count_short_review,
                 progress_reporter=lambda stage: update_scan_processing_progress(processing_source, stage),
             )
             set_state(status="starting", message="Checking Visual AI before scanning…",
-                      youtube_discovery_diagnostics={})
+                      youtube_discovery_diagnostics={}, short_review_diagnostics={})
         visual = scan_visual_ai_preflight(manual=manual)
         if not visual.get("ready"):
             reason = visual.get("error") or "The local Ollama model could not be verified."
@@ -1757,6 +1950,7 @@ def scan_and_process(*, mutex_acquired: bool = False, manual: bool = False) -> N
                 if str(clip.get("id") or "") not in twitch_archive
             ][:MAX_DOWNLOADS_PER_SCAN]
             from soe_clip_factory import process_twitch_clip
+            counted_twitch_ids: set[str] = set()
             for index, clip in enumerate(eligible, 1):
                 raise_if_cancelled()
                 clip_id = str(clip["id"])
@@ -1764,7 +1958,8 @@ def scan_and_process(*, mutex_acquired: bool = False, manual: bool = False) -> N
                 broadcaster = re.sub(r"[^A-Za-z0-9_-]+", "_", str(clip.get("broadcaster_name") or "channel"))
                 target = INBOX / f"Twitch_{broadcaster}_{slug}.mp4"
                 try:
-                    if not target.is_file() or target.stat().st_size < 80_000:
+                    reused_twitch_input = target.is_file() and target.stat().st_size >= 80_000
+                    if not reused_twitch_input:
                         target.unlink(missing_ok=True)
                         download_twitch_public_clip(clip, target)
                         downloaded += 1
@@ -1774,6 +1969,13 @@ def scan_and_process(*, mutex_acquired: bool = False, manual: bool = False) -> N
                         message=f"Preparing to edit · {processing_source}",
                         found=total_found, downloaded=downloaded, processed=processed, errors=errors[-8:],
                     )
+                    raise_if_cancelled()
+                    if clip_id not in counted_twitch_ids:
+                        counted_twitch_ids.add(clip_id)
+                        # This counts only inputs handed to the editor, independently of the verdict.
+                        key = "twitch_reused_inputs" if reused_twitch_input else "twitch_new_inputs"
+                        with LOCK:
+                            STATE[key] = int(STATE.get(key) or 0) + 1
                     ok = run_scanned_edit(
                         "Twitch", process_twitch_clip,
                         target,
@@ -1805,13 +2007,16 @@ def scan_and_process(*, mutex_acquired: bool = False, manual: bool = False) -> N
             raise
         except Exception as exc:
             errors.append(f"Twitch public clip source: {str(exc)[:350]}")
-        if total_found == 0 and errors:
+        provider_blocker = discovery_diagnostics.get("provider_blocker")
+        if total_found == 0 and errors and not provider_blocker:
             raise RuntimeError(
                 "No source returned usable clips. First issue: " + errors[0][:420]
             )
         final_state = dict(
             status="complete",
-            message=f"Scan complete. Found {total_found} public GTA 6 videos/clips, downloaded {downloaded}, and generated {processed} edited output(s).",
+            message=(f"Scan complete. Found {total_found} public GTA 6 videos/clips, downloaded {downloaded}, "
+                     f"and generated {processed} edited output(s)."
+                     + (f" {_youtube_provider_message(provider_blocker)}" if provider_blocker else "")),
             cancel_requested=False,
         )
     except InterruptedError:
@@ -1823,7 +2028,10 @@ def scan_and_process(*, mutex_acquired: bool = False, manual: bool = False) -> N
         errors.append(str(exc)[:700])
         final_state = dict(status="error", message=f"SOE scan failed: {exc}")
     finally:
-        finish_scan(**final_state, found=total_found, downloaded=downloaded, processed=processed, errors=errors[-12:])
+        if short_review_counts:
+            print("[SOE] Short creator review outcomes: " + json.dumps(short_review_counts, sort_keys=True))
+        finish_scan(**final_state, found=total_found, downloaded=downloaded, processed=processed,
+                    errors=errors[-12:], short_review_diagnostics=dict(short_review_counts))
 
 
 def scheduler() -> None:

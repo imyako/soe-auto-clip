@@ -10,11 +10,27 @@ import subprocess
 import sys
 import threading
 import time
+from enum import Enum
 from functools import lru_cache
 from pathlib import Path
 from typing import Any, Callable, Iterable
 
 from soe_paths import SOURCE_ROOT
+
+
+class ShortReviewOutcome(str, Enum):
+    STANDARD_REVIEW = "standard_review"
+    BUDGET_EXHAUSTED = "budget_exhausted"
+    LOCAL_ENDPOINT_REQUIRED = "local_endpoint_required"
+    NO_TIMED_WORDS = "no_timed_words"
+    NO_MEANINGFUL_TIMED_SPAN = "no_meaningful_timed_span"
+    NO_VERIFIED_CAMERA = "no_verified_camera"
+    NO_CORROBORATING_MOUTH_MOTION = "no_corroborating_mouth_motion"
+    MODEL_DECLINED = "model_declined"
+    MODEL_UNAVAILABLE = "model_unavailable"
+    CAMERA_UNAVAILABLE = "camera_unavailable"
+    ACCEPTED = "accepted"
+    CANCELLED = "cancelled"
 
 
 class _ProcessControl(threading.local):
@@ -24,13 +40,14 @@ class _ProcessControl(threading.local):
         self.isolate_transcription = False
         self.scan_cuda_runtime_unavailable = False
         self.short_recheck_budget = 0
+        self.short_review_observer: Callable[[ShortReviewOutcome], None] | None = None
         self.progress_reporter: Callable[[str], None] | None = None
 
 
 _PROCESS_CONTROL = _ProcessControl()
 
 
-def configure_process_control(*, cancel_checker=None, process_observer=None, progress_reporter=None, isolate_transcription=False, short_recheck_budget=0) -> None:
+def configure_process_control(*, cancel_checker=None, process_observer=None, progress_reporter=None, isolate_transcription=False, short_recheck_budget=0, short_review_observer=None) -> None:
     """Bind media cancellation to this scan worker, not independent editors."""
     _PROCESS_CONTROL.cancel_checker = cancel_checker
     _PROCESS_CONTROL.process_observer = process_observer
@@ -38,6 +55,14 @@ def configure_process_control(*, cancel_checker=None, process_observer=None, pro
     _PROCESS_CONTROL.isolate_transcription = isolate_transcription
     _PROCESS_CONTROL.scan_cuda_runtime_unavailable = False
     _PROCESS_CONTROL.short_recheck_budget = max(0, min(2, short_recheck_budget))
+    _PROCESS_CONTROL.short_review_observer = short_review_observer
+
+
+def report_short_review(outcome: ShortReviewOutcome) -> None:
+    """Emit one fixed, privacy-safe code to the owning scan, when configured."""
+    observer = _PROCESS_CONTROL.short_review_observer
+    if observer is not None:
+        observer(outcome)
 
 
 def short_recheck_available() -> bool:

@@ -29,7 +29,7 @@ DEFAULT_CLIP_SECONDS = 45
 DEFAULT_CLIP_COUNT = 3
 from soe_edit_chime import existing_edits, record_committed_exports
 from soe_paths import CLIPS_ROOT, ROOT, TOOLS_ROOT
-from soe_core import short_recheck_available, take_short_recheck
+from soe_core import ShortReviewOutcome, report_short_review, short_recheck_available, take_short_recheck
 from soe_facecam import ContentRejection, NoVerifiedCreatorFacecam
 from soe_captions import (
     CAPTION_FONT_SIZE, CAPTION_MARGIN_BOTTOM, CAPTION_MARGIN_LEFT, CAPTION_MARGIN_RIGHT,
@@ -2021,27 +2021,40 @@ def short_creator_speech_recheck(
     """Recheck a real natural speech beat before rejecting for missing catchphrases."""
     from copy import deepcopy
     from soe_facecam import detect_facecam_region
-    from soe_short_recheck import camera_speech_storyboard, meaningful_speech_span
+    from soe_short_recheck import camera_speech_storyboard, meaningful_speech_spans
 
     endpoint = urlsplit(OLLAMA_URL)
-    if not short_recheck_available() or endpoint.scheme != "http" or endpoint.hostname not in {
-        "localhost", "127.0.0.1", "::1",
-    }:
-        return None
-    speech = meaningful_speech_span(words, duration)
-    if speech is None:
-        return None
-    check_process_cancelled()
-    report_process_progress("Checking visible speech in the creator camera")
-    region = detect_facecam_region(video, start_seconds=0, end_seconds=duration, allow_side_layout=True)
-    if not region:
-        return None
-    storyboard = camera_speech_storyboard(video, speech, region)
-    if storyboard is None:
-        return None
-    image, times, motion_frames = storyboard
-    if not take_short_recheck():
-        return None
+    if not short_recheck_available():
+        return report_short_review(ShortReviewOutcome.BUDGET_EXHAUSTED)
+    if endpoint.scheme != "http" or endpoint.hostname not in {"localhost", "127.0.0.1", "::1"}:
+        return report_short_review(ShortReviewOutcome.LOCAL_ENDPOINT_REQUIRED)
+    if not words:
+        return report_short_review(ShortReviewOutcome.NO_TIMED_WORDS)
+    speech_spans = list(meaningful_speech_spans(words, duration))
+    if not speech_spans:
+        return report_short_review(ShortReviewOutcome.NO_MEANINGFUL_TIMED_SPAN)
+    try:
+        check_process_cancelled()
+        report_process_progress("Checking visible speech in the creator camera")
+        region = detect_facecam_region(video, start_seconds=0, end_seconds=duration, allow_side_layout=True)
+        if not region:
+            return report_short_review(ShortReviewOutcome.NO_VERIFIED_CAMERA)
+        for speech in speech_spans:
+            check_process_cancelled()
+            storyboard = camera_speech_storyboard(video, speech, region)
+            if storyboard is not None:
+                image, times, motion_frames = storyboard
+                break
+        else:
+            return report_short_review(ShortReviewOutcome.NO_CORROBORATING_MOUTH_MOTION)
+        if not take_short_recheck():
+            return report_short_review(ShortReviewOutcome.BUDGET_EXHAUSTED)
+    except InterruptedError:
+        report_short_review(ShortReviewOutcome.CANCELLED)
+        raise
+    except Exception:
+        report_short_review(ShortReviewOutcome.CAMERA_UNAVAILABLE)
+        raise
     review_fields = {
         "creator_is_speaker": {"type": "boolean"},
         "reaction_not_game_dialogue": {"type": "boolean"},
@@ -2077,9 +2090,16 @@ def short_creator_speech_recheck(
     if OLLAMA_MODEL.split(":", 1)[0].lower() == "qwen3.5":
         request["think"] = False
     report_process_progress("Confirming exact creator speech with the local visual model")
-    envelope = _post_ollama_request(json.dumps(request).encode("utf-8"), retry_timeout=40)
-    check_process_cancelled()
-    verdict, = decode_visual_rankings(envelope, {1})
+    try:
+        envelope = _post_ollama_request(json.dumps(request).encode("utf-8"), retry_timeout=40)
+        check_process_cancelled()
+        verdict, = decode_visual_rankings(envelope, {1})
+    except InterruptedError:
+        report_short_review(ShortReviewOutcome.CANCELLED)
+        raise
+    except Exception:
+        report_short_review(ShortReviewOutcome.MODEL_UNAVAILABLE)
+        raise
     frames = verdict.get("speaker_evidence_frames")
     quote = verdict.get("quoted_speech")
     if not (
@@ -2089,13 +2109,14 @@ def short_creator_speech_recheck(
         and len(frames) <= len(times) and all(type(frame) is int and 1 <= frame <= len(times) for frame in frames)
         and len(set(frames) & motion_frames) >= 2 and isinstance(quote, str)
     ):
-        return None
+        return report_short_review(ShortReviewOutcome.MODEL_DECLINED)
     quote_tokens = re.findall(r"[^\W\d_]+", quote.casefold())
     transcript_tokens = re.findall(r"[^\W\d_]+", speech[2].casefold())
     if len(quote_tokens) < 4 or not any(
         transcript_tokens[i:i + len(quote_tokens)] == quote_tokens for i in range(len(transcript_tokens))
     ):
-        return None
+        return report_short_review(ShortReviewOutcome.MODEL_DECLINED)
+    report_short_review(ShortReviewOutcome.ACCEPTED)
     return region, verdict
 
 
@@ -2165,7 +2186,11 @@ def process_twitch_clip(
             and reaction_context.get("strong_reaction") is True
         )
         has_reaction = detected_reaction.get("strong_reaction") is True or supplied_reaction
-        recheck = None if has_reaction else short_creator_speech_recheck(video, duration, words)
+        if has_reaction:
+            report_short_review(ShortReviewOutcome.STANDARD_REVIEW)
+            recheck = None
+        else:
+            recheck = short_creator_speech_recheck(video, duration, words)
         if not has_reaction and recheck is None:
             raise RuntimeError(
                 "Rejected as gameplay/story footage: no explicit streamer reaction was confirmed."
