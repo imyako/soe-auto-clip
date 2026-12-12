@@ -427,14 +427,18 @@ def score_audio_window(profile: dict[str, Any], start: float, end: float) -> flo
     return round(min(18.0, score), 1)
 
 
-def _whisper_for_worker(factory, device: str, compute_type: str):
+def _whisper_for_worker(factory, device: str, compute_type: str, *, local_files_only=False):
     # Keyed warm reuse adapts OpenShorts' WhisperModel cache. A separate
     # thread-local slot keeps Live Monitor and the scan worker independent.
-    key = (factory, WHISPER_MODEL, device, compute_type)
+    key = (factory, WHISPER_MODEL, device, compute_type, local_files_only)
     if getattr(_WHISPER_CACHE, "key", None) == key:
         return _WHISPER_CACHE.model
-    print(f"Loading Faster-Whisper '{WHISPER_MODEL}' ({device} {compute_type}). The first run downloads the model.")
-    model = factory(WHISPER_MODEL, device=device, compute_type=compute_type)
+    if local_files_only:
+        print(f"Loading installed Faster-Whisper '{WHISPER_MODEL}' ({device} {compute_type}).")
+        model = factory(WHISPER_MODEL, device=device, compute_type=compute_type, local_files_only=True)
+    else:
+        print(f"Loading Faster-Whisper '{WHISPER_MODEL}' ({device} {compute_type}). The first run downloads the model.")
+        model = factory(WHISPER_MODEL, device=device, compute_type=compute_type)
     _WHISPER_CACHE.key = key
     _WHISPER_CACHE.model = model
     return model
@@ -473,7 +477,7 @@ def _confirmed_cuda_12_loader_failure(error: Exception) -> bool:
     )
 
 
-def _transcribe_local(audio_path: Path, *, cpu_only=False, on_cuda_runtime_unavailable=None) -> tuple[list[SpeechSegment], list[dict[str, Any]], str]:
+def _transcribe_local(audio_path: Path, *, cpu_only=False, on_cuda_runtime_unavailable=None, local_files_only=False) -> tuple[list[SpeechSegment], list[dict[str, Any]], str]:
     try:
         from faster_whisper import WhisperModel
         from faster_whisper.audio import decode_audio
@@ -540,7 +544,7 @@ def _transcribe_local(audio_path: Path, *, cpu_only=False, on_cuda_runtime_unava
     if not cpu_only and not _cuda_is_definitely_absent():
         gpu_model = None
         try:
-            gpu_model = _whisper_for_worker(WhisperModel, "cuda", "float16")
+            gpu_model = _whisper_for_worker(WhisperModel, "cuda", "float16", local_files_only=local_files_only)
             check_process_cancelled()
             return run_model(gpu_model)
         except InterruptedError:
@@ -556,7 +560,7 @@ def _transcribe_local(audio_path: Path, *, cpu_only=False, on_cuda_runtime_unava
         import gc
         gc.collect()
 
-    cpu_model = _whisper_for_worker(WhisperModel, "cpu", "int8")
+    cpu_model = _whisper_for_worker(WhisperModel, "cpu", "int8", local_files_only=local_files_only)
     try:
         check_process_cancelled()
         return run_model(cpu_model)
@@ -969,6 +973,7 @@ def build_candidate_visual_contact_sheet(
     candidates: list[Candidate],
     *,
     max_candidates: int = 12,
+    preserve_framing: bool = False,
 ) -> tuple[str, list[int]]:
     """Create a labeled visual storyboard for local multimodal editorial review.
 
@@ -987,14 +992,14 @@ def build_candidate_visual_contact_sheet(
     if not selected:
         return "", []
 
-    frame_w, frame_h = 160, 90
+    frame_w, frame_h = (160, 160) if preserve_framing else (160, 90)
     frame_gap = 7
     card_pad = 9
     label_h = 22
     card_w = card_pad * 2 + frame_w * 4 + frame_gap * 3
     card_h = card_pad * 2 + label_h + frame_h
     outer_gap = 12
-    columns = 2
+    columns = 1 if preserve_framing else 2
     rows = (len(selected) + columns - 1) // columns
     canvas = np.full(
         (outer_gap + rows * (card_h + outer_gap),
@@ -1040,17 +1045,23 @@ def build_candidate_visual_contact_sheet(
                     height, width = frame.shape[:2]
                     target_ratio = frame_w / frame_h
                     if width > 0 and height > 0:
-                        scale = max(frame_w / width, frame_h / height)
+                        fit = min if preserve_framing else max
+                        scale = fit(frame_w / width, frame_h / height)
                         resized = cv2.resize(
                             frame,
-                            (max(frame_w, int(width * scale)),
-                             max(frame_h, int(height * scale))),
+                            (max(1 if preserve_framing else frame_w, int(width * scale)),
+                             max(1 if preserve_framing else frame_h, int(height * scale))),
                             interpolation=cv2.INTER_AREA,
                         )
                         ry, rx = resized.shape[:2]
                         sx = max(0, (rx - frame_w) // 2)
                         sy = max(0, (ry - frame_h) // 2)
-                        tile = resized[sy:sy + frame_h, sx:sx + frame_w].copy()
+                        if preserve_framing:
+                            tile = np.zeros((frame_h, frame_w, 3), dtype=np.uint8)
+                            px, py = (frame_w - rx) // 2, (frame_h - ry) // 2
+                            tile[py:py + ry, px:px + rx] = resized
+                        else:
+                            tile = resized[sy:sy + frame_h, sx:sx + frame_w].copy()
                     else:
                         tile = np.zeros((frame_h, frame_w, 3), dtype=np.uint8)
                 else:
@@ -1285,8 +1296,10 @@ def ask_ollama_to_rank(
     video: Path | None = None,
     bounded_timeout: float | None = None,
     allow_montage_hint: bool = False,
+    input_profile: str = "gameplay",
 ) -> None:
     """Score candidate moments with transcript plus actual sampled video frames."""
+    irl = input_profile == "streamer_irl"
     if not candidates:
         return
     for candidate in candidates:
@@ -1300,7 +1313,10 @@ def ask_ollama_to_rank(
 
     try:
         report_process_progress("Sampling candidate video frames for visual review")
-        image_data, visual_ids = build_candidate_visual_contact_sheet(video, candidates)
+        image_data, visual_ids = (
+            build_candidate_visual_contact_sheet(video, candidates, preserve_framing=True)
+            if irl else build_candidate_visual_contact_sheet(video, candidates)
+        )
         if not image_data or not visual_ids:
             raise RuntimeError("SOE could not create a visual storyboard for candidate review.")
         candidates_by_id = {candidate.index: candidate for candidate in candidates}
@@ -1339,8 +1355,7 @@ def ask_ollama_to_rank(
             "not whether the whole clip is worth keeping. "
             if allow_montage_hint else ""
         )
-        prompt = (
-            editorial_skills + "\n\n"
+        gameplay_guidance = (
             "You are SOE's GTA VI short-form visual editor. Judge the actual video moments, "
             "not keyword matches or transcript phrasing. You receive one storyboard contact "
             "sheet: each labeled CANDIDATE card contains four chronological frames sampled "
@@ -1357,7 +1372,22 @@ def ask_ollama_to_rank(
             "generic narration, unrelated footage, and unclear moments. Never mistake an "
             "in-game face or dialogue for a creator webcam or creator reaction. Do not infer "
             "the speaker from mixed audio unless the visible facecam supports the reaction. "
-            + montage_guidance +
+            + montage_guidance
+        )
+        irl_guidance = (
+            "You are SOE's live-action creator editor. A separate webcam or gameplay is not expected. "
+            "Judge the exact candidate window from its four chronological, uncropped storyboard frames "
+            "and timestamped transcript. The source camera must visibly follow a real person speaking "
+            "or reacting. ACCEPT creator_reaction only for a distinct standalone reaction, payoff, or "
+            "interaction where the visible person and matching speech or emotion are attributable from "
+            "the sampled evidence. A prominent face or fluent speech alone is not sufficient. Reject "
+            "ordinary monologue, unrelated voice-over, uncertain speakers, gameplay or cutscenes, and "
+            "static photos or ambiguous frames. Describe the visible evidence; never name the person, "
+            "identify anyone from their appearance, or invent gameplay or dialogue. "
+        )
+        prompt = (
+            ("" if irl else editorial_skills + "\n\n")
+            + (irl_guidance if irl else gameplay_guidance) +
             "Score the full editorial story with hook clarity (16), context (12), "
             "build/tension (12), payoff (18), emotional value (10), standalone clarity "
             "(10), pacing (8), integrity (8), and evidence strength (6). "
@@ -1391,7 +1421,7 @@ def ask_ollama_to_rank(
 
         print(
             f"\nAsking local {OLLAMA_MODEL} to visually review "
-            f"{len(review_candidates)} GTA highlight candidates..."
+            f"{len(review_candidates)} {'live-action IRL' if irl else 'GTA'} highlight candidates..."
         )
         report_process_progress(f"Sending {len(review_candidates)} candidate(s) to local {OLLAMA_MODEL} for visual review")
         by_id = {candidate.index: candidate for candidate in review_candidates}
@@ -1973,7 +2003,7 @@ def build_vertical_video_filter(
     ass_name: str,
     burn_captions: bool = True,
     facecam_region: dict[str, Any] | None = None,
-    *, creator_layout: str = "inset",
+    *, creator_layout: str = "inset", input_profile: str = "gameplay",
 ) -> str:
     """Build a vertical gameplay edit with a detected streamer-camera inset.
 
@@ -1986,7 +2016,13 @@ def build_vertical_video_filter(
         "[base]scale=1080:1920:force_original_aspect_ratio=increase:flags=lanczos,"
         "crop=1080:1920,setsar=1[game]"
     )
-    if facecam_region:
+    if input_profile == "streamer_irl":
+        composed = (
+            "[0:v]scale=w='if(gte(dar,9/16),1080,max(2,trunc(1920*dar/2)*2))':"
+            "h='if(gte(dar,9/16),max(2,trunc(1080/dar/2)*2),1920)':flags=lanczos,"
+            "setsar=1,pad=1080:1920:(ow-iw)/2:(oh-ih)/2:black[composed]"
+        )
+    elif facecam_region:
         x = max(0, int(facecam_region.get("x", 0)))
         y = max(0, int(facecam_region.get("y", 0)))
         width = max(1, int(facecam_region.get("width", 1)))
@@ -2043,7 +2079,7 @@ def export_clip(
     out_dir: Path,
     facecam_region: dict[str, Any] | None = None,
     reaction_context: dict[str, Any] | None = None,
-    *, source_info: RenderSourceInfo | None = None,
+    *, source_info: RenderSourceInfo | None = None, input_profile: str = "gameplay",
 ) -> Path:
     check_process_cancelled()
     ass_name = f"clip_{index:02d}.ass"
@@ -2073,12 +2109,16 @@ def export_clip(
     if keep_sidecar:
         write_srt(words, clip.start, clip.end, srt_path)
 
+    irl = input_profile == "streamer_irl"
     creator_layout = configured_creator_layout() if facecam_region else "inset"
+    if irl and facecam_region:
+        raise ValueError("IRL exports cannot inject a gameplay camera inset.")
     filter_complex = build_vertical_video_filter(
         ass_name, burn_captions=burn_captions, facecam_region=facecam_region, creator_layout=creator_layout,
+        input_profile=input_profile,
     )
     clip_duration = max(0.1, clip.end - clip.start)
-    music_mode = configured_music_mode()
+    music_mode = "source_only" if irl else configured_music_mode()
     music_volume = configured_music_volume()
     if source_info is not None:
         source_has_audio = source_info.has_audio
@@ -2089,8 +2129,10 @@ def export_clip(
             raise
         except Exception:
             source_has_audio = False
-    music_track, music_style, music_source = resolve_music_bed(
-        clip_duration, out_dir, clip.style_tags, clip.transcript, music_mode
+    music_track, music_style, music_source = (
+        (None, "", "source_only") if irl else resolve_music_bed(
+            clip_duration, out_dir, clip.style_tags, clip.transcript, music_mode
+        )
     )
     if music_source in {"generated_original", "generated_fallback"}:
         print(f"SOE embedded an original {music_style} soundtrack ({music_source}).")
@@ -2182,13 +2224,13 @@ def export_clip(
         "source_start_seconds": round(clip.start, 3),
         "source_end_seconds": round(clip.end, 3),
         "canvas": {"width": 1080, "height": 1920, "aspect_ratio": "9:16"},
-        "layout": VERTICAL_EDIT_LAYOUT,
-        "crop_mode": ("creator_above_gameplay" if creator_layout == "streamer_stack"
+        "layout": "irl_full_source_contain" if irl else VERTICAL_EDIT_LAYOUT,
+        "crop_mode": ("contain_with_padding" if irl else "creator_above_gameplay" if creator_layout == "streamer_stack"
                       else "center_crop_with_facecam_inset" if facecam_region else "center_crop"),
         "facecam": {
             "detected": bool(facecam_region),
             "region": facecam_region,
-            "layout": ("creator_above_gameplay" if creator_layout == "streamer_stack"
+            "layout": ("source_camera_only" if irl else "creator_above_gameplay" if creator_layout == "streamer_stack"
                        else "gameplay_with_facecam_inset" if facecam_region else "gameplay_center_crop"),
         },
         "reaction_context": reaction_context or {},
