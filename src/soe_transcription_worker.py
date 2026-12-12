@@ -131,6 +131,8 @@ def transcribe_owned(audio: Path):
         check_process_cancelled()
         if runtime_status == CUDA_RUNTIME_UNAVAILABLE:
             note_scan_cuda_runtime_unavailable()
+            from soe_model_diagnostics import note_whisper_cuda_load_failure
+            note_whisper_cuda_load_failure()
         return segments, words, language
 
 

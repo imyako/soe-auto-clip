@@ -2459,6 +2459,18 @@ class Handler(BaseHTTPRequestHandler):
             state = visual_ai_setup_snapshot()
             self.send_json(200, {"setup": state, "visual_ai": inspect_visual_ai()})
             return
+        if parsed.path == "/api/model-diagnostics":
+            if not self.cache_request_is_local() or self.headers.get("X-SOE-Diagnostics") != "local":
+                self.send_json(403, {"error": "Run diagnostics in the local SOE setup view."})
+                return
+            from soe_clip_factory import VISUAL_REVIEW_CONTEXT_TOKENS
+            from soe_model_diagnostics import read_model_diagnostics
+            result = read_model_diagnostics(ROOT, local_ollama_address(), DEFAULT_VISUAL_AI_MODEL,
+                                            VISUAL_REVIEW_CONTEXT_TOKENS)
+            self.send_json(200, result) if result is not None else self.send_json(
+                503, {"error": "The local diagnostics check is busy or took too long. Try again in a moment."}
+            )
+            return
         if parsed.path == "/api/health":
             tool_paths = {
                 "yt_dlp": next((TOOLS_ROOT / name for name in (

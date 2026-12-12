@@ -23,6 +23,7 @@ from urllib.parse import urlsplit
 OLLAMA_URL = os.environ.get("SOE_OLLAMA_URL", "http://localhost:11434/api/generate")
 OLLAMA_MODEL = os.environ.get("SOE_OLLAMA_MODEL", "qwen3.5:9b")
 WHISPER_MODEL = "small"
+VISUAL_REVIEW_CONTEXT_TOKENS = 8192
 # Retain at most one warmed model per editor thread; Scan and Live do not share it.
 _WHISPER_CACHE = threading.local()
 DEFAULT_CLIP_SECONDS = 45
@@ -1269,7 +1270,7 @@ def ask_ollama_to_rank(
             "images": [image_data],
             "stream": False,
             "format": VISUAL_VERDICT_SCHEMA,
-            "options": {"temperature": 0.1, "num_ctx": 8192},
+            "options": {"temperature": 0.1, "num_ctx": VISUAL_REVIEW_CONTEXT_TOKENS},
         }
         if OLLAMA_MODEL.split(":", 1)[0].lower() == "qwen3.5":
             # This family's Ollama template supports disabling thinking. Ask
@@ -2072,7 +2073,7 @@ def short_creator_speech_recheck(
     )
     request = {
         "model": OLLAMA_MODEL, "prompt": prompt, "images": [image], "stream": False,
-        "format": schema, "options": {"temperature": 0.1, "num_ctx": 8192},
+        "format": schema, "options": {"temperature": 0.1, "num_ctx": VISUAL_REVIEW_CONTEXT_TOKENS},
     }
     if OLLAMA_MODEL.split(":", 1)[0].lower() == "qwen3.5":
         request["think"] = False
