@@ -44,6 +44,7 @@ MAX_YOUTUBE_AGE_DAYS = 30
 YT_DOWNLOAD_ROOT = ROOT / "downloads" / "YouTube"
 UPLOAD_QUEUE_DIR = ROOT / "upload_queue"
 YT_ARCHIVE_FILE = REVIEW_DIR / "youtube_download_archive.json"
+CACHE_CLEANUP_SETTINGS = REVIEW_DIR / "download_cache_cleanup.json"
 TWITCH_CLIP_ARCHIVE_FILE = REVIEW_DIR / "twitch_public_clip_archive.json"
 YT_DISCOVERY_QUERIES = [
     "GTA 6 streamer reactions facecam",
@@ -2074,6 +2075,19 @@ class Handler(BaseHTTPRequestHandler):
             raise ValueError("Invalid request.")
         return data
 
+    def cache_request_is_local(self, *, confirm: bool = False) -> bool:
+        local_host = f"127.0.0.1:{PORT}"
+        local_origin = f"http://{local_host}"
+        if (self.headers.get("Host") != local_host
+                or self.headers.get("Origin") not in {None, local_origin}
+                or self.headers.get("Sec-Fetch-Site") in {"cross-site", "same-site"}):
+            return False
+        return not confirm or (
+            self.headers.get("Origin") == local_origin
+            and self.headers.get("X-SOE-Cleanup-Intent") == "confirmed"
+            and self.headers.get_content_type() == "application/json"
+        )
+
     def do_GET(self) -> None:
         parsed = urllib.parse.urlparse(self.path)
         if parsed.path == "/":
@@ -2199,6 +2213,18 @@ class Handler(BaseHTTPRequestHandler):
                     })
             self.send_json(200, {"jobs": jobs, "count": len(jobs)})
             return
+        if parsed.path == "/api/storage/download-cache":
+            if not self.cache_request_is_local():
+                self.send_json(403, {"error": "Open Storage in the local SOE app."})
+                return
+            from soe_download_cache import automatic_enabled, inventory
+            result = inventory(YT_DOWNLOAD_ROOT, load_youtube_archive())
+            result["auto_cleanup_enabled"] = automatic_enabled(CACHE_CLEANUP_SETTINGS)
+            with LIVE_SESSION_LOCK:
+                if cache_cleanup_busy():
+                    result.update(blocked=True, plan_token=None)
+            self.send_json(200, result)
+            return
         if parsed.path == "/api/updates/check":
             # A hostile Host is not allowed to read an install confirmation ticket.
             local_origin = f"http://127.0.0.1:{PORT}"
@@ -2233,6 +2259,15 @@ class Handler(BaseHTTPRequestHandler):
             with UPDATE_LOCK:
                 update_status = dict(UPDATE_STATUS)
             self.send_json(200, update_status)
+            return
+        if parsed.path == "/api/live/tracker":
+            from soe_live_tracker import snapshot_live_tracker
+
+            scope = urllib.parse.parse_qs(parsed.query, keep_blank_values=True).get("scope", ["gta"])[0]
+            if scope not in {"gta", "all"}:
+                self.send_json(400, {"error": "Choose GTA VI or All Twitch for the live tracker."})
+                return
+            self.send_json(200, snapshot_live_tracker(scope))
             return
         if parsed.path == "/api/live":
             with LIVE_SESSION_LOCK:
@@ -2608,6 +2643,45 @@ class Handler(BaseHTTPRequestHandler):
                 self.send_json(202, {"ok": True, "message": "Retrying the same request with the original Idempotency-Key."})
             except Exception as exc:
                 self.send_json(400, {"error": str(exc)[:500]})
+            return
+        if path == "/api/storage/download-cache/automatic":
+            if not self.cache_request_is_local(confirm=True):
+                self.send_json(403, {"error": "Change automatic cleanup only in the local SOE app."})
+                return
+            enabled = data.get("enabled")
+            if (set(data) != {"confirm", "enabled"} or type(enabled) is not bool
+                    or data.get("confirm") is not enabled):
+                self.send_json(400, {"error": "Explicitly confirm enabling automatic cleanup."})
+                return
+            from soe_download_cache import save_automatic
+            try:
+                with SCAN_CONTROL_LOCK:
+                    save_automatic(CACHE_CLEANUP_SETTINGS, enabled)
+            except OSError:
+                self.send_json(500, {"error": "Could not save automatic cleanup settings."})
+                return
+            self.send_json(200, {"ok": True, "auto_cleanup_enabled": enabled})
+            return
+        if path == "/api/storage/download-cache":
+            if not self.cache_request_is_local(confirm=True):
+                self.send_json(403, {"error": "Confirm cleanup in the local SOE app."})
+                return
+            token = data.get("plan_token")
+            if (set(data) != {"confirm", "plan_token"} or data.get("confirm") is not True
+                    or not isinstance(token, str) or not re.fullmatch(r"[0-9a-f]{64}", token)):
+                self.send_json(400, {"error": "Review and confirm a cleanup plan first."})
+                return
+            from soe_download_cache import clean
+            with SCAN_CONTROL_LOCK, LIVE_SESSION_LOCK:
+                if cache_cleanup_busy():
+                    status, result = 409, {"error": "Wait for SOE to finish scans, live work, and updates before cleanup."}
+                else:
+                    try:
+                        result = clean(YT_DOWNLOAD_ROOT, load_youtube_archive(), token)
+                        status = 200 if result["ok"] else 409
+                    except (OSError, ValueError):
+                        status, result = 409, {"error": "The cleanup plan changed or is unavailable. Review storage again."}
+            self.send_json(status, result)
             return
         if path == "/api/updates/install":
             if (self.headers.get("Host") != f"127.0.0.1:{PORT}" or
@@ -3079,6 +3153,48 @@ class Handler(BaseHTTPRequestHandler):
         self.send_error(404, "Not found")
 
 
+def cache_cleanup_busy() -> bool:
+    """Check active work while holding LIVE_SESSION_LOCK."""
+    return (
+        SCAN_MUTEX.locked() or APP_SHUTTING_DOWN.is_set() or UPDATE_IN_PROGRESS.is_set()
+        or (LIVE_SESSION is not None and (LIVE_SESSION.is_active() or LIVE_SESSION.is_finishing_clips()))
+    )
+
+
+def automatic_cache_maintenance() -> dict[str, Any] | None:
+    """Return None when busy/disabled and don't touch the cache while off."""
+    from soe_download_cache import AUTO_BATCH, automatic_enabled, clean, inventory
+    with SCAN_CONTROL_LOCK, LIVE_SESSION_LOCK:
+        if cache_cleanup_busy() or not automatic_enabled(CACHE_CLEANUP_SETTINGS):
+            return None
+        archive = load_youtube_archive()
+        plan = inventory(YT_DOWNLOAD_ROOT, archive, limit=AUTO_BATCH)
+        token = plan["plan_token"]
+        if not token:
+            return {"ok": not plan["blocked"], "removed_files": 0, "removed_bytes": 0}
+        try:
+            return clean(YT_DOWNLOAD_ROOT, archive, token, limit=AUTO_BATCH)
+        except (OSError, ValueError):
+            return {"ok": False, "removed_files": 0, "removed_bytes": 0}
+
+
+def automatic_cache_scheduler() -> None:
+    # Never delete at startup. Opted-in devices try once per day, deferring
+    # idle work on busy devices without delaying a scan or live monitor.
+    next_run = time.monotonic()
+    while not APP_SHUTTING_DOWN.wait(timeout=15 * 60):
+        now = time.monotonic()
+        if now < next_run:
+            continue
+        result = automatic_cache_maintenance()
+        if result is not None:
+            next_run = now + 24 * 60 * 60
+            if result["removed_files"] or not result["ok"]:
+                print(f"SOE automatic download cleanup: removed {result['removed_files']} "
+                      f"completed file(s), {result['removed_bytes']} byte(s); "
+                      f"{'complete' if result['ok'] else 'stopped safely'}.")
+
+
 def shutdown_local_activity(scan_timeout: float = 2.0) -> None:
     """Stop owned work when the desktop window closes; never wait on an edit indefinitely."""
     APP_SHUTTING_DOWN.set()
@@ -3163,6 +3279,7 @@ def main() -> None:
             return
 
         threading.Thread(target=scheduler, daemon=True).start()
+        threading.Thread(target=automatic_cache_scheduler, daemon=True, name="SOE-cache-cleanup").start()
         threading.Thread(target=youtube_upload_worker_main, daemon=True, name="SOE-YouTube-upload").start()
         threading.Thread(target=youtube_analytics_worker_main, daemon=True, name="SOE-YouTube-analytics").start()
         # Render the dashboard inside a native desktop window instead of a browser tab.

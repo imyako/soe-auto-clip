@@ -43,6 +43,21 @@ not sign into a publishing provider or post media just to verify this flow.
 2. Restart SOE. It must not open Google automatically.
 3. Click Connect saved Google account only when ready to authorize or re-authorize YouTube.
 
+## Twitch Live Tracker
+
+Open Live Monitor and try both GTA VI and All Twitch. The tracker shows public
+streams ranked by current viewer count and links to the channel’s public clips.
+It uses a Twitch developer app: set `SOE_TWITCH_APP_CLIENT_ID` and
+`SOE_TWITCH_APP_ACCESS_TOKEN` only in the environment that starts SOE. [Create an
+app access token](https://dev.twitch.tv/docs/authentication/getting-tokens-oauth/#client-credentials-grant-flow)
+from your own private developer app; never commit a token or a client secret.
+The tracker does not connect a viewer account, record, or publish.
+
+Verify that a missing token shows setup guidance without interrupting manual
+clip discovery. Selecting a channel must only fill the address, and must clear
+any previous permission confirmation. Check that a throttled snapshot shows
+when its viewer counts were checked instead of passing them off as current.
+
 ## Live Twitch monitor
 
 1. Start it only on a channel you own or have permission to record.
@@ -58,6 +73,20 @@ not sign into a publishing provider or post media just to verify this flow.
 4. Send one approved clip and verify the request ID, platforms, and status. For an uncertain response, check provider status before retrying; retries must retain the same Idempotency-Key.
 
 Upload-Post delivery cannot be live-tested until the owner connects an account and an API key. SOE does not ship shared credentials.
+
+## Download cache cleanup
+
+In Settings → Download Cache, verify automatic cleanup is off in a fresh
+profile. Start with a disposable test cache. The preview must list only
+unchanged SOE YouTube copies at least 14 days old that have a successful edit
+in SOE's archive. Originals, exports, downloads waiting for a retry, and
+Twitch downloads are not eligible. Decline the first confirmation and check
+that nothing changed. Confirm only in the disposable profile. A scan or
+changed file must block the current plan and require a fresh preview.
+
+Opt in separately to let SOE clean a limited batch while idle. Turning that
+setting on must not start an immediate cleanup. Turn it off to stop future
+passes. This setting is independent of automatic uploading.
 
 ## Scan and edit performance
 

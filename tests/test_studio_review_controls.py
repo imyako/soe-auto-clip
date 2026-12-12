@@ -26,6 +26,7 @@ class StudioReviewControlsTests(unittest.TestCase):
           if(!elements.has(id)){
             elements.set(id,{id,textContent:"",value:"",hidden:false,disabled:false,
               dataset:{},querySelectorAll:()=>[],setAttribute:(key,value)=>{attrs[key]=value},
+              addEventListener(){},removeEventListener(){},
               classList:{toggle(){},add(){},remove(){}}});
           }
           return elements.get(id);
@@ -94,6 +95,11 @@ class StudioReviewControlsTests(unittest.TestCase):
           rejectFeedback=false;
           await feedback();
           assert.match(el("studioReviewStatus").textContent,/Saved reject feedback/);
+          assert.equal(box.toasts.at(-1),"Saved reject feedback.");
+          assert.deepEqual(box.advanceLog,[]);
+          vm.runInContext('outputRecords.set("next",{style_tags:["reaction"]});',box);
+          await feedback();
+          assert.match(box.toasts.at(-1),/moving to the next clip/);
           assert.deepEqual(box.advanceLog,["clip"]);
           const replies=[];
           box.fetch=(url)=>{assert.equal(url,"/api/status");return new Promise(resolve=>replies.push(resolve));};
