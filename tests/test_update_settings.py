@@ -104,6 +104,28 @@ class InstallerTests(unittest.TestCase):
             ):
                 updates.run_confirmed_installer(candidate, root, root)
 
+    def test_download_reports_only_staged_bytes_and_verifies_before_launch(self):
+        target = updates.candidate_from_release(release("soe-build-494"), updates.Installed("stable", "soe-build-493"))
+        payload = b"a" * (256 * 1024) + b"b" * 17
+        sidecar = f"{hashlib.sha256(payload).hexdigest()}  SOE-Setup.exe".encode()
+        for known_size in (True, False):
+            with self.subTest(known_size=known_size), tempfile.TemporaryDirectory() as folder:
+                root = Path(folder)
+                response = MemoryResponse(payload)
+                response.headers = {"Content-Length": str(len(payload))} if known_size else {}
+                seen = []
+                with patch.object(updates, "open_official", side_effect=[MemoryResponse(sidecar), response]), patch.object(
+                    updates.subprocess, "run", side_effect=lambda *a, **k: placement(root, "soe-build-494")
+                ):
+                    updates.run_confirmed_installer(target, root, root,
+                        progress=lambda state, got, total: seen.append((state, got, total)),
+                        before_launch=lambda: seen.append(("launch",)))
+                total = len(payload) if known_size else None
+                self.assertEqual(seen, [
+                    ("preparing", 0, None), ("downloading", 0, total), ("downloading", 256 * 1024, total),
+                    ("downloading", len(payload), total), ("verifying", len(payload), total), ("launch",),
+                ])
+
     def test_start_menu_only_launches_app_no_update(self):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
@@ -140,6 +162,41 @@ class UpdateApiTests(unittest.TestCase):
                 return response.status, json.load(response)
         except urllib.error.HTTPError as error:
             return error.code, json.load(error)
+
+    def test_worker_status_tracks_bytes_and_terminal_error_without_stale_values(self):
+        installed = updates.Installed("stable", "soe-build-493")
+        candidate = updates.candidate_from_release(release("soe-build-494"), installed)
+        arrived = threading.Event()
+        proceed = threading.Event()
+        def download(*args, progress, before_launch):
+            progress("downloading", 0, 100)
+            arrived.set()
+            proceed.wait(timeout=3)
+            progress("verifying", 100, 100)
+            raise updates.UpdateError("Test checksum failed")
+
+        self.addCleanup(backend.UPDATE_STATUS.update, state="idle", message="No update installation has started.",
+                        downloaded_bytes=0, total_bytes=None)
+        with patch.object(backend, "PORT", self.port), patch.object(backend, "can_install_update", return_value=True), patch.object(
+            updates, "check_for_update", return_value=(installed, candidate)
+        ), patch.object(updates, "run_confirmed_installer", side_effect=download):
+            try:
+                code, result = self.request("/api/updates/check")
+                self.assertEqual(code, 200)
+                code, _ = self.request("/api/updates/install", {"token": result["install_token"], "confirm": True})
+                self.assertEqual(code, 202)
+                self.assertTrue(arrived.wait(timeout=3))
+                code, status = self.request("/api/updates/status")
+                self.assertEqual(code, 200)
+                self.assertEqual((status["state"], status["downloaded_bytes"], status["total_bytes"]), ("downloading", 0, 100))
+            finally:
+                proceed.set()
+            for _ in range(30):
+                _, status = self.request("/api/updates/status")
+                if status["state"] == "error":
+                    break
+                threading.Event().wait(.02)
+            self.assertEqual((status["state"], status["message"]), ("error", "Test checksum failed"))
 
     def test_check_never_installs_and_foreign_or_busy_confirm_is_denied(self):
         installed = updates.Installed("stable","soe-build-493")

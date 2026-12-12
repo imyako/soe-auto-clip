@@ -418,6 +418,12 @@ body[data-workspace-view="studio"] .hero .scan-state{font-size:9px;}
 .dashboard-phase::before{content:"";width:5px;height:5px;border-radius:50%;background:#ac85df}
 .dashboard-scan-status[data-active="true"] .dashboard-phase{border-color:#7353ad;color:#efd9ff}
 .dashboard-scan-status[data-active="true"] .dashboard-phase::before{background:#c697ff;box-shadow:0 0 7px #bb7affcc}
+.dashboard-scan-steps{list-style:none;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px;padding:0;margin:7px 0 5px}
+.dashboard-scan-steps li{display:flex;align-items:center;justify-content:center;gap:4px;min-width:0;min-height:22px;padding:2px 3px;border:1px solid var(--theme-line,#443653);border-radius:5px;background:var(--theme-field,#15111f);color:var(--theme-muted,#c0b0d1);font-size:10px;text-align:center}
+.dashboard-scan-steps li[aria-current="step"]{border-color:var(--theme-edge,#ab79ee);background:var(--theme-raised,#322348);color:var(--theme-ink,#f5e8ff);font-weight:780;box-shadow:inset 0 -2px var(--theme-focus,#bd94f6)}
+.dashboard-scan-steps li span{font-variant-numeric:tabular-nums}
+.dashboard-scan-steps li span:empty{display:none}
+@media(max-width:400px){.dashboard-scan-steps{gap:3px}.dashboard-scan-steps li{gap:2px;font-size:9px}}
 .dashboard-phase-meta{margin:4px 0 0;font-size:9px;color:#b1a2bf}
 .dashboard-phase-meta[hidden]{display:none}
 .dashboard-quick-tools{display:block}
@@ -479,7 +485,7 @@ body[data-workspace-view="dashboard"] .hero p{font-size:12px;line-height:1.4;mar
 .dashboard-scan-block .hero-actions .actionrow{margin:0;display:flex;flex-wrap:nowrap;gap:6px}
 .dashboard-scan-block #scan{min-height:40px;flex:1;font-size:13px;font-weight:800;background:linear-gradient(100deg,color-mix(in srgb,var(--soe-accent) 80%,#8a45ed),#6d39b8);border-color:#be8cff;color:#fcf7ff;box-shadow:0 4px 20px #8a4bd13b}
 .dashboard-scan-block #scan:not(:disabled):hover{filter:brightness(1.12)}
-.dashboard-scan-block #cancel{min-height:41px;padding-inline:12px}
+.dashboard-scan-block #cancel{min-height:41px;min-inline-size:10em;padding-inline:9px}
 .dashboard-scan-block .scan-state{display:none}
 .cache-auto{display:flex;align-items:center;justify-content:space-between;gap:8px 16px;flex-wrap:wrap;border-top:1px solid #443354;padding-top:11px;margin-top:12px}
 .cache-auto[hidden]{display:none}
@@ -683,6 +689,15 @@ body[data-workspace-view="dashboard"] .hero p{font-size:12px;line-height:1.4;mar
 @keyframes soe-custom-scan-beacon{0%,100%{box-shadow:0 0 0 0 transparent}50%{box-shadow:0 0 0 4px var(--theme-halo)}}
 [data-soe-theme="custom"] .dashboard-scan-status[data-active="true"] .dashboard-phase::before{animation-name:soe-custom-scan-beacon}
 </style>
+<style id="soe-update-transfer">
+.update-transfer{padding:10px 12px;margin:8px 0;border:1px solid var(--line);border-radius:10px;background:var(--panel)}
+.update-transfer[hidden]{display:none}
+.update-transfer-heading{display:flex;justify-content:space-between;gap:5px 12px;flex-wrap:wrap;font-size:13px}
+#updateTransferDetail{font-variant-numeric:tabular-nums}
+#updateTransferBar{display:block;width:100%;height:12px;margin-top:8px;accent-color:var(--theme-focus,var(--soe-accent))}
+#updateTransferBar[hidden]{display:none}
+@media(prefers-reduced-motion:reduce){#updateTransferBar:indeterminate{appearance:none;border:0;background:var(--line);border-radius:6px}#updateTransferBar:indeterminate::-webkit-progress-value,#updateTransferBar:indeterminate::-webkit-progress-bar{animation:none;background:var(--line);border-radius:6px}}
+</style>
 </head><body>
 <header><div class="brand"><img class="logo" src="/brand.svg?v=20261211" alt="SOE Stream Optimization Engine logo"><div>SOE <span style="color:var(--theme-link,#b48aff)">STREAM OPTIMIZATION ENGINE</span><div class="sub">RESEARCH · DISCOVER · EDIT · PUBLISH · LEARN</div></div></div><span id="conn" class="badge">Twitch · Public source ready</span></header>
 <div id="soeToast" class="soe-toast" role="status" aria-live="polite"></div>
@@ -714,7 +729,7 @@ body[data-workspace-view="dashboard"] .hero p{font-size:12px;line-height:1.4;mar
   <div class="hero">
    <div class="dashboard-hero-brand" aria-hidden="true"><img src="/brand.svg?v=20261212" alt=""><div><strong>SOE</strong><small>A YAKO PRODUCT</small></div></div>
    <div class="hero-copy"><div class="hero-kicker" id="viewKicker">SOE WORKSPACE / 01</div><h1 id="viewTitle">Editor Studio</h1><p id="viewDescription">Review finished edits and inspect AI decisions. Scanning starts only when you press Scan.</p></div>
-   <div id="defaultScanMount"><div id="soeScanControls" class="hero-actions"><div class="scan-state"><span class="scan-state-dot"></span><span id="studioScanState">Manual scan mode</span></div><div class="actionrow"><button class="primary" id="scan" onclick="scan()">⌕&nbsp; Scan for moments</button><button id="cancel" onclick="cancelScan()" disabled>Cancel</button></div></div></div>
+   <div id="defaultScanMount"><div id="soeScanControls" class="hero-actions"><div class="scan-state"><span class="scan-state-dot"></span><span id="studioScanState">Manual scan mode</span></div><div class="actionrow"><button class="primary" id="scan" onclick="scan()">⌕&nbsp; Scan for moments</button><button id="cancel" onclick="cancelScan()" disabled>Stop scan</button></div></div></div>
   </div>
   <div class="grid" id="workspaceGrid">
 <section class="panel wide" id="dashboardPanel" data-view="dashboard" aria-label="Dashboard">
@@ -730,6 +745,12 @@ body[data-workspace-view="dashboard"] .hero p{font-size:12px;line-height:1.4;mar
    <div class="dashboard-scan-button-row dashboard-scan-block"><div id="dashboardScanMount"></div></div>
    <div class="dashboard-scan-status" id="dashScanStatus">
     <div class="dashboard-scan-status-heading"><span>Scan status</span><span class="dashboard-phase" id="dashScanPhase">Checking</span></div>
+    <ol class="dashboard-scan-steps" id="dashScanSteps" aria-label="Current scan activity; sources can revisit a stage">
+     <li data-scan-step="discover">Discover</li>
+     <li data-scan-step="download">Download</li>
+     <li data-scan-step="review" title="SOE checks and edits candidate sources">Review</li>
+     <li data-scan-step="export">Export</li>
+    </ol>
     <p class="dashboard-live" id="dashScanMessage" role="status">Checking local scan status…</p>
     <p class="dashboard-phase-meta" id="dashScanPhaseMeta" hidden></p>
     <div class="dashboard-scan-next" id="dashScanNext" hidden><span id="dashScanNextText"></span><button type="button" class="studio-scan-link" id="dashScanNextAction" onclick="setActiveView('discover');el('scoutingPanel').querySelector('h2').focus()">Scan details ↗</button></div>
@@ -1004,7 +1025,11 @@ body[data-workspace-view="dashboard"] .hero p{font-size:12px;line-height:1.4;mar
  <h2>Updates &amp; appearance</h2>
  <div class="muted">Check for new builds, keep previous releases available for rollback, and personalize the whole SOE workspace. Your accent updates surfaces, navigation and buttons in every view.</div>
  <div class="actionrow"><label for="accentColor" class="muted">Accent color</label><input id="accentColor" type="color" value="#a66bff" style="width:52px;min-width:52px;height:36px;padding:3px" oninput="previewAccentColor(this.value)"><button type="button" onclick="saveAccentColor()">Save accent color</button><button type="button" onclick="resetAccentColor()">Reset to SOE violet</button><button id="updateCheckButton" onclick="checkUpdates()">Check for updates</button></div>
- <div id="updateCheckResult" class="status">Update check has not run yet.</div>
+ <div id="updateCheckResult" class="status" role="status" aria-live="polite">Update check has not run yet.</div>
+ <section id="updateTransfer" class="update-transfer" aria-label="Update progress" hidden>
+  <div class="update-transfer-heading"><strong id="updateTransferTitle">Downloading update</strong><span id="updateTransferDetail"></span></div>
+  <progress id="updateTransferBar" max="100" aria-labelledby="updateTransferTitle" aria-describedby="updateTransferDetail" hidden></progress>
+ </section>
  <div class="actionrow"><button class="primary" id="installUpdateButton" onclick="installCheckedUpdate()" hidden>Download and install</button><a id="updateReleaseLink" href="https://github.com/imyako/soe-auto-clip/releases" target="_blank" rel="noopener noreferrer">View releases ↗</a></div>
  <div class="small">Windows opens the normal Setup wizard only after you confirm a checked update. macOS updates are installed manually from the matching release ZIP.</div>
 </section>
@@ -1086,7 +1111,7 @@ function setActiveView(view){
  updateStudioScanSummary();
  el("viewKicker").textContent=meta[0];el("viewTitle").textContent=meta[1];el("viewDescription").textContent=meta[2];
  if(selected==="live")loadLiveTracker();
- if(selected==="settings")loadDownloadCache();
+ if(selected==="settings"){loadDownloadCache();resumeUpdateProgress();}
 }
 function initWorkspaceNavigation(){
  document.querySelectorAll("[data-view-button]").forEach(button=>button.addEventListener("click",()=>setActiveView(button.dataset.viewButton)));
@@ -1601,34 +1626,37 @@ async function stopLiveMonitor(){
  }catch(e){el("liveStatus").textContent="Could not stop live capture: "+e.message}
  finally{button.textContent="Stop monitor";await refreshLiveMonitor()}
 }
+let scanStopSending=false,scanStopAccepted=false;
+function updateScanButtons(status){
+ const active=isStudioScanActive(status);
+ const stopping=status==="cancelling"||scanStopAccepted;
+ const stop=el("cancel"),start=el("scan");
+ stop.disabled=!active||stopping||scanStopSending;
+ stop.textContent=stopping?"Stop requested":scanStopSending?"Sending…":"Stop scan";
+ start.disabled=active||scanStopSending||stopping;
+ if(!start.disabled)start.textContent="Scan for moments";
+}
 async function cancelScan(){
- el("cancel").disabled=true;el("cancel").textContent="Stopping scan…";el("scan").disabled=true;
- let stopped=false;
+ if(scanStopSending||scanStopAccepted||el("cancel").disabled)return;
+ scanStopSending=true;
+ updateScanButtons(studioScanState.status);
  try{
   const r=await fetch("/api/cancel",{method:"POST",headers:{"Content-Type":"application/json"},body:"{}"});
-  const d=await r.json();if(!r.ok)throw new Error(d.error||"Cancel request failed");
-  el("status").textContent=d.message||"Stopping the active scan…";
-  for(let attempt=0;attempt<30;attempt++){
-   const statusResponse=await fetch("/api/status",{cache:"no-store"});
-   const statusData=await statusResponse.json();
-   const state=statusData.state||{};
-   if(!statusResponse.ok)throw new Error("Could not confirm scan status after cancellation.");
-   if(!["starting","running","searching","downloading","processing","cancelling"].includes(state.status)){
-    stopped=true;
-    break;
-   }
-   await new Promise(resolve=>setTimeout(resolve,100));
+  const d=await r.json();
+  if(!r.ok)throw new Error(d.error||"Stop request failed.");
+  if(d.cancel_requested===true&&isStudioScanActive(studioScanState.status)){
+   scanStopAccepted=true;
+   updateStudioScanSummary();
+   el("status").textContent=d.message||"Stop requested. Waiting for the scan worker to stop.";
+  }else if(d.cancelled===false){
+   el("status").textContent=d.message||"No scan is running.";
   }
-  if(!stopped){
-   el("status").textContent="Cancel was sent to the active process. SOE is confirming final cleanup; completed clips and downloads remain saved.";
-  }
- }catch(e){el("status").textContent="Could not confirm cancellation: "+e.message}
- finally{
-  el("cancel").textContent="Cancel scan";
+ }catch(e){
+  showToast("Could not confirm the stop request: "+e.message,"error");
+ }finally{
+  scanStopSending=false;
+  updateScanButtons(studioScanState.status);
   await refreshStatus();
-  if(!stopped){
-   el("status").textContent="Cancel signal sent. SOE will keep the scan locked until the worker confirms it has stopped; no duplicate scan will start.";
-  }
  }
 }
 
@@ -1795,11 +1823,9 @@ async function refreshStatus(){
   const discoverySummary=Object.keys(discovery).length ? "\nYouTube discovery: "+(discovery.queries||0)+" successful queries, "+(discovery.failed_queries||0)+" failed · "+(discovery.entries_seen||0)+" raw entries · "+(discovery.accepted||0)+" eligible GTA VI candidates · "+(discovery.invalid_id||0)+" invalid IDs · "+(discovery.duration_filtered||0)+" duration-filtered · "+(discovery.title_filtered||0)+" title-filtered · "+(discovery.stale_filtered||0)+" older than 30 days · "+(discovery.missing_date_filtered||0)+" without upload dates." : "";
   el("status").textContent=`${s.state.message}\n\nPublic videos/clips found: ${s.state.found||0}\nDownloaded: ${s.state.downloaded||0}\nEdited: ${s.state.processed||0}${discoverySummary}\nTwitch: public clips enabled · no account login required\nLast updated: ${s.state.updated_at?new Date(s.state.updated_at).toLocaleString():"—"}${s.state.errors?.length?"\n\nNotes:\n"+s.state.errors.join("\n"):""}`;
   studioScanState=s.state;
-  const activeScan=isStudioScanActive(s.state.status);
+  if(!isStudioScanActive(s.state.status))scanStopAccepted=false;
   updateStudioScanSummary();
-  el("scan").disabled=activeScan;
-  el("cancel").disabled=!activeScan||s.state.status==="cancelling";
-  if(!activeScan)el("scan").textContent="Scan for moments";
+  updateScanButtons(s.state.status);
   await loadClips();await loadOutputs();
  }catch(e){
   if(request>=lastScanStatusApplied){
@@ -1812,6 +1838,7 @@ async function refreshStatus(){
    el("dashScanStatus").dataset.result="";
    el("dashScanMessage").textContent="Could not read the local scan status.";
    el("dashScanNext").hidden=true;
+   renderDashboardScanSteps({},false);
   }
  }
 }
@@ -1841,12 +1868,27 @@ function formatStudioTime(value){
 function isStudioScanActive(status){
  return ["starting","running","searching","downloading","processing","cancelling"].includes(status);
 }
+function renderDashboardScanSteps(state,stopping){
+ const exporting=state.status==="processing"&&/^Rendering (?:the )?verified clip\b/.test(String(state.message||""));
+ const stage=stopping?"":exporting?"export":({running:"discover",searching:"discover",downloading:"download",processing:"review"})[state.status];
+ el("dashScanSteps").querySelectorAll("[data-scan-step]").forEach(step=>{
+  if(step.dataset.scanStep===stage){
+   if(!step.hasAttribute("aria-current"))step.setAttribute("aria-current","step");
+  }else step.removeAttribute("aria-current");
+ });
+}
 function dashboardScanPresentation(state,active){
+ if(state.status==="cancelling"||scanStopAccepted)return {
+  title:"Stop requested",summary:"Waiting for the current step to stop.",
+  next:"Scan stays locked until the worker confirms it has stopped.",action:false
+ };
+ if(state.status==="cancelled")return {
+  title:"Scan stopped",summary:state.message||"The scan has stopped.",
+  next:"You can start a new scan.",action:false
+ };
  if(active)return {
-  title:state.status==="cancelling"?"Stopping the scan":"Scan in progress",
-  summary:state.message||"Waiting for a scan update…",
-  next:state.status==="cancelling"?"Waiting for the worker to stop.":"Still working. New exports appear here when ready.",
-  action:false
+  title:"Scan in progress",summary:state.message||"Waiting for a scan update…",
+  next:"Still working. Finished exports appear here when ready.",action:false
  };
  if(state.status!=="complete"||state.processed==null||Number(state.processed)!==0)return null;
  const notes=(Array.isArray(state.errors)?state.errors:[]).filter(entry=>typeof entry==="string").map(entry=>entry.trim()).filter(Boolean);
@@ -1861,6 +1903,7 @@ function dashboardScanPresentation(state,active){
 function updateStudioScanSummary(){
  const state=studioScanState;
  const active=isStudioScanActive(state.status);
+ const stopping=state.status==="cancelling"||scanStopAccepted;
  const mode=state.auto_scan_enabled?"Scheduled scans enabled":"Manual scan mode";
  const detail=active ? (state.message||"Scanning…") :
   state.status==="cancelled" ? "Last scan cancelled. You can scan again." :
@@ -1869,17 +1912,17 @@ function updateStudioScanSummary(){
   Number(state.found)>0 ? Number(state.found)+" found in the last scan; no edits exported." :
   state.status && state.status!=="idle" ? (state.message||"No eligible clips found in the last scan.") :
   "Start a scan when you’re ready.";
- el("studioScanState").textContent=active?(state.status==="cancelling"?"Stopping scan":"Scan active"):mode;
+ el("studioScanState").textContent=active?(stopping?"Stop requested":"Scan active"):mode;
  const summary=el("studioScanSummary");
  const summaryText=active||(state.status&&state.status!=="idle")?detail:"Newest exports first";
  if(summary.textContent!==summaryText)summary.textContent=summaryText;
  summary.title=summaryText;
  const presentation=dashboardScanPresentation(state,active);
  const dashboard=document.body.dataset.workspaceView==="dashboard";
- el("studioEmptyTitle").textContent=dashboard&&presentation?presentation.title:"No export selected";
+ el("studioEmptyTitle").textContent=dashboard&&presentation&&!active&&state.status!=="cancelled"?presentation.title:"No export selected";
  el("studioEmptyMessage").textContent=dashboard&&presentation
-  ?active?"There’s no finished export to review yet.": "Review opens when a finished export is available."
-  :detail;
+  ?Number(state.processed)>0?"Waiting for a finished export to appear in the library.":"There’s no finished export to review yet."
+  :dashboard&&Number(state.processed)>0?"Waiting for a finished export to appear in the library.":detail;
  function setDashboardText(id,value){
   const node=el(id);if(node.textContent!==value)node.textContent=value;
  }
@@ -1888,9 +1931,10 @@ function updateStudioScanSummary(){
    const count=Number(value??0);setDashboardText(id,Number.isFinite(count)?String(count):"—");
   }
   setDashboardText("dashScanMode",mode);
-  const currentPhase={idle:"Ready",starting:"Starting",running:"Scouting",searching:"Searching",downloading:"Downloading",processing:"Editing",cancelling:"Stopping",cancelled:"Cancelled",complete:"Complete",error:"Needs attention"}[state.status]||"Checking";
+  const currentPhase={idle:"Ready",starting:"Starting",running:"Scouting",searching:"Searching",downloading:"Downloading",processing:"Editing",cancelling:"Stop requested",cancelled:"Stopped",complete:"Complete",error:"Needs attention"}[state.status]||"Checking";
   const zero=state.status==="complete"&&state.processed!=null&&Number(state.processed)===0;
-  setDashboardText("dashScanPhase",zero?"No exports":currentPhase);
+  setDashboardText("dashScanPhase",stopping?"Stop requested":zero?"No exports":currentPhase);
+  renderDashboardScanSteps(state,stopping);
   el("dashScanStatus").dataset.result=zero?"empty":"";
   el("dashScanNext").hidden=!presentation?.next;
   el("dashScanNextAction").hidden=!presentation?.action;
@@ -1901,7 +1945,7 @@ function updateStudioScanSummary(){
   if(state.updated_at)setDashboardText("dashScanPhaseMeta","Last report · "+new Date(state.updated_at).toLocaleTimeString());
   const issue=!active&&state.status!=="idle"&&!Number(state.processed)&&Array.isArray(state.errors)?String(state.errors[0]||"").trim():"";
   setDashboardText("dashScanMessage",presentation?.summary||(issue?detail+" "+issue.slice(0,170):detail));
-  setDashboardText("dashLocalStatus",active?"Local scan active":"Local scan service online");
+  setDashboardText("dashLocalStatus",stopping?"Waiting for scan to stop":active?"Local scan active":"Local scan service online");
   el("dashLocalStatus").dataset.ready="true";
   setDashboardText("dashUpdateTime",state.updated_at?"Updated "+new Date(state.updated_at).toLocaleTimeString():"Awaiting first scan update");
  }
@@ -2557,9 +2601,69 @@ async function generatePublishPackage(encodedClipId){
   showToast("Publishing metadata generated for this clip.","success");
  }catch(e){target.textContent="Could not generate metadata: "+e.message}
 }
-let checkedUpdate=null;
+let checkedUpdate=null,updatePollTimer=0,updatePolling=false,updateStatusFailures=0;
+const activeUpdateStates=new Set(["checking","preparing","downloading","verifying","installer"]);
+function updateTransferBytes(value){
+ const sizes=["B","KiB","MiB","GiB"];
+ const unit=value<1024?0:Math.min(3,Math.floor(Math.log(value)/Math.log(1024)));
+ return new Intl.NumberFormat(undefined,{maximumFractionDigits:unit?1:0}).format(value/1024**unit)+" "+sizes[unit];
+}
+function renderUpdateProgress(status){
+ const phase=status.state;
+ if(phase==="idle"||(!activeUpdateStates.has(phase)&&checkedUpdate))return;
+ const active=activeUpdateStates.has(phase);
+ const target=el("updateCheckResult");
+ if(target.textContent!==status.message)target.textContent=status.message||"Update status unavailable.";
+ const transfer=el("updateTransfer");
+ const bar=el("updateTransferBar");
+ const detail=el("updateTransferDetail");
+ const title=el("updateTransferTitle");
+ const check=el("updateCheckButton");
+ const install=el("installUpdateButton");
+ transfer.hidden=!active;
+ bar.hidden=phase!=="downloading";
+ check.disabled=active;
+ if(active){install.hidden=true;checkedUpdate=null;}
+ if(!active)return;
+ title.textContent={checking:"Checking update",preparing:"Preparing download",downloading:"Downloading update",verifying:"Verifying checksum",installer:"Installing in Windows Setup"}[phase];
+ detail.textContent="";
+ if(phase!=="downloading"){bar.removeAttribute("value");return;}
+ const bytes=Number.isSafeInteger(status.downloaded_bytes)&&status.downloaded_bytes>=0?status.downloaded_bytes:0;
+ const total=Number.isSafeInteger(status.total_bytes)&&status.total_bytes>0?status.total_bytes:null;
+ if(!total){bar.removeAttribute("value");detail.textContent=updateTransferBytes(bytes)+" downloaded · Total size unknown";return;}
+ const percent=Math.min(100,Math.floor(100*bytes/total));
+ bar.value=percent;
+ detail.textContent=percent+"% · "+updateTransferBytes(bytes)+" of "+updateTransferBytes(total);
+}
+function scheduleUpdateProgress(delay){
+ clearTimeout(updatePollTimer);
+ updatePollTimer=setTimeout(()=>{updatePollTimer=0;void resumeUpdateProgress();},delay);
+}
+async function resumeUpdateProgress(){
+ if(updatePolling||updatePollTimer)return;
+ updatePolling=true;
+ try{
+  const response=await fetch("/api/updates/status",{cache:"no-store",signal:AbortSignal.timeout(5000)});
+  const status=await response.json();
+  if(!response.ok||typeof status.state!=="string")throw new Error("Could not read update status.");
+  updateStatusFailures=0;
+  renderUpdateProgress(status);
+  if(activeUpdateStates.has(status.state))scheduleUpdateProgress(1000);
+ }catch(error){
+  if(!el("updateTransfer").hidden){
+   if(++updateStatusFailures<3){scheduleUpdateProgress(1500);}
+   else {
+    el("updateCheckResult").textContent="Could not refresh update progress. Reopen Settings to reconnect.";
+    el("updateTransfer").hidden=true;
+    el("updateCheckButton").disabled=false;
+   }
+  }
+ }finally{updatePolling=false;}
+}
 async function checkUpdates(){
  const target=el("updateCheckResult"), check=el("updateCheckButton"), install=el("installUpdateButton");
+ if(check.disabled)return;
+ el("updateTransfer").hidden=true;
  checkedUpdate=null;install.hidden=true;check.disabled=true;
  target.textContent="Checking your SOE update channel…";
  try{
@@ -2577,24 +2681,16 @@ async function checkUpdates(){
 }
 async function installCheckedUpdate(){
  const selected=checkedUpdate, target=el("updateCheckResult"), install=el("installUpdateButton"), check=el("updateCheckButton");
- if(!selected||install.disabled)return;
+ if(!selected||install.disabled||check.disabled)return;
  install.disabled=true;check.disabled=true;
  try{
   if(!await confirmSOE("Update "+(selected.channel==="preview"?"Preview":"Stable")+" SOE?",
       "Download and verify "+selected.latest_tag+" from GitHub, then open the Windows Setup wizard. Finish any active work first; the wizard may ask you to close SOE.","Download and open Setup"))return;
   const r=await fetch("/api/updates/install",{method:"POST",headers:{"Content-Type":"application/json","X-SOE-Update-Intent":"confirmed"},body:JSON.stringify({token:selected.install_token,confirm:true})});
   const d=await r.json();if(!r.ok)throw new Error(d.error||"Update could not start.");
-  checkedUpdate=null;install.hidden=true;target.textContent="Checking the confirmed update…";
-  const poll=async()=>{
-   try{
-    const response=await fetch("/api/updates/status",{cache:"no-store"}), status=await response.json();
-    if(!response.ok)throw new Error("Could not read update status.");
-    target.textContent=status.message;
-    if(["checking","downloading","installer"].includes(status.state))setTimeout(poll,1500);
-    else check.disabled=false;
-   }catch(e){target.textContent=e.message;check.disabled=false;}
-  };
-  setTimeout(poll,500);
+  checkedUpdate=null;
+  renderUpdateProgress({state:"checking",message:"Checking the confirmed update…"});
+  scheduleUpdateProgress(100);
  }catch(e){target.textContent=e.message;}
  finally{install.disabled=false;if(checkedUpdate)check.disabled=false;}
 }

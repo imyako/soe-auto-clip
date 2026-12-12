@@ -76,7 +76,8 @@ AUTOMATION_SETTINGS_FILE = REVIEW_DIR / "automation_settings.json"
 UPDATE_IN_PROGRESS = threading.Event()
 UPDATE_LOCK = threading.Lock()
 UPDATE_TICKET: dict[str, Any] = {}
-UPDATE_STATUS: dict[str, str] = {"state": "idle", "message": "No update installation has started."}
+UPDATE_STATUS: dict[str, Any] = {"state": "idle", "message": "No update installation has started.",
+                                 "downloaded_bytes": 0, "total_bytes": None}
 AUTO_SCAN_WAKE = threading.Event()
 LIVE_SESSION: LiveTwitchSession | None = None
 LIVE_SESSION_LOCK = threading.Lock()
@@ -1575,6 +1576,7 @@ def scan_and_process(*, mutex_acquired: bool = False, manual: bool = False) -> N
                 SCAN_RUNNING = True
             configure_process_control(
                 cancel_checker=cancel_requested, process_observer=observe_active_process,
+                isolate_transcription=True,
                 progress_reporter=lambda stage: update_scan_processing_progress(processing_source, stage),
             )
             set_state(status="starting", message="Checking Visual AI before scanning…",
@@ -2048,25 +2050,44 @@ def begin_confirmed_update(token: str) -> tuple[int, dict[str, Any]]:
             return 409, {"error": "The update confirmation expired. Check for updates again."}
         UPDATE_TICKET.clear()
         UPDATE_IN_PROGRESS.set()
-        UPDATE_STATUS.update(state="checking", message="Rechecking the confirmed release…")
+        UPDATE_STATUS.update(state="checking", message="Rechecking the confirmed release…",
+                             downloaded_bytes=0, total_bytes=None)
 
     def update_worker():
         def note(state: str, message: str) -> None:
             with UPDATE_LOCK:
                 UPDATE_STATUS.update(state=state, message=message)
 
+        last_publish = 0.0
+
+        def progress(state: str, downloaded: int, total: int | None) -> None:
+            nonlocal last_publish
+            now = time.monotonic()
+            with UPDATE_LOCK:
+                if (state == "downloading" and UPDATE_STATUS["state"] == state
+                        and downloaded != total and now - last_publish < 0.15):
+                    return
+                last_publish = now
+                messages = {
+                    "preparing": "Preparing the installer download…",
+                    "downloading": "Downloading the installer. Keep SOE open.",
+                    "verifying": "Verifying the installer’s SHA-256 checksum…",
+                }
+                UPDATE_STATUS.update(state=state, message=messages[state],
+                                     downloaded_bytes=downloaded, total_bytes=total)
+
         def ready_to_launch() -> None:
             if APP_SHUTTING_DOWN.is_set():
                 raise RuntimeError("SOE closed before launching the update.")
-            note("installer", "Windows Setup is open. Review its prompts to finish or cancel.")
+            note("installer", "Opening Windows Setup. Follow its prompts to finish or cancel.")
 
         try:
             root = installed_app_dir()
             installed, candidate = check_for_update(root)
             if installed != ticket["installed"] or candidate != ticket["candidate"]:
                 raise RuntimeError("The installed build or available release changed. Check for updates again.")
-            note("downloading", "Downloading and verifying the installer. Keep SOE open.")
-            run_confirmed_installer(candidate, root, ROOT / "update_backups", before_launch=ready_to_launch)
+            run_confirmed_installer(candidate, root, ROOT / "update_backups",
+                                    before_launch=ready_to_launch, progress=progress)
             note("done", "The installer confirmed the requested update. Restart SOE if needed.")
         except Exception as exc:
             note("error", str(exc)[:320])
@@ -3160,7 +3181,7 @@ class Handler(BaseHTTPRequestHandler):
                 CANCEL_FILE.write_text("cancel", encoding="utf-8")
                 with LOCK:
                     STATE["status"] = "cancelling"
-                    STATE["message"] = "Stopping the active search, download or render…"
+                    STATE["message"] = "Stopping the active search, download, transcription or render…"
                     STATE["cancel_requested"] = True
                     # Dismiss any stale dashboard toast (including old Google OAuth notices).
                     STATE["notification"] = None
@@ -3286,6 +3307,8 @@ def main() -> None:
                 raise RuntimeError("The packaged-app smoke test did not run from a frozen executable.")
             from soe_native_facecam_smoke import verify_native_facecam_runtime
             print(verify_native_facecam_runtime(require_frozen=True))
+            from soe_transcription_worker import verify_transcription_worker
+            verify_transcription_worker()
             required_tools = ("yt_dlp", "deno", "ffmpeg", "ffprobe")
             tools = health.get("tools") or {}
             failed_tools = [

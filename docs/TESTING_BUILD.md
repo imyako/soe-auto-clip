@@ -5,14 +5,14 @@ This branch keeps the graphite/violet SOE workspace, three-column Editor Studio,
 ## First launch
 
 1. Install the current SOE desktop build.
-2. Confirm it opens to Editor Studio without starting a scan.
+2. Confirm it opens to the Dashboard without starting a scan.
 3. Confirm the custom accent color control works and persists after restarting SOE.
 4. Open Settings and verify the bundled tools and Rust Core report their runtime status.
 
 ## Scan and review
 
 1. Click Scan manually and confirm the newest eligible videos are considered first.
-2. Click Cancel during discovery, download, or editing. Wait for the status to become Cancelled, then click Scan again without restarting SOE.
+2. Click Cancel during discovery, download, or speech transcription. The stop request is not completion: wait for Cancelled and verify the owned worker has exited before starting another scan without restarting SOE.
 3. Verify scheduled scans remain paused until explicitly enabled. If enabled, the first scheduled scan waits the full selected interval.
 4. Open a finished clip in Editor Studio and test Reject, Delete, and Keep. Delete must remove only the SOE export and generated sidecars, not the source video.
 
@@ -23,7 +23,9 @@ own or have permission to process. Use the same two recordings on both:
 
 1. **Genuine reaction:** A visible creator reacts to something in the game. The
    exported vertical clip should include the reaction and enough context for the
-   payoff. Clicking its reaction marker should seek to the evidence timestamp.
+   payoff. Repeat with a stable side inset or split-screen setup and confirm
+   the exported camera crop stays inside the panel. Clicking its reaction marker
+   should seek to the evidence timestamp.
 2. **Game dialogue with a silent facecam:** A character speaks excitedly while
    the creator remains silent. In creator-reaction mode this must not export.
    Verify that the skip is explained. Knowing the game is not proof of who spoke.
@@ -73,6 +75,15 @@ when its viewer counts were checked instead of passing them off as current.
 4. Send one approved clip and verify the request ID, platforms, and status. For an uncertain response, check provider status before retrying; retries must retain the same Idempotency-Key.
 
 Upload-Post delivery cannot be live-tested until the owner connects an account and an API key. SOE does not ship shared credentials.
+
+## Windows update progress
+
+In the Preview channel, confirm an update from Settings. The updater should
+show bytes transferred and a percentage when the installer size is known, and
+an indeterminate indicator with bytes transferred when it is not. Navigate away and
+return to Settings; the same download should continue. Verification should be
+shown separately from download, and Windows Setup must not open until the
+installer's hash matches. Do not bypass update confirmation or security warnings.
 
 ## Download cache cleanup
 
