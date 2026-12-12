@@ -103,6 +103,7 @@ class LiveTracker:
         self._snapshots: dict[str, tuple[float, dict[str, Any]]] = {}
         self._category: dict[str, str] | None = None
         self._category_until = 0.0
+        self._category_missing_until = 0.0
         self._blocked_until = 0.0
         self._blocked_status = "unavailable"
         self._blocked_message = ""
@@ -114,6 +115,7 @@ class LiveTracker:
             self._snapshots.clear()
             self._category = None
             self._category_until = 0.0
+            self._category_missing_until = 0.0
             self._blocked_until = 0.0
 
     def _response(
@@ -165,6 +167,9 @@ class LiveTracker:
                     retry=math.ceil(self._blocked_until - now),
                 )
             category = None
+            missing_category = "Twitch did not list an exact GTA VI category. Try All Twitch instead."
+            if scope == "gta" and now < self._category_missing_until:
+                return self._response(scope, "category_unavailable", missing_category, now)
             try:
                 params = {"first": str(STREAM_LIMIT)}
                 if scope == "gta":
@@ -179,7 +184,14 @@ class LiveTracker:
                                 self._category_until = time.monotonic() + CATEGORY_SECONDS
                                 break
                         else:
-                            raise ValueError("Exact GTA VI category was not found.")
+                            now = time.monotonic()
+                            if now < self._blocked_until:
+                                return self._response(scope, self._blocked_status, self._blocked_message, now,
+                                                      retry=math.ceil(self._blocked_until - now))
+                            # Cache GTA's absence briefly without blocking a deliberate All Twitch lookup.
+                            self._category = None
+                            self._category_missing_until = now + FRESH_SECONDS
+                            return self._response(scope, "category_unavailable", missing_category, now)
                         now = time.monotonic()
                         if now < self._blocked_until:
                             return self._response(
@@ -198,14 +210,17 @@ class LiveTracker:
                         )
                     elif exc.code in {401, 403}:
                         self._cooldown(
-                            "unavailable", "Twitch rejected the tracker credentials. Check the developer app token.", 60,
+                            "auth_rejected",
+                            "Twitch rejected the tracker credentials. The token may be expired or may not match its client ID.", 60,
                         )
                     else:
                         self._cooldown("unavailable", "Twitch Live Tracker is temporarily unavailable.", 15)
                 finally:
                     exc.close()
-            except (OSError, ValueError, http.client.HTTPException):
-                self._cooldown("unavailable", "Twitch Live Tracker is temporarily unavailable.", 15)
+            except (OSError, http.client.HTTPException):
+                self._cooldown("network_error", "SOE could not reach Twitch. Check your internet connection, then refresh.", 15)
+            except ValueError:
+                self._cooldown("unavailable", "Twitch returned a response the tracker could not read. Try again later.", 15)
             else:
                 now = time.monotonic()
                 self._snapshots[scope] = (now, {

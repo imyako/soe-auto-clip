@@ -87,8 +87,29 @@ class LiveTrackerTests(unittest.TestCase):
         with patch.object(tracker, "_helix_get", return_value=(wrong, {})) as helix:
             result = self.client.snapshot()
         self.assertEqual(helix.call_count, 1)
-        self.assertEqual(result["status"], "unavailable")
+        self.assertEqual(result["status"], "category_unavailable")
         self.assertEqual(result["streams"], [])
+
+    def test_missing_category_does_not_block_explicit_all_and_empty_is_valid(self):
+        with patch.object(tracker, "_helix_get", return_value=([], {})) as helix:
+            for _ in range(2):
+                self.assertEqual(self.client.snapshot("gta")["status"], "category_unavailable")
+            result = self.client.snapshot("all")
+        self.assertEqual(result["status"], "ready")
+        self.assertEqual(result["streams"], [])
+        self.assertEqual([call.args[0] for call in helix.call_args_list], ["games", "streams"])
+
+    def test_auth_rejection_and_network_are_distinct_without_upstream_details(self):
+        auth = urllib.error.HTTPError("https://api.twitch.tv", 401, "bad credential", {}, io.BytesIO(b"secret-fixture"))
+        with patch.object(tracker, "_helix_get", side_effect=[auth, urllib.error.URLError("local sensitive error")]):
+            denied = self.client.snapshot("all")
+            self.now += 61
+            unreachable = self.client.snapshot("all")
+        self.assertEqual(denied["status"], "auth_rejected")
+        self.assertIn("expired", denied["message"])
+        self.assertEqual(unreachable["status"], "network_error")
+        self.assertNotIn("secret-fixture", json.dumps(denied))
+        self.assertNotIn("sensitive", json.dumps(unreachable))
 
     def test_rate_limit_is_shared_across_scopes_and_stale_results_expire(self):
         throttled = urllib.error.HTTPError(
@@ -147,9 +168,9 @@ class LiveTrackerEndpointTests(unittest.TestCase):
             with patch.object(tracker, "snapshot_live_tracker", side_effect=lambda scope: {"scope": scope}) as fetch:
                 with urlopen(base, timeout=3) as response:
                     self.assertEqual(response.status, 200)
-                    self.assertEqual(json.load(response), {"scope": "gta"})
+                    self.assertEqual(json.load(response)["scope"], "gta")
                 with urlopen(base + "?scope=all", timeout=3) as response:
-                    self.assertEqual(json.load(response), {"scope": "all"})
+                    self.assertEqual(json.load(response)["scope"], "all")
                 with self.assertRaises(urllib.error.HTTPError) as exc:
                     urlopen(base + "?scope=invalid", timeout=3)
                 self.assertEqual(exc.exception.code, 400)

@@ -11,7 +11,7 @@ from pathlib import Path
 COOLDOWN_SECONDS = 24 * 60 * 60
 MAX_RECORDS = 200
 # Clear old decisions if a future build changes what conclusive absence means.
-SCHEMA = "creator-facecam-verdict-v2-side-panel"
+SCHEMA = "creator-facecam-verdict-v3-shot-review"
 
 
 def _valid_id(value: object) -> bool:

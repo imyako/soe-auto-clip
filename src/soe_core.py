@@ -22,22 +22,48 @@ class _ProcessControl(threading.local):
         self.cancel_checker: Callable[[], bool] | None = None
         self.process_observer: Callable[[subprocess.Popen, bool], None] | None = None
         self.isolate_transcription = False
+        self.scan_cuda_runtime_unavailable = False
+        self.short_recheck_budget = 0
         self.progress_reporter: Callable[[str], None] | None = None
 
 
 _PROCESS_CONTROL = _ProcessControl()
 
 
-def configure_process_control(*, cancel_checker=None, process_observer=None, progress_reporter=None, isolate_transcription=False) -> None:
+def configure_process_control(*, cancel_checker=None, process_observer=None, progress_reporter=None, isolate_transcription=False, short_recheck_budget=0) -> None:
     """Bind media cancellation to this scan worker, not independent editors."""
     _PROCESS_CONTROL.cancel_checker = cancel_checker
     _PROCESS_CONTROL.process_observer = process_observer
     _PROCESS_CONTROL.progress_reporter = progress_reporter
     _PROCESS_CONTROL.isolate_transcription = isolate_transcription
+    _PROCESS_CONTROL.scan_cuda_runtime_unavailable = False
+    _PROCESS_CONTROL.short_recheck_budget = max(0, min(2, short_recheck_budget))
+
+
+def short_recheck_available() -> bool:
+    return _PROCESS_CONTROL.short_recheck_budget > 0
+
+
+def take_short_recheck() -> bool:
+    """Consume one of the owning automatic source scan's two optional reviews."""
+    check_process_cancelled()
+    if not short_recheck_available():
+        return False
+    _PROCESS_CONTROL.short_recheck_budget -= 1
+    return True
 
 
 def transcription_is_isolated() -> bool:
     return _PROCESS_CONTROL.isolate_transcription
+
+
+def scan_cuda_runtime_unavailable() -> bool:
+    return _PROCESS_CONTROL.isolate_transcription and _PROCESS_CONTROL.scan_cuda_runtime_unavailable
+
+
+def note_scan_cuda_runtime_unavailable() -> None:
+    if _PROCESS_CONTROL.isolate_transcription:
+        _PROCESS_CONTROL.scan_cuda_runtime_unavailable = True
 
 
 def report_process_progress(message: str) -> None:
