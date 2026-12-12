@@ -3138,6 +3138,8 @@ def main() -> None:
                 health = json.loads(response.read().decode("utf-8"))
             if not health.get("packaged"):
                 raise RuntimeError("The packaged-app smoke test did not run from a frozen executable.")
+            from soe_native_facecam_smoke import verify_native_facecam_runtime
+            print(verify_native_facecam_runtime(require_frozen=True))
             required_tools = ("yt_dlp", "deno", "ffmpeg", "ffprobe")
             tools = health.get("tools") or {}
             failed_tools = [
