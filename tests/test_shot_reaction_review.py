@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import base64
+import contextlib
 import json
 import shutil
 import subprocess
@@ -38,6 +39,14 @@ def exact_transcript():
         [editor.SpeechSegment(5, 9, "No way! Oh my god, we did it!")],
         reaction_words(5), "en",
     )
+
+
+def visual_envelope(category, *, keep=False, confidence=.93, reason="Separate camera moved from left to right at a cut"):
+    return {"response": json.dumps({"rankings": [{
+        "id": 1, "keep": keep, "visual_category": category, "visual_confidence": confidence,
+        "visual_reason": reason, "score": 90, "reason": reason,
+        "breakdown": {key: max(0, limit - 1) for key, limit in editor.VISUAL_RUBRIC_LIMITS.items()},
+    }]})}
 
 
 class ShotReactionReviewTests(unittest.TestCase):
@@ -78,6 +87,26 @@ class ShotReactionReviewTests(unittest.TestCase):
                         Path("video.mp4"), parent_candidate(), reaction_words(6), [16], {}, Path("."),
                     )
             probe.assert_not_called()
+
+    def test_montage_hint_is_not_a_visual_accept_and_requires_explicit_valid_rejection(self):
+        for verdict, enabled, category in (
+            (visual_envelope(editor.VISUAL_MONTAGE_HINT), True, editor.VISUAL_MONTAGE_HINT),
+            (visual_envelope(editor.VISUAL_MONTAGE_HINT), False, "rejected"),
+            (visual_envelope(editor.VISUAL_MONTAGE_HINT, keep=True), True, "rejected"),
+            (visual_envelope(editor.VISUAL_MONTAGE_HINT, confidence=.4), True, "rejected"),
+            (visual_envelope(editor.VISUAL_MONTAGE_HINT, confidence=99), True, "rejected"),
+            (visual_envelope(editor.VISUAL_MONTAGE_HINT, reason=""), True, "rejected"),
+            (visual_envelope("cutscene"), True, "rejected"),
+        ):
+            with self.subTest(enabled=enabled, category=category, verdict=verdict):
+                candidate = parent_candidate()
+                with (
+                    patch.object(editor, "build_candidate_visual_contact_sheet", return_value=("fixture", [1])),
+                    patch.object(editor, "_post_ollama_request", return_value=verdict),
+                ):
+                    editor.ask_ollama_to_rank([candidate], video=Path("synthetic.mp4"), allow_montage_hint=enabled)
+                self.assertEqual(candidate.visual_category, category)
+                self.assertFalse(editor.visual_candidate_is_acceptable(candidate))
 
     def test_native_montage_recovers_exact_shot_and_does_not_skip_new_gates(self):
         ffmpeg = shutil.which("ffmpeg")
@@ -200,3 +229,72 @@ class ShotReactionReviewTests(unittest.TestCase):
             self.assertTrue(item["technical_qa"]["checks"]["full_decode_integrity"])
             self.assertTrue(Path(item["captions_file"]).is_file())
             self.assertGreater(Path(item["file"]).stat().st_size, 1000)
+
+            # The production visual parser emits a typed non-accept montage
+            # verdict before real FFmpeg finds a cut and the exact shorter
+            # window independently passes ASR, native Haar, and visual review.
+            new_root = root / "initially_rejected"
+            with (
+                patch.object(editor, "OUTPUT_ROOT", new_root),
+                patch.object(editor, "scene_boundaries", return_value=[11.0]),
+                patch.object(editor, "make_candidates", return_value=[parent_candidate()]),
+                patch.object(editor, "transcribe", side_effect=[original_asr, exact_transcript()]) as transcribe,
+                patch.object(editor, "_post_ollama_request", side_effect=[
+                    visual_envelope(editor.VISUAL_MONTAGE_HINT),
+                    visual_envelope("creator_reaction", keep=True, reason="Visible creator reacts in the stable left camera"),
+                ]) as judge,
+                patch.object(editor, "source_has_burned_in_captions", return_value=False),
+                patch.object(editor, "configured_music_mode", return_value="shorts_library"),
+                patch.object(editor, "apply_review_preferences"),
+                patch.object(editor, "record_committed_exports"),
+            ):
+                self.assertTrue(editor.process_video(source))
+            self.assertEqual(transcribe.call_count, 2)
+            self.assertEqual(judge.call_count, 2)
+            first, second = [json.loads(call.args[0])["prompt"] for call in judge.call_args_list]
+            self.assertIn(editor.VISUAL_MONTAGE_HINT, first)
+            self.assertNotIn(editor.VISUAL_MONTAGE_HINT, second)
+            self.assertIn('"start_seconds": 0.25, "end_seconds": 15.75', second)
+            self.assertEqual(judge.call_args.kwargs, {"retry_timeout": 45})
+            item, = json.loads((new_root / "source" / "selected_clips.json").read_text())
+            self.assertEqual((item["start"], item["end"]), (0.25, 15.75))
+            self.assertTrue(item["facecam"]["detected"])
+            self.assertTrue(item["technical_qa"]["checks"]["full_decode_integrity"])
+            self.assertTrue(Path(item["captions_file"]).is_file())
+
+    def test_initial_gameplay_invalid_and_no_hard_cut_never_reach_shorter_review(self):
+        import urllib.error
+
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            source = root / "synthetic.mp4"
+            source.touch()
+            for name, response, err, needs_probe in (
+                ("gameplay", visual_envelope("gameplay_only"), "No verified creator reactions", False),
+                ("invalid", {"response": "{"}, "visual review was unavailable", False),
+                ("unavailable", urllib.error.URLError("fixture unavailable"), "visual review was unavailable", False),
+                ("no_hard_cut", visual_envelope(editor.VISUAL_MONTAGE_HINT), "no shorter shot", True),
+            ):
+                with self.subTest(name=name), contextlib.ExitStack() as stack:
+                    judge = stack.enter_context(patch.object(editor, "_post_ollama_request",
+                        **({"side_effect": response} if isinstance(response, Exception) else {"return_value": response})))
+                    probe = stack.enter_context(patch.object(editor, "probe_local_shot_cuts", return_value=[]))
+                    transcribe = stack.enter_context(patch.object(editor, "transcribe", return_value=exact_transcript()))
+                    export = stack.enter_context(patch.object(editor, "export_clip"))
+                    for fixture in (
+                        patch.object(editor, "OUTPUT_ROOT", root / name),
+                        patch.object(editor, "ffprobe_duration", return_value=60.0),
+                        patch.object(editor, "extract_audio"),
+                        patch.object(editor, "read_audio_energy_profile", return_value={}),
+                        patch.object(editor, "scene_boundaries", return_value=[16]),
+                        patch.object(editor, "make_candidates", return_value=[parent_candidate()]),
+                        patch.object(editor, "build_candidate_visual_contact_sheet", return_value=("fixture", [1])),
+                    ):
+                        stack.enter_context(fixture)
+                    self.assertFalse(editor.process_video(source))
+                    self.assertEqual(probe.call_count, int(needs_probe))
+                    self.assertEqual(judge.call_count, 2 if name == "invalid" else 1)
+                    transcribe.assert_called_once()
+                    export.assert_not_called()
+                    problem = root / name / "synthetic" / "processing_error.txt"
+                    self.assertIn(err, problem.read_text())
