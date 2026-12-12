@@ -27,6 +27,7 @@ WHISPER_MODEL = "small"
 _WHISPER_CACHE = threading.local()
 DEFAULT_CLIP_SECONDS = 45
 DEFAULT_CLIP_COUNT = 3
+from soe_edit_chime import existing_edits, record_committed_exports
 from soe_paths import CLIPS_ROOT, ROOT, TOOLS_ROOT
 from soe_facecam import ContentRejection, NoVerifiedCreatorFacecam
 from soe_captions import (
@@ -2129,6 +2130,8 @@ def process_twitch_clip(
             "adding it as a reaction inset."
         )
         report_process_progress("Rendering the verified clip and captions")
+        manifest = out_dir / "selected_clips.json"
+        previous_edits = existing_edits(manifest)
         output_path = export_clip(
             video,
             candidate,
@@ -2139,7 +2142,7 @@ def process_twitch_clip(
             reaction_context=reaction_context,
         )
         check_process_cancelled()
-        (out_dir / "selected_clips.json").write_text(
+        manifest.write_text(
             json.dumps([{
                 "file": str(output_path),
                 "clip_id": f"soe_{source_segment_fingerprint(video, candidate)[:24]}",
@@ -2185,6 +2188,7 @@ def process_twitch_clip(
             }], indent=2, ensure_ascii=False),
             encoding="utf-8"
         )
+        record_committed_exports(manifest, previous_edits)
         print(f"Created vertical GTA/gaming short: {output_path}")
         return True
     except InterruptedError:
@@ -2359,6 +2363,8 @@ def process_video(video: Path, clip_seconds: int = DEFAULT_CLIP_SECONDS,
 
         print("\nRendering verified creator-reaction clips with timed captions and NVENC...")
         source_info = read_render_source_info(video)
+        manifest = out_dir / "selected_clips.json"
+        previous_edits = existing_edits(manifest)
         exported = []
         for i, candidate in enumerate(selected, 1):
             check_process_cancelled()
@@ -2372,7 +2378,7 @@ def process_video(video: Path, clip_seconds: int = DEFAULT_CLIP_SECONDS,
             exported.append(result)
             print(f"  Created: {result}")
 
-        (out_dir / "selected_clips.json").write_text(
+        manifest.write_text(
             json.dumps([
                 {
                     "file": str(path),
@@ -2415,6 +2421,7 @@ def process_video(video: Path, clip_seconds: int = DEFAULT_CLIP_SECONDS,
             ], indent=2, ensure_ascii=False),
             encoding="utf-8"
         )
+        record_committed_exports(manifest, previous_edits)
         print(f"\nDONE. {len(exported)} candidate clips created.")
         print(f"Output: {out_dir}")
         print("Review the clips before publishing. Scores are editorial rankings, not view guarantees.")

@@ -1033,6 +1033,14 @@ body[data-workspace-view="dashboard"] .hero p{font-size:12px;line-height:1.4;mar
  <div class="actionrow"><button class="primary" id="installUpdateButton" onclick="installCheckedUpdate()" hidden>Download and install</button><a id="updateReleaseLink" href="https://github.com/imyako/soe-auto-clip/releases" target="_blank" rel="noopener noreferrer">View releases ↗</a></div>
  <div class="small">Windows opens the normal Setup wizard only after you confirm a checked update. macOS updates are installed manually from the matching release ZIP.</div>
 </section>
+<section class="panel wide" id="notificationSettingsPanel" data-view="settings" aria-labelledby="notificationSettingsTitle">
+ <h2 id="notificationSettingsTitle">Notifications</h2>
+ <div class="cache-auto">
+  <div class="cache-auto-copy"><strong id="editReadyChimeLabel">Edit-ready sound</strong><p class="muted" id="editReadyChimeHelp">A short chime when a new verified edit is ready from Scan or Live Monitor. On by default.</p></div>
+  <button type="button" class="cache-toggle" role="switch" aria-labelledby="editReadyChimeLabel" aria-describedby="editReadyChimeHelp" aria-checked="false" id="editReadyChimeSwitch" disabled>Loading…</button>
+  <p class="cache-auto-feedback" id="editReadyChimeStatus" role="status"></p>
+ </div>
+</section>
 <section class="panel wide" id="downloadCachePanel" data-view="settings" aria-labelledby="downloadCacheTitle">
  <h2 id="downloadCacheTitle">Download Cache</h2>
  <p class="muted">Reclaim space from older YouTube downloads made by SOE after a successful edit. Original videos, downloads eligible for retry, and finished edits are not included.</p>
@@ -1111,7 +1119,7 @@ function setActiveView(view){
  updateStudioScanSummary();
  el("viewKicker").textContent=meta[0];el("viewTitle").textContent=meta[1];el("viewDescription").textContent=meta[2];
  if(selected==="live")loadLiveTracker();
- if(selected==="settings"){loadDownloadCache();resumeUpdateProgress();}
+ if(selected==="settings"){loadDownloadCache();resumeUpdateProgress();void loadEditReadyChime();}
 }
 function initWorkspaceNavigation(){
  document.querySelectorAll("[data-view-button]").forEach(button=>button.addEventListener("click",()=>setActiveView(button.dataset.viewButton)));
@@ -1398,6 +1406,36 @@ function setDownloadCacheBusy(busy){
  el("downloadCacheCleanup").disabled=busy||!downloadCachePlan;
  el("downloadCacheAutoToggle").disabled=busy||typeof downloadCacheAuto!=="boolean";
 }
+let editReadyChimeBusy=false,editReadyChimeValue=null;
+async function loadEditReadyChime(saveValue){
+ if(editReadyChimeBusy)return;
+ const toggle=el("editReadyChimeSwitch"),status=el("editReadyChimeStatus");
+ const saving=typeof saveValue==="boolean";
+ editReadyChimeBusy=true;
+ toggle.disabled=true;
+ try{
+  const request=saving?{method:"POST",headers:{"Content-Type":"application/json","X-SOE-Notification-Intent":"save"},
+   body:JSON.stringify({edit_ready_chime:saveValue})}:{cache:"no-store"};
+  const response=await fetch("/api/settings/notifications",request);
+  const data=await response.json();
+  if(!response.ok||typeof data.edit_ready_chime!=="boolean")throw new Error("Notification setting unavailable.");
+  editReadyChimeValue=data.edit_ready_chime;
+  toggle.setAttribute("aria-checked",String(editReadyChimeValue));
+  toggle.textContent=editReadyChimeValue?"On":"Off";
+  status.textContent=saving?(editReadyChimeValue?"Edit-ready sound is on.":"Edit-ready sound is muted."):"";
+ }catch(e){
+  status.textContent=saving?"Could not confirm the change. Reopen Settings to check.":"Could not load the sound setting. Reopen Settings to retry.";
+  editReadyChimeValue=null;
+  toggle.textContent="Unavailable";
+ }finally{
+  editReadyChimeBusy=false;
+  toggle.disabled=editReadyChimeValue===null;
+  if(saving&&!toggle.disabled&&document.body.dataset.workspaceView==="settings")toggle.focus({preventScroll:true});
+ }
+}
+el("editReadyChimeSwitch").addEventListener("click",()=>{
+ if(editReadyChimeValue!==null)void loadEditReadyChime(!editReadyChimeValue);
+});
 async function loadDownloadCache(){
  if(downloadCacheBusy)return;
  downloadCachePlan=null;

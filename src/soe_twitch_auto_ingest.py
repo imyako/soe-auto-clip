@@ -31,9 +31,11 @@ from soe_core import configure_process_control, engine_status, scan_media_files
 from soe_live_stream import LiveStreamError, LiveTwitchSession, normalize_twitch_channel
 from soe_content_rotation import load_youtube_cooldowns, record_youtube_facecam_rejection
 from soe_facecam import ContentRejection
+import soe_edit_chime
 REVIEW_DIR = ROOT / "review_data"
 STATUS_FILE = REVIEW_DIR / "twitch_auto_status.json"
 REFERENCE_FILE = REVIEW_DIR / "reference_videos.json"
+NOTIFICATION_SETTINGS = REVIEW_DIR / "notification_settings.json"
 INBOX = ROOT / "inbox"
 PORT = 8766
 MAX_DOWNLOADS_PER_SCAN = 12
@@ -1281,6 +1283,18 @@ def prioritize_recent_short_source(queue: list[dict[str, Any]]) -> list[dict[str
     return queue
 
 
+def run_edit_with_chime(processor, *args, **kwargs):
+    """Only a newly committed, successfully registered edit can trigger a sound."""
+    registration = soe_edit_chime.begin_registration()
+    try:
+        outcome = processor(*args, **kwargs)
+    finally:
+        new_export = soe_edit_chime.end_registration(registration)
+    if outcome is True and new_export:
+        soe_edit_chime.notify_edit_ready(NOTIFICATION_SETTINGS, APP_SHUTTING_DOWN)
+    return outcome
+
+
 def process_youtube_item(item: dict[str, Any], video: Path) -> bool | ContentRejection:
     from soe_clip_factory import ffprobe_duration, process_twitch_clip, process_video
     duration = ffprobe_duration(video)
@@ -1659,7 +1673,7 @@ def scan_and_process(*, mutex_acquired: bool = False, manual: bool = False) -> N
                 processing_source = f"YouTube source {index}/{len(queue)}: {item.get('title','')[:100]}"
                 set_state(status="processing", message=f"Preparing to edit · {processing_source}",
                           found=total_found, downloaded=downloaded, processed=processed, errors=errors[-8:])
-                ok = process_youtube_item(item, video)
+                ok = run_edit_with_chime(process_youtube_item, item, video)
                 raise_if_cancelled()
                 if ok:
                     processed += 1
@@ -1740,7 +1754,8 @@ def scan_and_process(*, mutex_acquired: bool = False, manual: bool = False) -> N
                         message=f"Preparing to edit · {processing_source}",
                         found=total_found, downloaded=downloaded, processed=processed, errors=errors[-8:],
                     )
-                    ok = process_twitch_clip(
+                    ok = run_edit_with_chime(
+                        process_twitch_clip,
                         target,
                         str(clip.get("broadcaster_name") or "Twitch"),
                         clip_id,
@@ -2005,7 +2020,8 @@ def process_live_capture_clip(
         cancel_checker=APP_SHUTTING_DOWN.is_set, process_observer=observe_live_process,
     )
     try:
-        processed = process_twitch_clip(
+        processed = run_edit_with_chime(
+            process_twitch_clip,
             video_path,
             channel,
             clip_id,
@@ -2263,6 +2279,12 @@ class Handler(BaseHTTPRequestHandler):
                         "upload_post": item.get("upload_post") if isinstance(item.get("upload_post"), dict) else {},
                     })
             self.send_json(200, {"jobs": jobs, "count": len(jobs)})
+            return
+        if parsed.path == "/api/settings/notifications":
+            if not self.cache_request_is_local():
+                self.send_json(403, {"error": "Open notifications in the local SOE app."})
+                return
+            self.send_json(200, {"edit_ready_chime": soe_edit_chime.enabled(NOTIFICATION_SETTINGS)})
             return
         if parsed.path == "/api/storage/download-cache":
             if not self.cache_request_is_local():
@@ -2694,6 +2716,23 @@ class Handler(BaseHTTPRequestHandler):
                 self.send_json(202, {"ok": True, "message": "Retrying the same request with the original Idempotency-Key."})
             except Exception as exc:
                 self.send_json(400, {"error": str(exc)[:500]})
+            return
+        if path == "/api/settings/notifications":
+            if (not self.cache_request_is_local() or self.headers.get("Origin") != f"http://127.0.0.1:{PORT}"
+                    or self.headers.get("X-SOE-Notification-Intent") != "save"
+                    or self.headers.get_content_type() != "application/json"):
+                self.send_json(403, {"error": "Save notification settings only in the local SOE app."})
+                return
+            value = data.get("edit_ready_chime")
+            if set(data) != {"edit_ready_chime"} or type(value) is not bool:
+                self.send_json(400, {"error": "Choose whether the edit-ready chime is on or off."})
+                return
+            try:
+                soe_edit_chime.save_enabled(NOTIFICATION_SETTINGS, value)
+            except OSError:
+                self.send_json(500, {"error": "Could not save notification settings."})
+                return
+            self.send_json(200, {"edit_ready_chime": value})
             return
         if path == "/api/storage/download-cache/automatic":
             if not self.cache_request_is_local(confirm=True):
