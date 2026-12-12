@@ -76,6 +76,16 @@ when its viewer counts were checked instead of passing them off as current.
 
 Upload-Post delivery cannot be live-tested until the owner connects an account and an API key. SOE does not ship shared credentials.
 
+## Edit-ready sound
+
+Under Settings → Notifications, confirm the edit-ready sound is on for a fresh
+profile. With auto-upload off, render a new verified clip from an authorized
+source. The quiet chime should play when the finished edit appears in the
+library, even if SOE moves on to another source or the window isn't focused.
+Reopening SOE, a scan with zero new edits, and a cancelled render before it
+commits an output should stay silent. Turn the sound off, restart, and confirm
+the mute setting persists. Test device audio separately on Windows and Mac.
+
 ## Windows update progress
 
 In the Preview channel, confirm an update from Settings. The updater should
