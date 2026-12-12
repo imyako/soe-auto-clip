@@ -1,43 +1,31 @@
-<img src="assets/soe-mark.svg" alt="SOE logo" width="72" align="right" />
+<img src="assets/soe-github-banner.svg" alt="Crowned chrome SOE wordmark on a graphite and violet banner" width="100%" />
 
-# SOE — Stream Optimization Engine
+# SOE: Stream Optimization Engine
 
-**A YaKo product**
+**A YaKo product.** SOE is a local-first desktop editor that turns gaming footage into vertical clips. It looks for the creator’s reaction, not just the gameplay.
 
-SOE is a local-first desktop editor for turning gaming streams into vertical clips. It looks for moments worth sharing, with a focus on the creator’s reaction rather than raw gameplay.
+**[Download Stable](https://github.com/imyako/soe-auto-clip/releases/latest)**
 
-[**Download stable**](https://github.com/imyako/soe-auto-clip/releases/latest) · [Preview releases](https://github.com/imyako/soe-auto-clip/releases) · [Report an issue](https://github.com/imyako/soe-auto-clip/issues)
+[Setup](#setup) · [What SOE does](#what-soe-does) · [Verified previews](#verified-previews) · [Help](#help)
 
-## Get started
+## Setup
 
-| Platform | Package |
-| --- | --- |
-| Windows 10/11 x64 | Run `SOE-Setup.exe` and open SOE from the Start menu. |
-| Apple Silicon macOS | Extract `SOE-macOS-arm64.zip` and open `SOE.app`. See [macOS setup](docs/MACOS_SETUP.md) for first-launch notes. |
+1. **Install the matching Stable package.** On Windows 10/11 x64, run `SOE-Setup.exe`. On Apple Silicon, unzip `SOE-macOS-arm64.zip` and move `SOE.app` to Applications. See [macOS setup](docs/MACOS_SETUP.md) for the first launch of the unnotarized app. Intel Macs aren’t supported.
+2. **Set up Visual AI.** In SOE, follow the prompts for local Ollama and its `qwen3.5:9b` vision model. The Stable release includes media tools and SHA-256 checksums.
+3. **Run a scan, then review the clips.** Scans do not start on launch. After a scan, open Editor Studio to preview, keep, reject, or delete exports. Deleting an export leaves its original source untouched.
 
-Stable downloads include SHA-256 checksums and bundled media tools. Intel Macs are not supported. The Mac app is not notarized; see the first-launch guidance above. Preview is a separate test install. Check your automatic upload setting in Publishing before connecting YouTube.
+## What SOE does
 
-1. Open **SOE setup**. Creator-reaction editing needs local Ollama and the `qwen3.5:9b` vision model. Install Ollama if needed, then follow the dashboard’s Visual AI setup prompts.
-2. Choose **Scan** when you’re ready. SOE does not scan on startup. Scheduled scans are optional and start disabled.
-3. Open **Editor Studio** to review finished clips. **Keep** and **Reject** record style feedback. **Delete** removes the generated export and its sidecars, not your original source file.
+- **Finds sources.** Discover recent public YouTube videos and Twitch clips. Twitch clip discovery doesn’t require connecting a Twitch account.
+- **Edits locally.** Uses speech, audio and visual cues to propose vertical clips with timed captions when available. If the evidence isn’t clear, SOE can skip a moment rather than label ordinary gameplay a reaction.
+- **Leaves you in control.** Review clips before publishing. Only connect YouTube if you need publishing or analytics, and check whether automatic uploading is enabled. Use footage you have rights to edit and publish.
 
-## From source to short
+## Verified previews
 
-- **Discover.** Search recent YouTube uploads and public Twitch clips. Public Twitch discovery does not require a connected Twitch account.
-- **Edit.** SOE uses speech, audio, and visual signals to find candidates and prepare vertical cuts. Timed captions are added when available. Reaction mode can skip moments that lack enough evidence; a model verdict is not proof of who spoke.
-- **Review and publish.** Preview each export, then decide what to keep. Connect your YouTube account only when you want publishing or analytics. Use media you have rights to edit and publish.
+[Browse Preview builds](https://github.com/imyako/soe-auto-clip/releases?q=soe-preview-&expanded=true) for testing upcoming fixes. Preview packages are separate from Stable and may have known issues. Use the [testing checklist](docs/TESTING_BUILD.md) when reporting a result.
 
-<img src="assets/soe-studio-preview.svg" alt="Editor Studio illustration: clip library, vertical preview, timeline, and review controls" width="100%" />
+## Help
 
-*Editor Studio illustration. The installed interface may differ.*
+[Report an issue](https://github.com/imyako/soe-auto-clip/issues) · [Development guide](docs/DEVELOPMENT.md) · [Architecture](docs/ARCHITECTURE.md) · [Clipping guide](docs/SOE_CLIPPING_SKILL.md)
 
-## Project guides
-
-| Looking for | Start here |
-| --- | --- |
-| Try a test build or verify a fix | [Preview releases](https://github.com/imyako/soe-auto-clip/releases) · [Testing checklist](docs/TESTING_BUILD.md) |
-| Run or change the source | [Development guide](docs/DEVELOPMENT.md) · [Architecture](docs/ARCHITECTURE.md) |
-| Understand how clips are selected | [Clipping guide](docs/SOE_CLIPPING_SKILL.md) · [Runtime skills](skills/) |
-| Contribute or report a vulnerability | [Contributing](CONTRIBUTING.md) · [Security policy](SECURITY.md) |
-
-SOE uses Python for the desktop app and orchestration, with a Rust helper for selected media tasks. FFmpeg handles media processing, and Deno supports yt-dlp’s YouTube discovery. See [third-party notices](THIRD_PARTY_NOTICES.txt).
+[Contributing](CONTRIBUTING.md) · [Security policy](SECURITY.md) · [Third-party notices](THIRD_PARTY_NOTICES.txt)
