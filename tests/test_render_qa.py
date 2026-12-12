@@ -4,6 +4,7 @@ import json
 import sys
 import tempfile
 import unittest
+from fractions import Fraction
 from pathlib import Path
 from unittest.mock import patch
 
@@ -14,6 +15,8 @@ from soe_clip_factory import (  # noqa: E402
     build_technical_qa_record,
     build_vertical_video_filter,
     source_segment_fingerprint,
+    social_encode_args,
+    social_frame_rate,
     VERTICAL_EDIT_LAYOUT,
 )
 
@@ -33,6 +36,16 @@ class RenderTechnicalQATests(unittest.TestCase):
     def test_vertical_editor_can_preserve_source_burned_captions(self) -> None:
         filters = build_vertical_video_filter("clip_01.ass", burn_captions=False)
         self.assertNotIn("subtitles=", filters)
+
+    def test_streamer_layout_only_stacks_a_real_camera_region(self) -> None:
+        camera = {"x": 720, "y": 10, "width": 220, "height": 160}
+        stacked = build_vertical_video_filter("clip_01.ass", False, camera, creator_layout="streamer_stack")
+        self.assertIn("[camraw]crop=220:160:720:10", stacked)
+        self.assertIn("crop=1080:1184:(iw-ow)/2:ih-oh", stacked)
+        self.assertIn("[cam][game]vstack", stacked)
+        self.assertNotIn("subtitles=", stacked)
+        self.assertNotIn("vstack", build_vertical_video_filter("clip_01.ass", creator_layout="streamer_stack"))
+        self.assertNotIn("vstack", build_vertical_video_filter("clip_01.ass", facecam_region=camera))
 
     def setUp(self) -> None:
         self.temp = tempfile.TemporaryDirectory()
@@ -66,10 +79,13 @@ class RenderTechnicalQATests(unittest.TestCase):
             audio_score=5.0,
         )
         self.media = {
-            "format": {"duration": "45.000"},
+            "format": {"duration": "45.000", "format_name": "mov,mp4,m4a,3gp,3g2,mj2"},
             "streams": [
-                {"codec_type": "video", "width": 1080, "height": 1920, "codec_name": "h264"},
-                {"codec_type": "audio", "codec_name": "aac"},
+                {"codec_type": "video", "width": 1080, "height": 1920, "codec_name": "h264",
+                 "pix_fmt": "yuv420p", "field_order": "progressive", "sample_aspect_ratio": "1:1",
+                 "r_frame_rate": "60000/1001", "avg_frame_rate": "60000/1001"},
+                {"codec_type": "audio", "codec_name": "aac", "profile": "LC", "sample_rate": "48000",
+                 "channels": 2, "bit_rate": "190000"},
             ],
         }
 
@@ -151,9 +167,39 @@ class RenderTechnicalQATests(unittest.TestCase):
             self.build(media)
 
     def test_rejects_output_with_wrong_duration(self) -> None:
-        media = {**self.media, "format": {"duration": "30.0"}}
+        media = {**self.media, "format": {**self.media["format"], "duration": "30.0"}}
         with self.assertRaisesRegex(RuntimeError, "duration is outside tolerance"):
             self.build(media)
+
+    def test_render_args_preserve_source_fps_and_set_closed_gop_and_stereo_on_both_encoders(self):
+        fps = social_frame_rate("60000/1001")
+        self.assertEqual(fps, Fraction(60000, 1001))
+        self.assertEqual(social_frame_rate("24000/1001"), Fraction(24))
+        self.assertEqual(social_frame_rate("120/1"), Fraction(60))
+        self.assertEqual(social_frame_rate("0/0"), Fraction(30))
+        for encoder in ("h264_nvenc", "libx264"):
+            args = social_encode_args(fps, encoder)
+            for flag, value in {"-c:v": encoder, "-g": "120", "-fps_mode": "cfr",
+                                "-flags:v": "+cgop", "-pix_fmt": "yuv420p", "-profile:a": "aac_low",
+                                "-ar": "48000", "-ac": "2", "-b:a": "192k", "-movflags": "+faststart+negative_cts_offsets",
+                                "-use_editlist": "0", "-maxrate:v": "22M"}.items():
+                self.assertEqual(args[args.index(flag) + 1], value)
+        self.assertIn("-crf", social_encode_args(fps, "libx264"))
+        self.assertNotIn("-cq", social_encode_args(fps, "libx264"))
+
+    def test_rejects_original_mono_and_variable_average_rate(self):
+        video, audio = self.media["streams"]
+        with self.assertRaisesRegex(RuntimeError, "stereo 48 kHz"):
+            self.build({**self.media, "streams": [video, {**audio, "sample_rate": "22050", "channels": 1}]})
+        with self.assertRaisesRegex(RuntimeError, "frame-rate"):
+            self.build({**self.media, "streams": [{**video, "avg_frame_rate": "45/1"}, audio]})
+
+    def test_records_actual_audio_rate_warning_without_throwing_away_export(self):
+        video, audio = self.media["streams"]
+        qa = self.build({**self.media, "streams": [video, {**audio, "bit_rate": "86000"}]})
+        self.assertEqual(qa["output"]["audio_bitrate_bps"], 86000)
+        self.assertEqual(qa["output"]["audio_bitrate_target_kbps"], 192)
+        self.assertIn("below 128", qa["platform_warnings"][0])
 
     def test_detects_repeat_of_same_source_segment(self) -> None:
         identity = source_segment_fingerprint(self.source, self.clip)

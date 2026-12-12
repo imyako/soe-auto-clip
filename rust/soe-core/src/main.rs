@@ -76,7 +76,7 @@ fn probe_media(path: &Path) -> Result<String, String> {
         .args([
             "-v", "error",
             "-show_entries",
-            "format=duration:stream=codec_type,codec_name,width,height,sample_rate,channels",
+            "format=duration,format_name:stream=codec_type,codec_name,width,height,sample_rate,channels,profile,pix_fmt,sample_aspect_ratio,field_order,r_frame_rate,avg_frame_rate,bit_rate",
             "-of", "json",
         ])
         .arg(path)
