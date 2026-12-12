@@ -984,6 +984,7 @@ def build_candidate_visual_contact_sheet(
 
 
 VISUAL_ACCEPT_CATEGORIES = {"creator_reaction"}
+VISUAL_MONTAGE_HINT = "creator_montage_layout_change"
 
 
 VISUAL_RUBRIC_LIMITS = {
@@ -1186,6 +1187,7 @@ def ask_ollama_to_rank(
     *,
     video: Path | None = None,
     bounded_timeout: float | None = None,
+    allow_montage_hint: bool = False,
 ) -> None:
     """Score candidate moments with transcript plus actual sampled video frames."""
     if not candidates:
@@ -1229,6 +1231,17 @@ def ask_ollama_to_rank(
             print(f"[SOE skills] Using built-in editorial rubric: {exc}")
             editorial_skills = ""
 
+        montage_guidance = (
+            "One non-accept outcome is creator_montage_layout_change: set keep=false only when visible "
+            "frames show a real separate creator camera and a plausible creator reaction in part of the window, "
+            "but a hard shot change moves, resizes, or removes the creator layout so the full window cannot be kept. "
+            "Describe the positions or layouts before and after the change in visual_reason. Do not use this "
+            "label for gameplay-only, cutscenes, HUD portraits, silence, generic narration, ambiguity, "
+            "or when the creator's speech cannot be attributed from the visible evidence. "
+            "For this one non-accept label, confidence measures certainty of the visible layout change, "
+            "not whether the whole clip is worth keeping. "
+            if allow_montage_hint else ""
+        )
         prompt = (
             editorial_skills + "\n\n"
             "You are SOE's GTA VI short-form visual editor. Judge the actual video moments, "
@@ -1247,6 +1260,7 @@ def ask_ollama_to_rank(
             "generic narration, unrelated footage, and unclear moments. Never mistake an "
             "in-game face or dialogue for a creator webcam or creator reaction. Do not infer "
             "the speaker from mixed audio unless the visible facecam supports the reaction. "
+            + montage_guidance +
             "Score the full editorial story with hook clarity (16), context (12), "
             "build/tension (12), payoff (18), emotional value (10), standalone clarity "
             "(10), pacing (8), integrity (8), and evidence strength (6). "
@@ -1312,7 +1326,12 @@ def ask_ollama_to_rank(
             keep = item.get("keep") is True
             visual_reason = str(item.get("visual_reason") or item.get("reason") or "").strip()[:240]
             if category not in VISUAL_ACCEPT_CATEGORIES or not keep or confidence < 0.58:
-                candidate.visual_category = "rejected"
+                hint_evidence = item.get("visual_reason")
+                candidate.visual_category = VISUAL_MONTAGE_HINT if (
+                    allow_montage_hint and category == VISUAL_MONTAGE_HINT and not keep
+                    and 0.70 <= item["visual_confidence"] <= 1.0
+                    and isinstance(hint_evidence, str) and hint_evidence.strip()
+                ) else "rejected"
                 candidate.visual_confidence = confidence
                 candidate.visual_reason = visual_reason or "The sampled frames did not show a strong standalone highlight."
                 candidate.final_score = 0.0
@@ -2428,6 +2447,7 @@ def propose_shot_reaction_windows(
 def try_shot_reaction_review(
     video: Path, parent: Candidate, words: list[dict[str, Any]],
     scene_times: list[float], audio_profile: dict[str, Any], out_dir: Path,
+    *, require_hard_cut: bool = False,
 ) -> tuple[Candidate, dict[str, Any], list[dict[str, Any]]] | None:
     """Recover one stable reaction from a montage without reusing a parent verdict."""
     from soe_facecam import detect_facecam_region
@@ -2438,7 +2458,9 @@ def try_shot_reaction_review(
     if not reaction_timeline_markers(words, parent.start, parent.end):
         return None
     report_process_progress("Checking for a stable camera shot around the reaction")
-    cuts = [cut for cut in scene_times if parent.start < cut < parent.end]
+    # An initially rejected window needs independent hard-cut evidence;
+    # generic adaptive scene changes are not enough to reopen that verdict.
+    cuts = [] if require_hard_cut else [cut for cut in scene_times if parent.start < cut < parent.end]
     if not cuts:
         cuts = probe_local_shot_cuts(video, parent.start, parent.end)
     for attempt, (start, end) in enumerate(propose_shot_reaction_windows(parent, words, cuts), 1):
@@ -2554,10 +2576,11 @@ def process_video(video: Path, clip_seconds: int = DEFAULT_CLIP_SECONDS,
             )
         print(f"Found {len(candidates)} candidate moments. Building visual storyboards...")
         check_process_cancelled()
-        ask_ollama_to_rank(candidates, video=video)
+        ask_ollama_to_rank(candidates, video=video, allow_montage_hint=True)
         check_process_cancelled()
         reviewed_candidates = candidates
         candidates = [candidate for candidate in reviewed_candidates if visual_candidate_is_acceptable(candidate)]
+        montage_parent = None
         if not candidates:
             if all(candidate.visual_category == "unverified" for candidate in reviewed_candidates):
                 detail = next(
@@ -2569,12 +2592,19 @@ def process_video(video: Path, clip_seconds: int = DEFAULT_CLIP_SECONDS,
                     "SOE could not verify any candidate because visual review was unavailable "
                     "or incomplete. Check Visual AI setup and retry. Detail: " + detail
                 )
-            raise RuntimeError(
-                "No verified creator reactions were found. SOE requires strong reaction speech "
-                "and matching visual evidence; ordinary gameplay, Jason/Lucia story scenes, "
-                "and generic narration are intentionally skipped."
-            )
-        apply_review_preferences(candidates)
+            montage_parent = max((
+                candidate for candidate in reviewed_candidates
+                if candidate.visual_category == VISUAL_MONTAGE_HINT
+                and reaction_timeline_markers(words, candidate.start, candidate.end)
+            ), key=lambda candidate: candidate.heuristic_score, default=None)
+            if montage_parent is None:
+                raise RuntimeError(
+                    "No verified creator reactions were found. SOE requires strong reaction speech "
+                    "and matching visual evidence; ordinary gameplay, Jason/Lucia story scenes, "
+                    "and generic narration are intentionally skipped."
+                )
+        else:
+            apply_review_preferences(candidates)
         check_process_cancelled()
 
         report_process_progress("Verifying creator facecam in reviewed candidates")
@@ -2604,9 +2634,15 @@ def process_video(video: Path, clip_seconds: int = DEFAULT_CLIP_SECONDS,
                 facecam_regions[candidate.index] = region
                 facecam_verified.append(candidate)
         if not facecam_verified and not facecam_errors:
-            recovered = try_shot_reaction_review(
-                video, candidates[0], words, scene_times, audio_profile, out_dir,
-            )
+            if montage_parent is not None:
+                recovered = try_shot_reaction_review(
+                    video, montage_parent, words, scene_times, audio_profile, out_dir,
+                    require_hard_cut=True,
+                )
+            else:
+                recovered = try_shot_reaction_review(
+                    video, candidates[0], words, scene_times, audio_profile, out_dir,
+                )
             if recovered is not None:
                 shot, region, words = recovered
                 facecam_verified.append(shot)
@@ -2618,6 +2654,11 @@ def process_video(video: Path, clip_seconds: int = DEFAULT_CLIP_SECONDS,
                 raise RuntimeError(
                     "Creator facecam verification did not complete. Check the source can be decoded and retry. "
                     f"First error: {facecam_errors[0]}"
+                )
+            if montage_parent is not None:
+                raise RuntimeError(
+                    "The visual reviewer spotted a changing creator layout, but no shorter shot "
+                    "independently verified a hard cut, stable creator camera and matching reaction."
                 )
             raise NoVerifiedCreatorFacecam(
                 "SOE found reaction-like speech, but no candidate had a verified corner facecam or separated side camera. "
