@@ -2139,6 +2139,11 @@ def short_creator_speech_recheck(
     return region, verdict
 
 
+class NoVerifiedReaction(RuntimeError):
+    """A completed review did not establish the reaction or edit quality."""
+
+
+
 def process_twitch_clip(
     video: Path,
     broadcaster_name: str,
@@ -2147,6 +2152,7 @@ def process_twitch_clip(
     source_title: str = "",
     source_platform: str = "Twitch",
     reaction_context: dict[str, Any] | None = None,
+    *, output_dir: Path | None = None,
 ) -> bool | ContentRejection:
     """Polish a short source clip (typically 5-65 sec) as a vertical short."""
     video = video.resolve()
@@ -2157,7 +2163,7 @@ def process_twitch_clip(
     safe_broadcaster = re.sub(r"[^A-Za-z0-9_-]+", "_", broadcaster_name).strip("_") or "channel"
     safe_clip = re.sub(r"[^A-Za-z0-9_-]+", "_", clip_id).strip("_") or video.stem
     safe_platform = re.sub(r"[^A-Za-z0-9_-]+", "_", source_platform).strip("_") or "Source"
-    out_dir = OUTPUT_ROOT / f"{safe_platform}_{safe_broadcaster}_{safe_clip}"
+    out_dir = output_dir if output_dir is not None else OUTPUT_ROOT / f"{safe_platform}_{safe_broadcaster}_{safe_clip}"
     out_dir.mkdir(parents=True, exist_ok=True)
     check_process_cancelled()
     duration = ffprobe_duration(video)
@@ -2211,7 +2217,7 @@ def process_twitch_clip(
         else:
             recheck = short_creator_speech_recheck(video, duration, words)
         if not has_reaction and recheck is None:
-            raise RuntimeError(
+            raise NoVerifiedReaction(
                 "Rejected as gameplay/story footage: no explicit streamer reaction was confirmed."
             )
         # Ordinary gameplay cannot qualify regardless of scene cuts and loudness.
@@ -2272,7 +2278,8 @@ def process_twitch_clip(
         check_process_cancelled()
         if not visual_candidate_is_acceptable(candidate):
             detail = " ".join(candidate.visual_reason.split())
-            raise RuntimeError(
+            verdict_error = RuntimeError if candidate.visual_category == "unverified" else NoVerifiedReaction
+            raise verdict_error(
                 "SOE skipped this source: the sampled frames did not verify a creator reaction."
                 + (f" Visual review: {detail[:240]}" if detail else "")
             )
@@ -2297,7 +2304,10 @@ def process_twitch_clip(
         report_process_progress("Rendering the verified clip and captions")
         # Use a different file path so a fallback cannot replace content
         # referenced by a previously queued or manually approved normal edit.
-        review_dir = out_dir.with_name(out_dir.name + "_natural_speech_review") if recheck else out_dir
+        review_dir = (
+            out_dir.with_name(out_dir.name + "_natural_speech_review")
+            if recheck and output_dir is None else out_dir
+        )
         review_dir.mkdir(parents=True, exist_ok=True)
         manifest = review_dir / "selected_clips.json"
         previous_edits = existing_edits(manifest)
@@ -2367,6 +2377,10 @@ def process_twitch_clip(
         write_processing_error(out_dir, video.name, exc)
         print(str(exc))
         return ContentRejection.NO_VERIFIED_CORNER_FACECAM
+    except NoVerifiedReaction as exc:
+        write_processing_error(out_dir, video.name, exc)
+        print(str(exc))
+        return ContentRejection.NO_VERIFIED_REACTION if output_dir is not None else False
     except Exception as exc:
         write_processing_error(out_dir, video.name, exc)
         print(f"Could not polish {source_platform} clip {clip_id}: {type(exc).__name__}: {exc}")
@@ -2513,12 +2527,13 @@ def try_shot_reaction_review(
 
 def process_video(video: Path, clip_seconds: int = DEFAULT_CLIP_SECONDS,
                   clip_count: int = DEFAULT_CLIP_COUNT,
-                  source_metadata: dict[str, Any] | None = None) -> bool | ContentRejection:
+                  source_metadata: dict[str, Any] | None = None, *,
+                  output_dir: Path | None = None) -> bool | ContentRejection:
     video = video.resolve()
     if not video.is_file() or video.suffix.lower() not in SUPPORTED_VIDEO:
         return False
 
-    out_dir = OUTPUT_ROOT / video.stem
+    out_dir = output_dir if output_dir is not None else OUTPUT_ROOT / video.stem
     out_dir.mkdir(parents=True, exist_ok=True)
     audio_path = out_dir / "source_audio_16k.wav"
 
@@ -2570,7 +2585,7 @@ def process_video(video: Path, clip_seconds: int = DEFAULT_CLIP_SECONDS,
             segments, duration, clip_seconds, scene_times, audio_profile
         )
         if not candidates:
-            raise RuntimeError(
+            raise NoVerifiedReaction(
                 "SOE could not locate likely highlight moments in this source. "
                 "No transcript hook, audio event, or scene-based candidate was strong enough."
             )
@@ -2598,7 +2613,7 @@ def process_video(video: Path, clip_seconds: int = DEFAULT_CLIP_SECONDS,
                 and reaction_timeline_markers(words, candidate.start, candidate.end)
             ), key=lambda candidate: candidate.heuristic_score, default=None)
             if montage_parent is None:
-                raise RuntimeError(
+                raise NoVerifiedReaction(
                     "No verified creator reactions were found. SOE requires strong reaction speech "
                     "and matching visual evidence; ordinary gameplay, Jason/Lucia story scenes, "
                     "and generic narration are intentionally skipped."
@@ -2656,7 +2671,7 @@ def process_video(video: Path, clip_seconds: int = DEFAULT_CLIP_SECONDS,
                     f"First error: {facecam_errors[0]}"
                 )
             if montage_parent is not None:
-                raise RuntimeError(
+                raise NoVerifiedReaction(
                     "The visual reviewer spotted a changing creator layout, but no shorter shot "
                     "independently verified a hard cut, stable creator camera and matching reaction."
                 )
@@ -2669,7 +2684,7 @@ def process_video(video: Path, clip_seconds: int = DEFAULT_CLIP_SECONDS,
 
         selected = select_non_overlapping(candidates, clip_count)
         if not selected:
-            raise RuntimeError("No non-overlapping verified creator reactions could be selected.")
+            raise NoVerifiedReaction("No non-overlapping verified creator reactions could be selected.")
 
         print("\nSelected verified creator reactions:")
         for i, candidate in enumerate(selected, 1):
@@ -2751,6 +2766,10 @@ def process_video(video: Path, clip_seconds: int = DEFAULT_CLIP_SECONDS,
         write_processing_error(out_dir, video.name, exc)
         print(str(exc))
         return ContentRejection.NO_VERIFIED_CORNER_FACECAM
+    except NoVerifiedReaction as exc:
+        write_processing_error(out_dir, video.name, exc)
+        print(str(exc))
+        return ContentRejection.NO_VERIFIED_REACTION if output_dir is not None else False
     except FileNotFoundError as exc:
         write_processing_error(out_dir, video.name, exc)
         print(f"Required program not found: {exc}")

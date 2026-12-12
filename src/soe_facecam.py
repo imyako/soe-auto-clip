@@ -23,6 +23,7 @@ class NoVerifiedCreatorFacecam(RuntimeError):
 
 class ContentRejection(Enum):
     NO_VERIFIED_CORNER_FACECAM = "no_verified_corner_facecam"
+    NO_VERIFIED_REACTION = "no_verified_reaction"
 
     def __bool__(self) -> bool:
         # Keep existing callers' success/failure checks while allowing the

@@ -898,6 +898,29 @@ body[data-workspace-view="dashboard"] .hero p{font-size:12px;line-height:1.4;mar
  <div class="status" id="liveStatus" aria-live="polite">Live monitoring is off. SOE will not connect to a stream until you start it here.</div>
  <div class="small">The first version monitors one Twitch channel at a time. It uses the public stream and chat feed, does not need your Twitch password, and keeps recordings locally in a bounded buffer. Finished clips enter the SOE editor and remain subject to the existing rights and publishing approvals.</div>
 </section>
+<section class="panel" id="exactYoutubePanel" data-view="discover" aria-labelledby="exactYoutubeTitle">
+ <h2 id="exactYoutubeTitle">Edit one YouTube video</h2>
+ <p class="muted">Paste a completed public video you have permission to edit. Full videos can be up to 30 minutes, or choose up to 10 minutes from a longer replay. These edits never upload automatically.</p>
+ <form id="exactYoutubeForm" onsubmit="startExactYoutubeEdit(event)">
+  <label for="exactYoutubeUrl">YouTube video link</label>
+  <input id="exactYoutubeUrl" type="url" required maxlength="2048" inputmode="url" autocomplete="off" placeholder="https://www.youtube.com/watch?v=…">
+  <details id="exactYoutubeRange">
+   <summary>Use a specific time range (optional)</summary>
+   <div class="actionrow">
+    <label for="exactYoutubeStartTime">Start timestamp</label><input id="exactYoutubeStartTime" style="width:auto;margin:0" autocomplete="off" placeholder="1:02:00">
+    <label for="exactYoutubeEndTime">End timestamp</label><input id="exactYoutubeEndTime" style="width:auto;margin:0" autocomplete="off" placeholder="1:08:00">
+   </div>
+   <p class="muted">Use MM:SS or HH:MM:SS. Both timestamps are required for a section of 5 seconds to 10 minutes.</p>
+  </details>
+  <div class="actionrow">
+   <label for="exactYoutubeLimit">Maximum clips</label>
+   <select id="exactYoutubeLimit" style="width:auto;margin:0"><option>1</option><option>2</option><option selected>3</option><option>4</option><option>5</option></select>
+   <button id="exactYoutubeStart" class="primary" type="submit">Edit this video</button>
+   <button id="exactYoutubeCancel" type="button" onclick="cancelScan()" hidden>Stop edit</button>
+  </div>
+ </form>
+ <p class="muted" id="exactYoutubeStatus" role="status" aria-live="polite"></p>
+</section>
 <section class="panel" id="scoutingPanel" data-view="discover">
  <h2 tabindex="-1">Automatic scouting and editing status</h2>
  <div class="automation-controls">
@@ -2005,6 +2028,46 @@ function twitchInputSummary(state){
  if(!Number.isSafeInteger(reused)||reused<0||!Number.isSafeInteger(newly)||newly<0||!(reused||newly))return "";
  return "Twitch inputs · "+newly+" new "+(newly===1?"download":"downloads")+" · "+reused+" reused from this device";
 }
+let exactYoutubeSubmitting=false;
+function exactSeconds(value){
+ const parts=value.trim().split(":");
+ if(parts.length<2||parts.length>3||!parts.every(part=>/^\d{1,3}$/.test(part))||
+    Number(parts.at(-1))>=60||(parts.length===3&&Number(parts[1])>=60))return NaN;
+ return parts.reduce((seconds,part)=>seconds*60+Number(part),0);
+}
+async function startExactYoutubeEdit(event){
+ event.preventDefault();
+ const button=el("exactYoutubeStart"), status=el("exactYoutubeStatus");
+ if(button.disabled)return;
+ exactYoutubeSubmitting=true;
+ button.disabled=true;status.textContent="Starting the exact-video edit…";
+ try{
+  const payload={url:el("exactYoutubeUrl").value.trim(),limit:Number(el("exactYoutubeLimit").value)};
+  const start=el("exactYoutubeStartTime").value.trim(),end=el("exactYoutubeEndTime").value.trim();
+  if(start||end){
+   payload.start_seconds=exactSeconds(start);payload.end_seconds=exactSeconds(end);
+   const length=payload.end_seconds-payload.start_seconds;
+   if(!Number.isFinite(length)||length<5||length>600)throw new Error("Enter both timestamps for a range of 5 seconds to 10 minutes.");
+  }
+  const response=await fetch("/api/youtube/edit-exact",{method:"POST",headers:{"Content-Type":"application/json"},
+   body:JSON.stringify(payload)});
+  const result=await response.json();
+  if(!response.ok)throw new Error(result.error||"The edit could not start.");
+  await refreshStatus();
+ }catch(error){status.textContent=error.message;}
+ finally{exactYoutubeSubmitting=false;button.disabled=isStudioScanActive(studioScanState.status);}
+}
+function updateExactYoutubeState(state){
+ const active=isStudioScanActive(state.status), source=state.direct_source;
+ el("exactYoutubeStart").disabled=active||exactYoutubeSubmitting;
+ el("exactYoutubeCancel").hidden=!(source&&active);
+ el("exactYoutubeCancel").disabled=state.status==="cancelling";
+ if(source){
+  const formatTime=value=>[Math.floor(value/3600),Math.floor(value%3600/60),value%60].map((part,index)=>index===0?String(part):String(part).padStart(2,"0")).join(":");
+  const range=source.section_start_seconds==null?"":"Replay range: "+formatTime(source.section_start_seconds)+" to "+formatTime(source.section_end_seconds)+".";
+  el("exactYoutubeStatus").textContent=[state.message,range,...(state.errors||[])].filter(Boolean).join(" ");
+ }
+}
 async function refreshStatus(){
  const request=++scanStatusRequest;
  lastScanStatusRequestedAt=Date.now();
@@ -2033,6 +2096,7 @@ async function refreshStatus(){
   if(!isStudioScanActive(s.state.status))scanStopAccepted=false;
   updateStudioScanSummary();
   updateScanButtons(s.state.status);
+  updateExactYoutubeState(s.state);
   await loadClips();await loadOutputs();
  }catch(e){
   if(request>=lastScanStatusApplied){
