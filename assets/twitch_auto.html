@@ -927,6 +927,8 @@ body[data-workspace-view="dashboard"] .hero p{font-size:12px;line-height:1.4;mar
  </section>
  <div class="actionrow"><button onclick="refreshStatus()">Refresh status</button><button onclick="openClipsFolder()">Open Videos\\clips</button><button id="testYoutube" onclick="testYouTubeDiscovery()">Test YouTube discovery</button><span class="muted">A safe metadata-only search test. It does not download or edit videos.</span></div> <div class="status" id="setupHealth" style="margin-top:12px">Checking desktop app setup…</div>
  <div class="actionrow"><button onclick="refreshHealth()">Check SOE setup</button><button id="visualAISetupButton" class="primary" onclick="startVisualAISetup()">Set up Visual AI automatically</button><a href="https://ollama.com/download" target="_blank" rel="noopener noreferrer">Install Ollama ↗</a><button type="button" onclick="copyVisualAISetupCommand()">Copy model command</button></div>
+ <div class="actionrow" style="margin-top:12px"><button id="checkModelDiagnostics" type="button" onclick="checkModelDiagnostics()">Check this PC</button><span class="small">Read-only: shows local hardware and Ollama settings. It does not run a model or change anything.</span></div>
+ <div id="modelDiagnostics" class="status" role="status" aria-live="polite" hidden></div>
  <div id="visualAISetupProgress" class="status" role="status" aria-live="polite" style="margin-top:10px">Visual AI is required for creator-reaction verification. SOE can start Ollama and download the model automatically.</div>
  <div class="small">The model download is several gigabytes. SOE asks before starting, shows progress, and never publishes unverified gameplay as a creator reaction.</div>
  <div class="small">Manual Scan is the default. Scheduled scans are optional and stay paused until you explicitly enable them. The scan checks YouTube and Twitch when connected.</div>
@@ -1475,6 +1477,35 @@ async function loadMusicTrends(force=false){
   if(d.chart_url)el("musicChartLink").href=d.chart_url;
   if(d.warning)el("musicInfo").textContent=d.warning;
  }catch(e){box.innerHTML='<div class="status">'+esc(e.message)+'</div>'}
+}
+async function checkModelDiagnostics(){
+ const button=el("checkModelDiagnostics"), panel=el("modelDiagnostics");
+ if(button.disabled)return;
+ const size=bytes=>Number.isFinite(bytes)?(bytes/(1024**3)).toFixed(1)+" GiB":"not reported";
+ button.disabled=true; panel.hidden=false; panel.textContent="Checking this PC locally…";
+ try{
+  const response=await fetch("/api/model-diagnostics",{cache:"no-store",headers:{"X-SOE-Diagnostics":"local"}});
+  const d=await response.json();
+  if(!response.ok)throw new Error(d.error||"Could not check this PC.");
+  const m=d.ollama||{}, gpu=d.nvidia||{}, ram=d.ram||{}, disk=d.soe_data_disk||{};
+  const modelState={loaded:"loaded",installed:"installed",not_installed:"not installed",unavailable:"local Ollama did not respond",not_tested:"not checked"}[m.status]||"unknown";
+  const lines=[
+   (m.model||"Visual AI")+": "+modelState+(Number.isFinite(m.installed_size_bytes)?" · "+size(m.installed_size_bytes)+" on disk":""),
+   "Visual review requests "+Number(m.review_context_tokens).toLocaleString()+" context tokens.",
+   Number.isFinite(m.loaded_context_tokens)?"Ollama currently reports "+Number(m.loaded_context_tokens).toLocaleString()+" tokens for the loaded model. This is not a remaining-token estimate.":"Ollama is not reporting the loaded context.",
+   ...(Number.isFinite(m.loaded_context_tokens)&&m.loaded_context_tokens<m.review_context_tokens?["The currently loaded context is smaller than SOE requests for review. This check does not resize it."]:[]),
+   ...(Number.isFinite(m.loaded_vram_bytes)?["Ollama reports "+size(m.loaded_vram_bytes)+" loaded in VRAM for this model."]:[]),
+   "RAM: "+size(ram.available_bytes)+" available / "+size(ram.total_bytes)+" total · SOE data disk: "+size(disk.free_bytes)+" free.",
+   ...((gpu.devices||[]).length?gpu.devices.map(device=>device.name+" · "+size(device.free_bytes)+" free / "+size(device.total_bytes)+" total VRAM"):
+       ["NVIDIA VRAM: "+(gpu.status==="not_tested"?"not checked on this platform.":"not reported by the driver tool.")]),
+   "Faster-Whisper CUDA: not tested by this check. Detecting a GPU does not prove it can transcribe.",
+  ];
+  if(d.whisper_cuda?.last_confirmed_cublas_fallback_at){
+   lines.push("Last confirmed in this app session: transcription used CPU after Windows could not load cublas64_12.dll.");
+  }
+  panel.textContent=lines.join("\n");
+ }catch(error){panel.textContent=error.message}
+ finally{button.disabled=false}
 }
 async function scan(){
  el("scan").disabled=true;el("cancel").disabled=false;el("scan").textContent="Scanning…";
