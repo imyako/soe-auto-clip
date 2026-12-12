@@ -28,6 +28,7 @@ _WHISPER_CACHE = threading.local()
 DEFAULT_CLIP_SECONDS = 45
 DEFAULT_CLIP_COUNT = 3
 from soe_paths import CLIPS_ROOT, ROOT, TOOLS_ROOT
+from soe_facecam import ContentRejection, NoVerifiedCreatorFacecam
 from soe_captions import (
     CAPTION_FONT_SIZE, CAPTION_MARGIN_BOTTOM, CAPTION_MARGIN_LEFT, CAPTION_MARGIN_RIGHT,
     CAPTION_WIDTH_EM, caption_cues, estimated_caption_width_em, write_srt,
@@ -1995,7 +1996,7 @@ def process_twitch_clip(
     source_title: str = "",
     source_platform: str = "Twitch",
     reaction_context: dict[str, Any] | None = None,
-) -> bool:
+) -> bool | ContentRejection:
     """Polish a short source clip (typically 5-65 sec) as a vertical short."""
     video = video.resolve()
     if not video.is_file():
@@ -2110,7 +2111,7 @@ def process_twitch_clip(
             video, start_seconds=0.0, end_seconds=duration
         )
         if not facecam_region:
-            raise RuntimeError(
+            raise NoVerifiedCreatorFacecam(
                 "Rejected as gameplay-only footage: no persistent corner creator facecam "
                 "was verified. SOE will not export a streamer-reaction clip without it."
             )
@@ -2180,6 +2181,10 @@ def process_twitch_clip(
         return True
     except InterruptedError:
         raise
+    except NoVerifiedCreatorFacecam as exc:
+        write_processing_error(out_dir, video.name, exc)
+        print(str(exc))
+        return ContentRejection.NO_VERIFIED_CORNER_FACECAM
     except Exception as exc:
         write_processing_error(out_dir, video.name, exc)
         print(f"Could not polish {source_platform} clip {clip_id}: {type(exc).__name__}: {exc}")
@@ -2206,7 +2211,7 @@ def save_processed(data: dict[str, Any]) -> None:
 
 def process_video(video: Path, clip_seconds: int = DEFAULT_CLIP_SECONDS,
                   clip_count: int = DEFAULT_CLIP_COUNT,
-                  source_metadata: dict[str, Any] | None = None) -> bool:
+                  source_metadata: dict[str, Any] | None = None) -> bool | ContentRejection:
     video = video.resolve()
     if not video.is_file() or video.suffix.lower() not in SUPPORTED_VIDEO:
         return False
@@ -2325,7 +2330,7 @@ def process_video(video: Path, clip_seconds: int = DEFAULT_CLIP_SECONDS,
                     "Creator facecam verification did not complete. Check the source can be decoded and retry. "
                     f"First error: {facecam_errors[0]}"
                 )
-            raise RuntimeError(
+            raise NoVerifiedCreatorFacecam(
                 "SOE found reaction-like speech, but no candidate had a verified corner facecam. "
                 "The source was skipped rather than exporting gameplay or in-game dialogue."
             )
@@ -2409,6 +2414,10 @@ def process_video(video: Path, clip_seconds: int = DEFAULT_CLIP_SECONDS,
 
     except InterruptedError:
         raise
+    except NoVerifiedCreatorFacecam as exc:
+        write_processing_error(out_dir, video.name, exc)
+        print(str(exc))
+        return ContentRejection.NO_VERIFIED_CORNER_FACECAM
     except FileNotFoundError as exc:
         write_processing_error(out_dir, video.name, exc)
         print(f"Required program not found: {exc}")

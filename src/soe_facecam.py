@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import math
 import statistics
+from enum import Enum
 from pathlib import Path
 from typing import Any
 
@@ -10,6 +11,23 @@ from soe_core import check_process_cancelled
 
 class FacecamUnavailableError(RuntimeError):
     """The detector cannot give a trustworthy presence/absence result."""
+
+
+class FacecamEvidenceIncompleteError(RuntimeError):
+    """The source did not decode enough samples for a conclusive rejection."""
+
+
+class NoVerifiedCreatorFacecam(RuntimeError):
+    """Strict, completed facecam inspection found no eligible corner camera."""
+
+
+class ContentRejection(Enum):
+    NO_VERIFIED_CORNER_FACECAM = "no_verified_corner_facecam"
+
+    def __bool__(self) -> bool:
+        # Keep existing callers' success/failure checks while allowing the
+        # scanner to distinguish this one conclusive content result.
+        return False
 
 
 def new_facecam_classifier():
@@ -68,8 +86,11 @@ def detect_facecam_region(
     A face must be small, repeatedly visible in the same screen corner, and
     present in at least half the sampled frames. This deliberately rejects
     centered cutscene characters and ordinary full-screen story footage.
-    Returns source-pixel crop bounds or None when evidence is insufficient.
+    Return crop bounds or None after complete sampling finds no corner camera.
+    A read/metadata problem is not a conclusive content verdict.
     """
+    if sample_count < 4:
+        raise ValueError("Facecam verification requires at least four samples.")
     check_process_cancelled()
     detector = new_facecam_classifier()
     import cv2
@@ -77,23 +98,23 @@ def detect_facecam_region(
     capture = cv2.VideoCapture(str(video))
     if not capture.isOpened():
         capture.release()
-        return None
+        raise FacecamEvidenceIncompleteError("Could not open the source video for facecam verification.")
 
     try:
         fps = float(capture.get(cv2.CAP_PROP_FPS) or 0.0)
         frame_count = int(capture.get(cv2.CAP_PROP_FRAME_COUNT) or 0)
         if fps <= 0 or frame_count <= 0:
-            return None
+            raise FacecamEvidenceIncompleteError("Source has no usable frame timing for facecam verification.")
         duration = frame_count / fps
         start = max(0.0, min(float(start_seconds), duration))
         end = duration if end_seconds is None else max(start, min(float(end_seconds), duration))
         if end - start < 2.0:
-            return None
+            raise FacecamEvidenceIncompleteError("Source window is too short for reliable facecam verification.")
 
         width = int(capture.get(cv2.CAP_PROP_FRAME_WIDTH) or 0)
         height = int(capture.get(cv2.CAP_PROP_FRAME_HEIGHT) or 0)
         if width < 160 or height < 120:
-            return None
+            raise FacecamEvidenceIncompleteError("Source resolution is too low for reliable facecam verification.")
 
         times = [
             start + (end - start) * (index + 0.5) / max(1, sample_count)
@@ -105,7 +126,8 @@ def detect_facecam_region(
 
         for frame_index, timestamp in enumerate(times):
             check_process_cancelled()
-            capture.set(cv2.CAP_PROP_POS_MSEC, timestamp * 1000.0)
+            if not capture.set(cv2.CAP_PROP_POS_MSEC, timestamp * 1000.0):
+                continue
             ok, frame = capture.read()
             if not ok or frame is None:
                 continue
@@ -144,8 +166,15 @@ def detect_facecam_region(
                 })
 
         check_process_cancelled()
-        if successful_samples < max(4, math.ceil(sample_count * 0.5)) or not detections:
+        def no_corner_result() -> None:
+            if successful_samples != sample_count:
+                raise FacecamEvidenceIncompleteError(
+                    f"Only {successful_samples}/{sample_count} facecam samples decoded; retry the source."
+                )
             return None
+
+        if successful_samples < max(4, math.ceil(sample_count * 0.5)) or not detections:
+            return no_corner_result()
 
         clusters: list[list[dict[str, float]]] = []
         for item in detections:
@@ -176,7 +205,7 @@ def detect_facecam_region(
         hits = len({int(item["frame"]) for item in cluster})
         minimum_hits = max(4, math.ceil(successful_samples * 0.50))
         if hits < minimum_hits:
-            return None
+            return no_corner_result()
 
         face_cx = statistics.median(item["cx"] for item in cluster)
         face_cy = statistics.median(item["cy"] for item in cluster)
