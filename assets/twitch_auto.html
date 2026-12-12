@@ -264,6 +264,7 @@ body[data-workspace-view="studio"] .hero-actions{gap:5px}
 </style>
 <style id="soe-swipe-review-style">
 .studio-review-deck{position:relative;isolation:isolate;overflow:hidden;padding:1px;margin:-1px}
+#studioSwipeCard[data-awaiting-review-frame]{opacity:0}
 #studioSwipeCard{transform:translateX(var(--studio-review-x,0px)) rotate(var(--studio-review-angle,0deg));transform-origin:50% 88%;touch-action:pan-y;user-select:none}
 .studio-swipe-grip{display:grid;grid-template-columns:1fr minmax(78px,1fr) 1fr;align-items:center;gap:6px;padding:8px;margin:8px 0 0;border:1px solid #423151;border-radius:9px;background:#16101d;color:#cdbfda;text-align:center;font-size:11px;cursor:grab;touch-action:pan-y;user-select:none}
 .studio-swipe-grip[hidden]{display:none}
@@ -460,6 +461,13 @@ body[data-workspace-view="dashboard"] .hero p{font-size:12px;line-height:1.4;mar
 .dashboard-scan-block #scan:not(:disabled):hover{filter:brightness(1.12)}
 .dashboard-scan-block #cancel{min-height:41px;padding-inline:12px}
 .dashboard-scan-block .scan-state{display:none}
+.dashboard-scan-status[data-result="empty"] .dashboard-phase{border-color:#786353;color:#ffe2b3}
+@keyframes soe-scan-beacon{0%,100%{box-shadow:0 0 0 0 #c697ff00}50%{box-shadow:0 0 0 4px #c697ff34}}
+.dashboard-scan-status[data-active="true"] .dashboard-phase::before{animation:soe-scan-beacon 2s ease-in-out infinite}
+@media(prefers-reduced-motion:reduce){.dashboard-scan-status[data-active="true"] .dashboard-phase::before{animation:none}}
+.dashboard-scan-next{display:flex;gap:4px 10px;align-items:baseline;flex-wrap:wrap;margin-top:6px;padding-top:5px;border-top:1px solid #3f304c;color:#cab8da;font-size:11px;line-height:1.35}
+.dashboard-scan-next[hidden]{display:none}
+.dashboard-scan-next button{background:none;border:0;padding:2px 0;color:#dfc3ff;font-size:11px;text-decoration:underline;text-underline-offset:3px}
 .dashboard-live{color:#e1d1ee;font-size:11px;line-height:1.4;margin:4px 0 0;min-height:14px;overflow-wrap:anywhere}
 .dashboard-source-row{display:flex;align-items:center;flex-wrap:wrap;gap:5px;margin:7px 0 8px}
 .dashboard-source-row span{padding:4px 6px;border:1px solid #4c385e;border-radius:5px;color:#d2c0e4;background:#1f172b;font-size:9px}
@@ -545,7 +553,29 @@ body[data-workspace-view="dashboard"] .hero p{font-size:12px;line-height:1.4;mar
  .dashboard-metric-number{font-size:18px}
  .dashboard-panels{grid-template-columns:minmax(0,1fr);gap:7px}
  #dashboardPreviewMount .studio-viewer{width:100%;height:auto}
+ #dashboardActionsMount .review-actions{grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:8px}
+ #dashboardActionsMount .review-actions button{min-height:44px;font-size:12px}
+ #dashboardPreviewMount .studio-swipe-grip{min-height:36px;margin-top:6px}
 }
+
+#liveMonitorPanel .tracker{margin:0 0 24px;padding:clamp(13px,2vw,24px);border:1px solid #332744;border-radius:14px;background:linear-gradient(140deg,#1e1530,#101019 65%)}
+.tracker-head,.tracker-filters,.tracker-actions{display:flex;gap:9px;align-items:center;flex-wrap:wrap}
+.tracker-head{justify-content:space-between;gap:14px}
+.tracker-head h2{margin:3px 0 6px}
+.tracker-filters select{width:auto;max-width:100%;margin:0}
+.tracker-state{margin-top:12px;font-size:13px;color:#cfc6dc}
+.tracker-list{list-style:none;padding:0;margin:12px 0 0;display:grid;gap:7px}
+.tracker-list:empty{display:none}
+.tracker-row{display:grid;grid-template-columns:30px minmax(0,1fr) auto auto;align-items:center;gap:10px;padding:10px 12px;border:1px solid #2d2639;border-radius:9px;background:#14121b}
+.tracker-rank,.tracker-viewers{font-variant-numeric:tabular-nums}
+.tracker-rank{color:#bda6e5}
+.tracker-stream{min-width:0;overflow-wrap:anywhere}
+.tracker-stream p{margin:4px 0 0}
+.tracker-viewers{color:#e8dcff;white-space:nowrap}
+.tracker-actions a{color:#dbbfff;text-decoration:underline;text-underline-offset:3px}
+.tracker [hidden]{display:none}
+@media(max-width:720px){.tracker-row{grid-template-columns:22px minmax(0,1fr) auto;gap:8px}.tracker-actions{grid-column:2/-1}}
+@media(max-width:390px){.tracker-row{grid-template-columns:18px minmax(0,1fr)}.tracker-viewers{grid-column:2}}
 </style>
 </head><body>
 <header><div class="brand"><img class="logo" src="/brand.svg?v=20261211" alt="SOE Stream Optimization Engine logo"><div>SOE <span style="color:#b48aff">STREAM OPTIMIZATION ENGINE</span><div class="sub">RESEARCH · DISCOVER · EDIT · PUBLISH · LEARN</div></div></div><span id="conn" class="badge">Twitch · Public source ready</span></header>
@@ -596,6 +626,7 @@ body[data-workspace-view="dashboard"] .hero p{font-size:12px;line-height:1.4;mar
     <div class="dashboard-scan-status-heading"><span>Scan status</span><span class="dashboard-phase" id="dashScanPhase">Checking</span></div>
     <p class="dashboard-live" id="dashScanMessage" role="status">Checking local scan status…</p>
     <p class="dashboard-phase-meta" id="dashScanPhaseMeta" hidden></p>
+    <div class="dashboard-scan-next" id="dashScanNext" hidden><span id="dashScanNextText"></span><button type="button" class="studio-scan-link" id="dashScanNextAction" onclick="setActiveView('discover');el('scoutingPanel').querySelector('h2').focus()">Scan details ↗</button></div>
    </div>
    <div class="dashboard-source-row" aria-label="Scan sources"><span><i>▶</i>YouTube public search</span><span><i>◉</i>Twitch public clips</span><span id="dashScanMode">Scan mode loading</span></div>
    <div class="dashboard-recent">
@@ -631,6 +662,23 @@ body[data-workspace-view="dashboard"] .hero p{font-size:12px;line-height:1.4;mar
  <div class="small">Twitch is a public clip source, not an account SOE needs to connect. Live Monitor also uses public channel playback and does not require a Twitch account link.</div>
 </section>
 <section class="panel wide" id="liveMonitorPanel" data-view="live">
+ <section class="tracker" aria-labelledby="trackerTitle">
+  <div class="tracker-head">
+   <div>
+    <div class="muted">PUBLIC TWITCH · BY CONCURRENT VIEWERS</div>
+    <h2 id="trackerTitle">Live Tracker</h2>
+    <div class="small">Find streams that are live now. Looking up streams does not start a recording.</div>
+   </div>
+   <div class="tracker-filters">
+    <label for="liveTrackerScope" class="muted">Category</label>
+    <select id="liveTrackerScope" onchange="loadLiveTracker()"><option value="gta">GTA VI</option><option value="all">All Twitch</option></select>
+    <button id="liveTrackerRefresh" type="button" onclick="loadLiveTracker()">Refresh</button>
+   </div>
+  </div>
+  <div id="liveTrackerStatus" class="tracker-state" role="status" aria-live="polite">Loading public streams when this view opens.</div>
+  <p id="liveTrackerSetup" class="small" hidden>Set <code>SOE_TWITCH_APP_CLIENT_ID</code> and <code>SOE_TWITCH_APP_ACCESS_TOKEN</code> in the SOE app environment, then relaunch SOE. No Twitch account link or viewer sign-in is required.</p>
+  <ol id="liveTrackerRows" class="tracker-list" aria-label="Live Twitch streams, highest concurrent viewers first"></ol>
+ </section>
  <h2>Live Twitch monitor</h2>
  <div class="muted">Enter a public Twitch channel. SOE listens for streamer reaction speech, uses audio and public-chat spikes as supporting evidence, and sends confirmed reaction moments through the editor. When a stable webcam face is found, SOE adds a face-camera inset over the gameplay. Live monitoring is independent from Manual Scan and Scheduled Scans.</div>
  <label for="liveChannelUrl" class="muted">Twitch channel URL or channel name</label>
@@ -648,7 +696,7 @@ body[data-workspace-view="dashboard"] .hero p{font-size:12px;line-height:1.4;mar
  <div class="small">The first version monitors one Twitch channel at a time. It uses the public stream and chat feed, does not need your Twitch password, and keeps recordings locally in a bounded buffer. Finished clips enter the SOE editor and remain subject to the existing rights and publishing approvals.</div>
 </section>
 <section class="panel" id="scoutingPanel" data-view="discover">
- <h2>Automatic scouting and editing status</h2>
+ <h2 tabindex="-1">Automatic scouting and editing status</h2>
  <div class="automation-controls">
   <div><span class="badge" id="autoScanBadge">MANUAL · ON DEMAND</span><div class="automation-meta" id="autoScanNext">Scheduled scans paused. Manual Scan is ready.</div></div>
   <div class="actionrow">
@@ -749,7 +797,7 @@ body[data-workspace-view="dashboard"] .hero p{font-size:12px;line-height:1.4;mar
   <div class="studio-review-deck" id="studioReviewDeck">
   <div class="studio-viewer" id="studioSwipeCard" tabindex="-1" aria-label="Selected export preview" aria-describedby="studioSwipeHelp">
    <video id="studioPlayer" class="studio-player" controls playsinline preload="metadata"></video>
-   <div id="studioEmptyViewer" class="studio-empty"><span class="empty-mark" aria-hidden="true">▶</span><strong>No export selected</strong><span id="studioEmptyMessage">Run a scan or pick a finished clip from the library.</span></div>
+   <div id="studioEmptyViewer" class="studio-empty"><span class="empty-mark" aria-hidden="true">▶</span><strong id="studioEmptyTitle">No export selected</strong><span id="studioEmptyMessage">Run a scan or pick a finished clip from the library.</span></div>
    <img id="studioSwipeStill" class="studio-swipe-still" alt="" hidden>
    <span class="studio-swipe-stamp studio-swipe-keep" aria-hidden="true">Keep</span>
    <span class="studio-swipe-stamp studio-swipe-reject" aria-hidden="true">Reject</span>
@@ -873,7 +921,7 @@ const VIEW_META={
  dashboard:["CREATOR WORKSPACE","Stream Optimization Engine","Find recent reactions. Edit, review, and publish your Shorts."],
  studio:["SOE WORKSPACE / 01","Editor Studio","Review your finished edits, inspect the AI decisions, and choose what stays in your library."],
  discover:["SOE WORKSPACE / 02","Discover","Find new GTA VI moments across YouTube and connected Twitch sources. Scanning stays manual unless you enable a schedule."],
- live:["SOE WORKSPACE / 07","Live Monitor","Monitor a Twitch channel with a separate rolling buffer. Live capture does not start automatically or interrupt your scheduled scans."],
+ live:["SOE WORKSPACE / 07","Live Monitor","Find public Twitch streams, then monitor a channel you have permission to record."],
  audio:["SOE WORKSPACE / 03","Audio & Music","Tune original soundtrack generation, licensed local tracks, and Shorts music research."],
  publish:["SOE WORKSPACE / 04","Publishing","Manage YouTube authorization, upload preferences, approvals, and the publishing queue."],
  learn:["SOE WORKSPACE / 05","AI Learning","Review how creator feedback and eligible audience analytics shape SOE's editorial ranking."],
@@ -894,7 +942,9 @@ function setActiveView(view){
   button.setAttribute("aria-current",active?"page":"false");
  });
  const meta=VIEW_META[selected];
+ updateStudioScanSummary();
  el("viewKicker").textContent=meta[0];el("viewTitle").textContent=meta[1];el("viewDescription").textContent=meta[2];
+ if(selected==="live")loadLiveTracker();
 }
 function initWorkspaceNavigation(){
  document.querySelectorAll("[data-view-button]").forEach(button=>button.addEventListener("click",()=>setActiveView(button.dataset.viewButton)));
@@ -1165,6 +1215,79 @@ async function scan(){
  try{const r=await fetch("/api/scan",{method:"POST",headers:{"Content-Type":"application/json"},body:"{}"});if(!r.ok)throw new Error("Scan request failed ("+r.status+")");await refreshStatus()}
  catch(e){el("status").textContent=e.message;el("scan").disabled=false;el("cancel").disabled=true;el("scan").textContent="Scan now"}
 }
+let liveTrackerRequest=0;
+const liveTrackerViewers=new Intl.NumberFormat();
+function selectLiveTrackerChannel(login){
+ const channel=el("liveChannelUrl");
+ channel.value=login;
+ // Permission is specific to the selected stream, never inherited by a new selection.
+ el("liveRightsConfirm").checked=false;
+ if(!el("liveStart").disabled){
+  el("liveStatus").textContent="Selected @"+login+". Confirm permission for this stream, then start the monitor.";
+  el("liveStart").focus();
+ }else{
+  channel.focus();
+ }
+}
+async function loadLiveTracker(){
+ const request=++liveTrackerRequest;
+ const scope=el("liveTrackerScope").value==="all"?"all":"gta";
+ const status=el("liveTrackerStatus"),rows=el("liveTrackerRows"),refresh=el("liveTrackerRefresh");
+ const setup=el("liveTrackerSetup");
+ const abort=new AbortController(),timeout=setTimeout(()=>abort.abort(),12000);
+ status.textContent="Checking "+(scope==="all"?"all Twitch categories":"GTA VI")+"…";
+ setup.hidden=true;
+ rows.replaceChildren();
+ refresh.disabled=true;
+ try{
+  const response=await fetch("/api/live/tracker?scope="+scope,{cache:"no-store",signal:abort.signal});
+  if(!response.ok)throw new Error("Could not read Twitch live listings.");
+  const data=await response.json();
+  if(request!==liveTrackerRequest)return;
+  const asOf=new Date(data.as_of||"");
+  const checked=Number.isFinite(asOf.getTime())?" Checked at "+asOf.toLocaleTimeString([], {hour:"numeric",minute:"2-digit"})+".":"";
+  const streams=(Array.isArray(data.streams)?data.streams:[]).filter(stream=>stream?.status==="live"&&
+   typeof stream.login==="string"&&/^[a-z0-9_]{1,25}$/.test(stream.login)&&Number.isSafeInteger(stream.viewers)&&stream.viewers>=0)
+   .sort((a,b)=>b.viewers-a.viewers);
+  setup.hidden=data.status!=="not_configured";
+  if(data.status!=="ready"||data.stale){
+   const retry=Number(data.retry_after_seconds);
+   const wait=data.status==="rate_limited"&&Number.isFinite(retry)&&retry>0?" Try again in "+Math.ceil(retry)+" seconds.":"";
+   status.textContent=data.stale?"Twitch returned an older snapshot, so no streams are shown as live. Use Refresh to check again.":(data.message||"Live listings are unavailable.")+wait;
+   return;
+  }
+  const category=scope==="all"?"all Twitch":(data.category?.name||"GTA VI");
+  status.textContent=(streams.length?streams.length+" live "+(streams.length===1?"stream":"streams")+" shown · "+category+".":"No live streams found for "+category+".")+checked;
+  const fragment=document.createDocumentFragment();
+  streams.forEach((stream,index)=>{
+   const row=document.createElement("li");
+   const rank=document.createElement("span");
+   const info=document.createElement("div");
+   const name=document.createElement("strong");
+   const title=document.createElement("p");
+   const viewers=document.createElement("span");
+   const actions=document.createElement("div");
+   const publicClips=document.createElement("a");
+   const select=document.createElement("button");
+   row.className="tracker-row";rank.className="tracker-rank";rank.textContent=String(index+1);rank.setAttribute("aria-hidden","true");
+   info.className="tracker-stream"; name.textContent=stream.display_name||stream.login;title.className="muted";title.textContent=stream.title||"Untitled stream";info.append(name,title);
+   viewers.className="tracker-viewers";viewers.textContent=liveTrackerViewers.format(stream.viewers)+" watching";
+   actions.className="tracker-actions";
+   publicClips.href="https://www.twitch.tv/"+stream.login+"/clips";publicClips.target="_blank";publicClips.rel="noopener noreferrer";
+   publicClips.textContent="Public clips ↗";publicClips.setAttribute("aria-label","View public clips for "+stream.login+" (opens in new tab)");
+   select.type="button";select.textContent="Use channel";select.setAttribute("aria-label","Select "+stream.login+" for Live Monitor");
+   select.addEventListener("click",()=>selectLiveTrackerChannel(stream.login));
+   actions.append(publicClips,select);row.append(rank,info,viewers,actions);fragment.appendChild(row);
+  });
+  rows.replaceChildren(fragment);
+ }catch(error){
+  if(request===liveTrackerRequest)status.textContent=error.name==="AbortError"?"Twitch took too long to respond. Try Refresh.":"Could not load the Live Tracker. Try Refresh.";
+ }finally{
+  clearTimeout(timeout);
+  if(request===liveTrackerRequest)refresh.disabled=false;
+ }
+}
+el("liveChannelUrl").addEventListener("input",()=>{el("liveRightsConfirm").checked=false;});
 function formatLiveDuration(value){
  const seconds=Math.max(0,Number(value)||0);const h=Math.floor(seconds/3600);const m=Math.floor((seconds%3600)/60);const s=Math.floor(seconds%60);
  return h?String(h)+":"+String(m).padStart(2,"0")+":"+String(s).padStart(2,"0"):String(m).padStart(2,"0")+":"+String(s).padStart(2,"0");
@@ -1424,6 +1547,9 @@ async function refreshStatus(){
    el("dashScanPhase").textContent="Unavailable";
    el("dashScanStatus").dataset.active="false";
    el("dashScanPhaseMeta").hidden=true;
+   el("dashScanStatus").dataset.result="";
+   el("dashScanMessage").textContent="Could not read the local scan status.";
+   el("dashScanNext").hidden=true;
   }
  }
 }
@@ -1453,6 +1579,23 @@ function formatStudioTime(value){
 function isStudioScanActive(status){
  return ["starting","running","searching","downloading","processing","cancelling"].includes(status);
 }
+function dashboardScanPresentation(state,active){
+ if(active)return {
+  title:state.status==="cancelling"?"Stopping the scan":"Scan in progress",
+  summary:state.message||"Waiting for a scan update…",
+  next:state.status==="cancelling"?"Waiting for the worker to stop.":"Still working. New exports appear here when ready.",
+  action:false
+ };
+ if(state.status!=="complete"||state.processed==null||Number(state.processed)!==0)return null;
+ const notes=(Array.isArray(state.errors)?state.errors:[]).filter(entry=>typeof entry==="string").map(entry=>entry.trim()).filter(Boolean);
+ const dependencyIssue=notes.find(note=>/opencv/i.test(note)&&/(?:unavailab|not installed|missing|requires|could not import|no module named)/i.test(note));
+ const editorIssue=notes.find(note=>/face.?cam|verif|editor|reaction/i.test(note));
+ const found=Number(state.found)||0,downloaded=Number(state.downloaded)||0;
+ const summary=found?found+" found · "+downloaded+" downloaded · 0 exports":"No eligible sources found · 0 exports";
+ if(dependencyIssue)return {title:"No new exports",summary,next:"SOE reported an OpenCV issue during this scan.",action:true};
+ if(notes.length)return {title:"No new exports",summary,next:editorIssue?"An editing or verification issue was reported.":"The scan reported an issue.",action:true};
+ return {title:"No new exports",summary,next:found?"Check the scan details before retrying.":"Check the sources in Discover or try another scan later.",action:true};
+}
 function updateStudioScanSummary(){
  const state=studioScanState;
  const active=isStudioScanActive(state.status);
@@ -1469,7 +1612,12 @@ function updateStudioScanSummary(){
  const summaryText=active||(state.status&&state.status!=="idle")?detail:"Newest exports first";
  if(summary.textContent!==summaryText)summary.textContent=summaryText;
  summary.title=summaryText;
- el("studioEmptyMessage").textContent=detail;
+ const presentation=dashboardScanPresentation(state,active);
+ const dashboard=document.body.dataset.workspaceView==="dashboard";
+ el("studioEmptyTitle").textContent=dashboard&&presentation?presentation.title:"No export selected";
+ el("studioEmptyMessage").textContent=dashboard&&presentation
+  ?active?"There’s no finished export to review yet.": "Review opens when a finished export is available."
+  :detail;
  function setDashboardText(id,value){
   const node=el(id);if(node.textContent!==value)node.textContent=value;
  }
@@ -1479,18 +1627,27 @@ function updateStudioScanSummary(){
   }
   setDashboardText("dashScanMode",mode);
   const currentPhase={idle:"Ready",starting:"Starting",running:"Scouting",searching:"Searching",downloading:"Downloading",processing:"Editing",cancelling:"Stopping",cancelled:"Cancelled",complete:"Complete",error:"Needs attention"}[state.status]||"Checking";
-  setDashboardText("dashScanPhase",currentPhase);
+  const zero=state.status==="complete"&&state.processed!=null&&Number(state.processed)===0;
+  setDashboardText("dashScanPhase",zero?"No exports":currentPhase);
+  el("dashScanStatus").dataset.result=zero?"empty":"";
+  el("dashScanNext").hidden=!presentation?.next;
+  el("dashScanNextAction").hidden=!presentation?.action;
+  setDashboardText("dashScanNextText",presentation?.next||"");
   el("dashScanStatus").dataset.active=String(active);
   const phaseMeta=el("dashScanPhaseMeta");
   phaseMeta.hidden=!state.updated_at;
   if(state.updated_at)setDashboardText("dashScanPhaseMeta","Last report · "+new Date(state.updated_at).toLocaleTimeString());
   const issue=!active&&state.status!=="idle"&&!Number(state.processed)&&Array.isArray(state.errors)?String(state.errors[0]||"").trim():"";
-  setDashboardText("dashScanMessage",issue?detail+" "+issue.slice(0,170):detail);
+  setDashboardText("dashScanMessage",presentation?.summary||(issue?detail+" "+issue.slice(0,170):detail));
   setDashboardText("dashLocalStatus",active?"Local scan active":"Local scan service online");
   el("dashLocalStatus").dataset.ready="true";
   setDashboardText("dashUpdateTime",state.updated_at?"Updated "+new Date(state.updated_at).toLocaleTimeString():"Awaiting first scan update");
  }
  if(outputRecords.size===0){
+  const note=el("dashLibraryNote");
+  if(!note.hidden&&note.dataset.state==="empty"){
+   setDashboardText("dashLibraryNote",active?"Waiting for the first finished export.":presentation?"No finished exports in this workspace.":"No finished exports yet. Start a scan to find eligible moments.");
+  }
   const message=el("studioLibraryEmptyMessage");
   if(message)message.textContent=detail;
  }
@@ -1629,7 +1786,7 @@ async function loadOutputs(force=false){
   const recentList=el("dashRecentClips");
   recentList.replaceChildren();
   const libraryNote=el("dashLibraryNote");
-  libraryNote.hidden=Boolean(clips.length);libraryNote.textContent="No finished exports yet. Start a scan to find eligible moments.";
+  libraryNote.hidden=Boolean(clips.length);libraryNote.dataset.state=clips.length?"populated":"empty";libraryNote.textContent="No finished exports yet. Start a scan to find eligible moments.";
   for(const clip of clips.slice(0,3)){
    if(!clip.clip_id)continue;
    const row=document.createElement("li"),button=document.createElement("button");
@@ -1655,7 +1812,7 @@ async function loadOutputs(force=false){
   }
  }catch(e){
   lastOutputsSignature=null;el("outputs").textContent="Could not read finished clips from the local backend. Try Refresh.";
-  el("dashLibraryNote").hidden=false;el("dashLibraryNote").textContent="Could not refresh local exports.";
+  el("dashLibraryNote").hidden=false;el("dashLibraryNote").dataset.state="unavailable";el("dashLibraryNote").textContent="Could not refresh local exports.";
  }
 }
 
@@ -1738,9 +1895,9 @@ async function animateStudioReview(direction){
  resetStudioCard();
 }
 function animateStudioEntry(direction){
- const shift=direction==="keep"?-16:direction==="reject"?16:0;
+ const shift=direction==="keep"?-30:direction==="reject"?30:0;
  return animateStudioCard([{transform:"translate("+shift+"px,5px) scale(.985)",opacity:.4},
-  {transform:"translate(0,0) scale(1)",opacity:1}],162,"cubic-bezier(.18,.75,.35,1)");
+  {transform:"translate(0,0) scale(1)",opacity:1}],184,"cubic-bezier(.18,.75,.35,1)");
 }
 function studioActionsHadFocus(){
  const active=document.activeElement;
@@ -1808,15 +1965,35 @@ function captureStudioDeleteStill(){
 function clearStudioDeleteStill(){
  const still=el("studioSwipeStill");still.hidden=true;still.removeAttribute("src");
 }
-function advanceReview(direction,restoreFocus){
+function waitForStudioFrame(player){
+ if(player.readyState>=2||player.error)return Promise.resolve();
+ return new Promise(resolve=>{
+  const timer=setTimeout(done,700);
+  function done(){
+   clearTimeout(timer);
+   player.removeEventListener("loadeddata",done);
+   player.removeEventListener("error",done);
+   resolve();
+  }
+  player.addEventListener("loadeddata",done,{once:true});
+  player.addEventListener("error",done,{once:true});
+ });
+}
+async function advanceReview(direction,restoreFocus){
  const ids=Array.from(outputRecords.keys());
  if(!ids.length){showToast("There are no finished clips to review.");return}
  const index=ids.indexOf(selectedOutputId);
  const next=ids[(index+1+ids.length)%ids.length];
  if(next===selectedOutputId)return;
+ const card=el("studioSwipeCard"),player=el("studioPlayer");
+ const moving=!studioGesturePreference()&&!document.hidden;
  keepStudioKeyboardFocus(restoreFocus);
- selectOutput(encodeURIComponent(next));
- void animateStudioEntry(direction);
+ if(moving)card.dataset.awaitingReviewFrame="";
+ try{
+  selectOutput(encodeURIComponent(next));
+  if(moving)await waitForStudioFrame(player);
+ }finally{delete card.dataset.awaitingReviewFrame;}
+ if(moving&&selectedOutputId===next&&!player.error)await animateStudioEntry(direction);
 }
 async function releaseStudioPreviewForDelete(){
  const player=el("studioPlayer");
@@ -1865,11 +2042,12 @@ async function clipFeedback(choice,encodedTags,encodedClipId){
   const r=await fetch("/api/learning/feedback",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({choice,tags,clip_id})});
   const d=await r.json();if(!r.ok)throw new Error(d.error||"Feedback failed");
   el("learningStatus").textContent=d.duplicate?"That clip's review was already counted. No duplicate learning update was added.":"Saved "+choice+" feedback for this clip. "+d.feedback_count+" total reviewed clips. Ranking adjustment for these tags: "+d.adjustment+".";
-  showToast(d.duplicate?"This review was already counted.":"Saved "+choice+" feedback; moving to the next clip.","success");
+  const hasNext=clip_id===selectedOutputId&&Array.from(outputRecords.keys()).some(id=>id!==clip_id);
+  showToast(d.duplicate?"This review was already counted.":hasNext?"Saved "+choice+" feedback; moving to the next clip.":"Saved "+choice+" feedback.","success");
   el("studioReviewStatus").textContent=d.duplicate?"This clip’s review was already counted.":"Saved "+choice+" feedback.";
   if(clip_id===selectedOutputId){
-   await animateStudioReview(choice);
-   if(clip_id===selectedOutputId)advanceReview(choice,restoreFocus);
+   await animateStudioReview(hasNext?choice:"restore");
+   if(hasNext&&clip_id===selectedOutputId)await advanceReview(choice,restoreFocus);
   }
   void loadLearning();
  }catch(e){

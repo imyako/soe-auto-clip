@@ -2234,6 +2234,15 @@ class Handler(BaseHTTPRequestHandler):
                 update_status = dict(UPDATE_STATUS)
             self.send_json(200, update_status)
             return
+        if parsed.path == "/api/live/tracker":
+            from soe_live_tracker import snapshot_live_tracker
+
+            scope = urllib.parse.parse_qs(parsed.query, keep_blank_values=True).get("scope", ["gta"])[0]
+            if scope not in {"gta", "all"}:
+                self.send_json(400, {"error": "Choose GTA VI or All Twitch for the live tracker."})
+                return
+            self.send_json(200, snapshot_live_tracker(scope))
+            return
         if parsed.path == "/api/live":
             with LIVE_SESSION_LOCK:
                 live_session = LIVE_SESSION

@@ -28,6 +28,10 @@ _WHISPER_CACHE = threading.local()
 DEFAULT_CLIP_SECONDS = 45
 DEFAULT_CLIP_COUNT = 3
 from soe_paths import CLIPS_ROOT, ROOT, TOOLS_ROOT
+from soe_captions import (
+    CAPTION_FONT_SIZE, CAPTION_MARGIN_BOTTOM, CAPTION_MARGIN_LEFT, CAPTION_MARGIN_RIGHT,
+    CAPTION_WIDTH_EM, caption_cues, estimated_caption_width_em, write_srt,
+)
 from soe_core import (
     audio_profile, build_candidate_windows, capture_process_cancel_checker, check_process_cancelled, probe_media,
     report_process_progress, run_ffmpeg_command, scan_media_files, score_candidates,
@@ -1361,39 +1365,18 @@ def select_non_overlapping(candidates: list[Candidate], count: int) -> list[Cand
 
 
 def ass_time(seconds: float) -> str:
-    seconds = max(0.0, seconds)
-    hours = int(seconds // 3600)
-    minutes = int((seconds % 3600) // 60)
-    secs = seconds % 60
-    return f"{hours}:{minutes:02d}:{secs:05.2f}"
-
+    ticks = max(0, int(round(seconds * 100)))
+    hours, ticks = divmod(ticks, 360000)
+    minutes, ticks = divmod(ticks, 6000)
+    whole_seconds, fraction = divmod(ticks, 100)
+    return f"{hours}:{minutes:02d}:{whole_seconds:02d}.{fraction:02d}"
 
 def ass_escape(text: str) -> str:
     return text.replace("\\", r"\\").replace("{", r"\{").replace("}", r"\}")
 
 
 def write_ass(words: list[dict[str, Any]], clip: Candidate, path: Path) -> None:
-    local_words = [
-        {"start": w["start"] - clip.start, "end": w["end"] - clip.start, "word": w["word"]}
-        for w in words
-        if w["end"] > clip.start and w["start"] < clip.end
-    ]
-    groups: list[list[dict[str, Any]]] = []
-    current: list[dict[str, Any]] = []
-    for word in local_words:
-        if word["end"] <= 0 or word["start"] >= clip.end - clip.start:
-            continue
-        if current:
-            gap = word["start"] - current[-1]["end"]
-            previous = current[-1]["word"]
-            if len(current) >= 4 or gap > 0.55 or re.search(r"[.!?]$", previous):
-                groups.append(current)
-                current = []
-        current.append(word)
-    if current:
-        groups.append(current)
-
-    header = """[Script Info]
+    header = f"""[Script Info]
 ScriptType: v4.00+
 PlayResX: 1080
 PlayResY: 1920
@@ -1402,21 +1385,29 @@ WrapStyle: 2
 
 [V4+ Styles]
 Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
-Style: Default,Arial,62,&H00FFFFFF,&H0000D7FF,&H00101010,&H90000000,-1,0,0,0,100,100,0,0,1,5,2,2,65,65,300,1
+Style: Default,Arial,{CAPTION_FONT_SIZE},&H00FFFFFF,&H0000D7FF,&H00101010,&H90000000,-1,0,0,0,100,100,0,0,1,5,2,2,{CAPTION_MARGIN_LEFT},{CAPTION_MARGIN_RIGHT},{CAPTION_MARGIN_BOTTOM},1
 
 [Events]
 Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
 """
     lines = [header]
-    for group in groups:
-        text = " ".join(ass_escape(w["word"]) for w in group)
-        start = max(0.0, group[0]["start"])
-        end = min(clip.end - clip.start, group[-1]["end"] + 0.08)
-        if end <= start:
-            continue
-        lines.append(
-            f"Dialogue: 0,{ass_time(start)},{ass_time(end)},Default,,0,0,0,,{text}\n"
-        )
+    for begin, finish, group in caption_cues(words, clip.start, clip.end):
+        plain = " ".join(row["word"] for row in group)
+        width = estimated_caption_width_em(plain)
+        scale = max(1, min(100, int(CAPTION_WIDTH_EM / max(width, 0.01) * 100)))
+        scale_tag = r"{\fscx" + str(scale) + "}" if scale < 100 else ""
+        for index, word in enumerate(group):
+            start = max(begin, word["start"])
+            # The active word changes at its timestamp without moving the phrase.
+            end = min(finish, group[index + 1]["start"]) if index + 1 < len(group) else finish
+            if ass_time(end) == ass_time(start) or end <= start:
+                continue
+            tokens = [ass_escape(row["word"]) for row in group]
+            tokens[index] = r"{\c&H00D7FF&}" + tokens[index] + r"{\c}"
+            lines.append(
+                f"Dialogue: 0,{ass_time(start)},{ass_time(end)},Default,,0,0,0,,"
+                f"{scale_tag}{' '.join(tokens)}\n"
+            )
     path.write_text("".join(lines), encoding="utf-8-sig")
 
 
@@ -1665,10 +1656,14 @@ def build_technical_qa_record(
         if not ass_path.is_file():
             raise RuntimeError(f"SOE caption track is missing: {ass_path.name}")
         ass_text = ass_path.read_text(encoding="utf-8-sig")
-        caption_safe_area_verified = ",2,65,65,300,1" in ass_text
+        expected_margins = f",2,{CAPTION_MARGIN_LEFT},{CAPTION_MARGIN_RIGHT},{CAPTION_MARGIN_BOTTOM},1"
+        caption_safe_area_verified = expected_margins in ass_text
         if not caption_safe_area_verified:
             raise RuntimeError(f"Caption safe-area margins were not verified: {ass_path.name}")
-        safe_area_description = "Bottom-aligned ASS captions with 300 px bottom and 65 px side margins."
+        safe_area_description = (
+            f"Bottom-aligned ASS captions with {CAPTION_MARGIN_BOTTOM} px below, "
+            f"{CAPTION_MARGIN_LEFT} px left and {CAPTION_MARGIN_RIGHT} px right."
+        )
 
     report_path = output_path.with_suffix(".render.json")
     source_segment_id = source_segment_fingerprint(source_video, clip)
@@ -1783,7 +1778,6 @@ def export_clip(
     else:
         write_ass(words, clip, ass_path)
     # Keep a standards-compatible sidecar track for platform upload/accessibility.
-    from soe_captions import write_srt
     srt_path = out_dir / f"clip_{index:02d}.srt"
     if words:
         write_srt(words, clip.start, clip.end, srt_path)
@@ -1928,8 +1922,10 @@ def export_clip(
             "burned_in_by_soe": bool(words) and not source_captions,
             "srt_sidecar": bool(words),
             "source_burned_in_preserved": source_captions,
-            "bottom_margin_px": 300 if words and not source_captions else None,
-            "side_margin_px": 65 if words and not source_captions else None,
+            "bottom_margin_px": CAPTION_MARGIN_BOTTOM if words and not source_captions else None,
+            "left_margin_px": CAPTION_MARGIN_LEFT if words and not source_captions else None,
+            "right_margin_px": CAPTION_MARGIN_RIGHT if words and not source_captions else None,
+            "style": "timed_word_emphasis" if words and not source_captions else None,
         },
         "audio": {
             "mode": music_mode,

@@ -48,7 +48,7 @@ class RenderTechnicalQATests(unittest.TestCase):
         self.ass.write_text(
             "[V4+ Styles]\n"
             "Style: Default,Arial,62,&H00FFFFFF,&H0000D7FF,&H00101010,&H90000000,"
-            "-1,0,0,0,100,100,0,0,1,5,2,2,65,65,300,1\n",
+            "-1,0,0,0,100,100,0,0,1,5,2,2,100,200,360,1\n",
             encoding="utf-8",
         )
         self.srt = self.output.parent / "clip_01.srt"

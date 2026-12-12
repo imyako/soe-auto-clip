@@ -43,6 +43,21 @@ not sign into a publishing provider or post media just to verify this flow.
 2. Restart SOE. It must not open Google automatically.
 3. Click Connect saved Google account only when ready to authorize or re-authorize YouTube.
 
+## Twitch Live Tracker
+
+Open Live Monitor and try both GTA VI and All Twitch. The tracker shows public
+streams ranked by current viewer count and links to the channel’s public clips.
+It uses a Twitch developer app: set `SOE_TWITCH_APP_CLIENT_ID` and
+`SOE_TWITCH_APP_ACCESS_TOKEN` only in the environment that starts SOE. [Create an
+app access token](https://dev.twitch.tv/docs/authentication/getting-tokens-oauth/#client-credentials-grant-flow)
+from your own private developer app; never commit a token or a client secret.
+The tracker does not connect a viewer account, record, or publish.
+
+Verify that a missing token shows setup guidance without interrupting manual
+clip discovery. Selecting a channel must only fill the address, and must clear
+any previous permission confirmation. Check that a throttled snapshot shows
+when its viewer counts were checked instead of passing them off as current.
+
 ## Live Twitch monitor
 
 1. Start it only on a channel you own or have permission to record.
