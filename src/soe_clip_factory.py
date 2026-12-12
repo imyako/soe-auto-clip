@@ -2110,15 +2110,9 @@ def process_twitch_clip(
         ass_path = out_dir / "clip_01.ass"
         report_process_progress("Verifying the creator facecam")
         from soe_facecam import detect_facecam_region
-        try:
-            facecam_region = detect_facecam_region(
-                video, start_seconds=0.0, end_seconds=duration
-            )
-        except Exception as face_error:
-            raise RuntimeError(
-                "Creator facecam verification failed; source was skipped: "
-                + str(face_error)[:180]
-            ) from face_error
+        facecam_region = detect_facecam_region(
+            video, start_seconds=0.0, end_seconds=duration
+        )
         if not facecam_region:
             raise RuntimeError(
                 "Rejected as gameplay-only footage: no persistent corner creator facecam "
@@ -2306,23 +2300,35 @@ def process_video(video: Path, clip_seconds: int = DEFAULT_CLIP_SECONDS,
         # Verify the creator's persistent corner facecam before selecting clips.
         # Do this across the candidate pool so a weak top-ranked window cannot hide
         # a lower-ranked, genuinely usable reaction.
-        from soe_facecam import detect_facecam_region
+        from soe_facecam import FacecamUnavailableError, detect_facecam_region
         facecam_regions: dict[int, dict[str, Any] | None] = {}
         facecam_verified: list[Candidate] = []
+        facecam_errors: list[str] = []
         for candidate in candidates:
             check_process_cancelled()
             try:
                 region = detect_facecam_region(
                     video, start_seconds=candidate.start, end_seconds=candidate.end
                 )
+            except (InterruptedError, FacecamUnavailableError):
+                # A broken runtime affects every candidate; it is not a
+                # content rejection. Do not retry it on the remaining windows.
+                raise
             except Exception as face_error:
-                print(f"Creator facecam verification unavailable for candidate {candidate.index}: {str(face_error)[:180]}")
+                detail = str(face_error)[:180]
+                facecam_errors.append(detail)
+                print(f"Creator facecam verification unavailable for candidate {candidate.index}: {detail}")
                 region = None
             if region:
                 facecam_regions[candidate.index] = region
                 facecam_verified.append(candidate)
         candidates = facecam_verified
         if not candidates:
+            if facecam_errors:
+                raise RuntimeError(
+                    "Creator facecam verification did not complete. Check the source can be decoded and retry. "
+                    f"First error: {facecam_errors[0]}"
+                )
             raise RuntimeError(
                 "SOE found reaction-like speech, but no candidate had a verified corner facecam. "
                 "The source was skipped rather than exporting gameplay or in-game dialogue."

@@ -5,6 +5,37 @@ import statistics
 from pathlib import Path
 from typing import Any
 
+from soe_core import check_process_cancelled
+
+
+class FacecamUnavailableError(RuntimeError):
+    """The detector cannot give a trustworthy presence/absence result."""
+
+
+def new_facecam_classifier():
+    """Load the OpenCV Haar detector or surface a repairable dependency error."""
+    repair = " Reinstall SOE with the repaired OpenCV runtime, then retry."
+    try:
+        import cv2
+        classifier = cv2.CascadeClassifier
+        cascade_path = Path(cv2.data.haarcascades) / "haarcascade_frontalface_default.xml"
+        if not cascade_path.is_file():
+            raise OSError("Haar cascade data is missing")
+        detector = classifier(str(cascade_path))
+        if detector.empty():
+            raise OSError("Haar cascade could not be initialized")
+    except InterruptedError:
+        raise
+    except (ImportError, AttributeError, OSError) as exc:
+        raise FacecamUnavailableError(
+            f"Creator facecam verification is unavailable: OpenCV face detector or Haar data is missing ({exc})." + repair
+        ) from exc
+    except Exception as exc:
+        raise FacecamUnavailableError(
+            "Creator facecam verification is unavailable: the OpenCV face detector could not initialize." + repair
+        ) from exc
+    return detector
+
 
 def is_corner_facecam_detection(
     x: float, y: float, face_width: float, face_height: float,
@@ -39,10 +70,9 @@ def detect_facecam_region(
     centered cutscene characters and ordinary full-screen story footage.
     Returns source-pixel crop bounds or None when evidence is insufficient.
     """
-    try:
-        import cv2
-    except Exception:
-        return None
+    check_process_cancelled()
+    detector = new_facecam_classifier()
+    import cv2
 
     capture = cv2.VideoCapture(str(video))
     if not capture.isOpened():
@@ -65,11 +95,6 @@ def detect_facecam_region(
         if width < 160 or height < 120:
             return None
 
-        cascade_path = Path(cv2.data.haarcascades) / "haarcascade_frontalface_default.xml"
-        detector = cv2.CascadeClassifier(str(cascade_path))
-        if detector.empty():
-            return None
-
         times = [
             start + (end - start) * (index + 0.5) / max(1, sample_count)
             for index in range(sample_count)
@@ -79,6 +104,7 @@ def detect_facecam_region(
         scale = min(1.0, 960.0 / width)
 
         for frame_index, timestamp in enumerate(times):
+            check_process_cancelled()
             capture.set(cv2.CAP_PROP_POS_MSEC, timestamp * 1000.0)
             ok, frame = capture.read()
             if not ok or frame is None:
@@ -117,6 +143,7 @@ def detect_facecam_region(
                     "h": float(face_height) * inv_scale,
                 })
 
+        check_process_cancelled()
         if successful_samples < max(4, math.ceil(sample_count * 0.5)) or not detections:
             return None
 

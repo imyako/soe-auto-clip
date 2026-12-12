@@ -832,12 +832,10 @@ body[data-workspace-view="dashboard"] .hero p{font-size:12px;line-height:1.4;mar
 <section class="panel wide" id="settingsPanel" data-view="settings">
  <h2>Updates &amp; appearance</h2>
  <div class="muted">Check for new builds, keep previous releases available for rollback, and personalize the dashboard accent color.</div>
- <div class="actionrow"><label for="accentColor" class="muted">Accent color</label><input id="accentColor" type="color" value="#a66bff" style="width:52px;min-width:52px;height:36px;padding:3px" oninput="previewAccentColor(this.value)"><button onclick="saveAccentColor()">Save accent color</button><button onclick="checkUpdates()">Check for updates</button></div>
+ <div class="actionrow"><label for="accentColor" class="muted">Accent color</label><input id="accentColor" type="color" value="#a66bff" style="width:52px;min-width:52px;height:36px;padding:3px" oninput="previewAccentColor(this.value)"><button onclick="saveAccentColor()">Save accent color</button><button id="updateCheckButton" onclick="checkUpdates()">Check for updates</button></div>
  <div id="updateCheckResult" class="status">Update check has not run yet.</div>
- <label style="display:block;margin:14px 0 8px;font-size:13px"><input id="autoUpdateEnabled" type="checkbox" checked> Automatically install verified Windows updates at launch</label>
- <div class="actionrow"><button class="primary" onclick="saveUpdateSettings()">Save update preference</button><a href="https://github.com/imyako/soe-auto-clip/releases" target="_blank" rel="noopener">View previous releases ↗</a></div>
- <div class="status" id="updateInfo">Loading update preference…</div>
- <div class="small">Rollback: pause automatic updates here, install an earlier Windows release, and use the “No update check” Start Menu shortcut while testing it. macOS updates are installed from the release ZIP.</div>
+ <div class="actionrow"><button class="primary" id="installUpdateButton" onclick="installCheckedUpdate()" hidden>Download and install</button><a id="updateReleaseLink" href="https://github.com/imyako/soe-auto-clip/releases" target="_blank" rel="noopener noreferrer">View releases ↗</a></div>
+ <div class="small">Windows opens the normal Setup wizard only after you confirm a checked update. macOS updates are installed manually from the matching release ZIP.</div>
 </section>
 
 </div>
@@ -1906,22 +1904,6 @@ async function syncLearningAnalytics(){
  }catch(e){el("learningStatus").textContent="YouTube Analytics sync failed: "+e.message}
  finally{button.disabled=false;button.textContent="Sync YouTube Analytics"}
 }
-async function loadUpdateSettings(){
- try{
-  const r=await fetch("/api/update-settings",{cache:"no-store"});const d=await r.json();if(!r.ok)throw new Error(d.error||"Could not read update settings");
-  el("autoUpdateEnabled").checked=d.enabled!==false;
-  el("updateInfo").textContent=d.enabled===false?"Automatic updates are paused. Older Windows releases can be installed without an immediate upgrade.":"Automatic updates are enabled for Windows.";
- }catch(e){el("updateInfo").textContent="Could not load update preference: "+e.message}
-}
-async function saveUpdateSettings(){
- const enabled=el("autoUpdateEnabled").checked;
- try{
-  const r=await fetch("/api/update-settings",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({enabled})});
-  const d=await r.json();if(!r.ok)throw new Error(d.error||"Could not save update preference");
-  el("updateInfo").textContent=d.message||"Update preference saved.";
- }catch(e){el("updateInfo").textContent="Could not save update preference: "+e.message}
-}
-
 let lastToastMessage="";
 let accentColor="#a66bff";
 function showToast(message,kind="info"){
@@ -2085,13 +2067,46 @@ async function generatePublishPackage(encodedClipId){
   showToast("Publishing metadata generated for this clip.","success");
  }catch(e){target.textContent="Could not generate metadata: "+e.message}
 }
+let checkedUpdate=null;
 async function checkUpdates(){
- const target=el("updateCheckResult");target.textContent="Checking the latest signed SOE release…";
+ const target=el("updateCheckResult"), check=el("updateCheckButton"), install=el("installUpdateButton");
+ checkedUpdate=null;install.hidden=true;check.disabled=true;
+ target.textContent="Checking your SOE update channel…";
  try{
   const r=await fetch("/api/updates/check",{cache:"no-store"});const d=await r.json();if(!r.ok)throw new Error(d.error||"Update check failed");
-  target.textContent="Installed: "+d.current_tag+" · Latest: "+d.latest_tag+" · "+(!d.version_known?"Could not identify the installed build; compare with the release page.":d.update_available?"Update available.":"SOE is on the latest published tag.")+"\n"+(d.release_url||"");
-  if(d.update_available)showToast("A new SOE build is available.","success");
+  el("updateReleaseLink").href=d.release_url;
+  el("updateReleaseLink").textContent=d.update_available?"Open this release ↗":"View releases ↗";
+  const channel=d.channel==="preview"?"Preview":"Stable";
+  const result=!d.version_known?"This installation could not be verified. Compare on GitHub.":d.update_available
+    ? "Update available: "+d.latest_tag+(d.install_token?"":" · Open the release to install manually.")
+    : "No verified newer build on this channel.";
+  target.textContent=channel+" channel · Installed: "+d.current_tag+"\n"+result;
+  if(d.install_token){checkedUpdate=d;install.hidden=false;}
  }catch(e){target.textContent="Update check failed: "+e.message}
+ finally{check.disabled=false;}
+}
+async function installCheckedUpdate(){
+ const selected=checkedUpdate, target=el("updateCheckResult"), install=el("installUpdateButton"), check=el("updateCheckButton");
+ if(!selected||install.disabled)return;
+ install.disabled=true;check.disabled=true;
+ try{
+  if(!await confirmSOE("Update "+(selected.channel==="preview"?"Preview":"Stable")+" SOE?",
+      "Download and verify "+selected.latest_tag+" from GitHub, then open the Windows Setup wizard. Finish any active work first; the wizard may ask you to close SOE.","Download and open Setup"))return;
+  const r=await fetch("/api/updates/install",{method:"POST",headers:{"Content-Type":"application/json","X-SOE-Update-Intent":"confirmed"},body:JSON.stringify({token:selected.install_token,confirm:true})});
+  const d=await r.json();if(!r.ok)throw new Error(d.error||"Update could not start.");
+  checkedUpdate=null;install.hidden=true;target.textContent="Checking the confirmed update…";
+  const poll=async()=>{
+   try{
+    const response=await fetch("/api/updates/status",{cache:"no-store"}), status=await response.json();
+    if(!response.ok)throw new Error("Could not read update status.");
+    target.textContent=status.message;
+    if(["checking","downloading","installer"].includes(status.state))setTimeout(poll,1500);
+    else check.disabled=false;
+   }catch(e){target.textContent=e.message;check.disabled=false;}
+  };
+  setTimeout(poll,500);
+ }catch(e){target.textContent=e.message;}
+ finally{install.disabled=false;if(checkedUpdate)check.disabled=false;}
 }
 async function loadLearning(){
  try{
@@ -2152,5 +2167,5 @@ async function restoreLearningSnapshot(){
   await loadLearning();
  }catch(e){status.textContent="Could not restore snapshot: "+e.message}
 }
-initWorkspaceNavigation();initStudioSwipe();loadAccentColor();setupOAuthDrop();refreshHealth();loadGoogleOAuthStatus();refreshYoutubeConnectionStatus();["timeupdate","loadedmetadata","durationchange","play","pause","ended","emptied"].forEach(event=>el("studioPlayer").addEventListener(event,updateStudioTimeline));el("studioPlayer").addEventListener("error",()=>{if(selectedOutputId){setStudioMediaError("Preview unavailable. Open the clips folder to check the exported file.");updateStudioTimeline();}});loadAutomationSettings();loadUploadSettings();loadMusicSettings();loadMusicTrends();loadUpdateSettings();loadLearning();loadSkills();loadTrendReport();loadPublishingQueue();loadUploadPostSettings();refreshUploadPostJobs();refreshStatus();setInterval(refreshStatus,5000);refreshLiveMonitor();setInterval(refreshLiveMonitor,3000);
+initWorkspaceNavigation();initStudioSwipe();loadAccentColor();setupOAuthDrop();refreshHealth();loadGoogleOAuthStatus();refreshYoutubeConnectionStatus();["timeupdate","loadedmetadata","durationchange","play","pause","ended","emptied"].forEach(event=>el("studioPlayer").addEventListener(event,updateStudioTimeline));el("studioPlayer").addEventListener("error",()=>{if(selectedOutputId){setStudioMediaError("Preview unavailable. Open the clips folder to check the exported file.");updateStudioTimeline();}});loadAutomationSettings();loadUploadSettings();loadMusicSettings();loadMusicTrends();loadLearning();loadSkills();loadTrendReport();loadPublishingQueue();loadUploadPostSettings();refreshUploadPostJobs();refreshStatus();setInterval(refreshStatus,5000);refreshLiveMonitor();setInterval(refreshLiveMonitor,3000);
 </script></body></html>

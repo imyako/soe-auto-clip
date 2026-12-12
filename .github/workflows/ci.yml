@@ -40,6 +40,7 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           python -m pip install -r requirements.txt
+          python src/soe_native_facecam_smoke.py
           python -m pip check
           python - <<'PY'
           import cv2

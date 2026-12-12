@@ -5,6 +5,7 @@ import json
 import mimetypes
 import os
 import re
+import secrets
 import shutil
 import signal
 import subprocess
@@ -68,7 +69,10 @@ YOUTUBE_CONNECT_REQUEST = threading.Event()
 YOUTUBE_CLIENT_FILE = ROOT / "youtube_client_secret.json"
 YOUTUBE_TOKEN_FILE = REVIEW_DIR / "youtube_token.json"
 AUTOMATION_SETTINGS_FILE = REVIEW_DIR / "automation_settings.json"
-UPDATE_SETTINGS_FILE = REVIEW_DIR / "update_settings.json"
+UPDATE_IN_PROGRESS = threading.Event()
+UPDATE_LOCK = threading.Lock()
+UPDATE_TICKET: dict[str, Any] = {}
+UPDATE_STATUS: dict[str, str] = {"state": "idle", "message": "No update installation has started."}
 AUTO_SCAN_WAKE = threading.Event()
 LIVE_SESSION: LiveTwitchSession | None = None
 LIVE_SESSION_LOCK = threading.Lock()
@@ -1470,7 +1474,7 @@ def youtube_upload_worker_main() -> None:
 def reserve_scan() -> bool:
     """Acquire a fresh scan slot without racing the previous scan's cancellation."""
     with SCAN_CONTROL_LOCK:
-        if APP_SHUTTING_DOWN.is_set() or not SCAN_MUTEX.acquire(blocking=False):
+        if APP_SHUTTING_DOWN.is_set() or UPDATE_IN_PROGRESS.is_set() or not SCAN_MUTEX.acquire(blocking=False):
             return False
         try:
             CANCEL_FILE.unlink(missing_ok=True)
@@ -1987,6 +1991,67 @@ def process_live_capture_clip(
     return {"processed": True, "queued": queued}
 
 
+def installed_app_dir() -> Path:
+    return Path(sys.executable).resolve().parent if getattr(sys, "frozen", False) else SOURCE_ROOT
+
+
+def can_install_update() -> bool:
+    return os.name == "nt" and bool(getattr(sys, "frozen", False))
+
+
+def begin_confirmed_update(token: str) -> tuple[int, dict[str, Any]]:
+    from soe_app_updates import check_for_update, run_confirmed_installer
+
+    # Coordinate reservations with both Scan and Live Monitor start. Do not
+    # hold either lock while fetching a release or starting the native wizard.
+    with SCAN_CONTROL_LOCK, LIVE_SESSION_LOCK, PROCESS_LOCK, UPDATE_LOCK:
+        if (APP_SHUTTING_DOWN.is_set() or UPDATE_IN_PROGRESS.is_set() or SCAN_MUTEX.locked()
+                or bool(LIVE_EDIT_PROCESSES) or (LIVE_SESSION is not None and
+                    (LIVE_SESSION.is_active() or LIVE_SESSION.is_finishing_clips()))):
+            return 409, {"error": "Finish the scan, Live Monitor, or current update before installing."}
+        if not can_install_update():
+            return 409, {"error": "Open the release page to update this build manually."}
+        ticket = dict(UPDATE_TICKET)
+        if (not ticket or time.monotonic() > ticket["expires"]
+                or not secrets.compare_digest(token.encode(), ticket["token"].encode())):
+            return 409, {"error": "The update confirmation expired. Check for updates again."}
+        UPDATE_TICKET.clear()
+        UPDATE_IN_PROGRESS.set()
+        UPDATE_STATUS.update(state="checking", message="Rechecking the confirmed release…")
+
+    def update_worker():
+        def note(state: str, message: str) -> None:
+            with UPDATE_LOCK:
+                UPDATE_STATUS.update(state=state, message=message)
+
+        def ready_to_launch() -> None:
+            if APP_SHUTTING_DOWN.is_set():
+                raise RuntimeError("SOE closed before launching the update.")
+            note("installer", "Windows Setup is open. Review its prompts to finish or cancel.")
+
+        try:
+            root = installed_app_dir()
+            installed, candidate = check_for_update(root)
+            if installed != ticket["installed"] or candidate != ticket["candidate"]:
+                raise RuntimeError("The installed build or available release changed. Check for updates again.")
+            note("downloading", "Downloading and verifying the installer. Keep SOE open.")
+            run_confirmed_installer(candidate, root, ROOT / "update_backups", before_launch=ready_to_launch)
+            note("done", "The installer confirmed the requested update. Restart SOE if needed.")
+        except Exception as exc:
+            note("error", str(exc)[:320])
+        finally:
+            UPDATE_IN_PROGRESS.clear()
+
+    try:
+        threading.Thread(target=update_worker, daemon=True, name="SOE-confirmed-update").start()
+    except Exception:
+        UPDATE_IN_PROGRESS.clear()
+        with UPDATE_LOCK:
+            UPDATE_STATUS.update(state="error", message="Could not start the update worker.")
+        return 503, {"error": "Could not start the update worker."}
+    return 202, {"ok": True}
+
+
 class Handler(BaseHTTPRequestHandler):
     def log_message(self, fmt: str, *args: Any) -> None:
         print("[SOE Twitch] " + (fmt % args))
@@ -2134,26 +2199,40 @@ class Handler(BaseHTTPRequestHandler):
                     })
             self.send_json(200, {"jobs": jobs, "count": len(jobs)})
             return
-        if parsed.path == "/api/update-settings":
-            settings = load_json(UPDATE_SETTINGS_FILE, {"enabled": True})
-            self.send_json(200, {"enabled": settings.get("enabled") is not False})
-            return
         if parsed.path == "/api/updates/check":
+            # A hostile Host is not allowed to read an install confirmation ticket.
+            local_origin = f"http://127.0.0.1:{PORT}"
+            if (self.headers.get("Host") != f"127.0.0.1:{PORT}"
+                    or self.headers.get("Origin") not in {None, local_origin}
+                    or self.headers.get("Sec-Fetch-Site") == "cross-site"):
+                self.send_json(403, {"error": "Open Updates in the local SOE app."})
+                return
             try:
-                release = http_json("https://api.github.com/repos/imyako/soe-auto-clip/releases/latest", timeout=20)
-                latest_tag = str(release.get("tag_name") or "")
-                install_root = Path(sys.executable).resolve().parent if getattr(sys, "frozen", False) else SOURCE_ROOT
-                marker = install_root / "SOE-release.txt"
-                current_tag = marker.read_text(encoding="utf-8").strip() if marker.is_file() else "Unknown"
+                from soe_app_updates import PUBLIC, check_for_update
+                installed, candidate = check_for_update(installed_app_dir())
+                token = None
+                with UPDATE_LOCK:
+                    UPDATE_TICKET.clear()
+                    if candidate and can_install_update() and not UPDATE_IN_PROGRESS.is_set():
+                        token = secrets.token_urlsafe(32)
+                        UPDATE_TICKET.update(token=token, expires=time.monotonic() + 300,
+                                             installed=installed, candidate=candidate)
                 self.send_json(200, {
-                    "ok": True, "current_tag": current_tag, "latest_tag": latest_tag,
-                    "version_known": current_tag not in {"", "Unknown"},
-                    "update_available": bool(current_tag not in {"", "Unknown"} and latest_tag and latest_tag != current_tag),
-                    "release_url": str(release.get("html_url") or "https://github.com/imyako/soe-auto-clip/releases/latest"),
-                    "published_at": release.get("published_at"), "name": str(release.get("name") or latest_tag),
+                    "ok": True, "channel": installed.channel,
+                    "current_tag": installed.tag or "Unknown",
+                    "latest_tag": candidate.tag if candidate else None,
+                    "version_known": installed.known,
+                    "update_available": candidate is not None,
+                    "install_token": token,
+                    "release_url": candidate.page if candidate else PUBLIC,
                 })
             except Exception as exc:
                 self.send_json(502, {"error": f"Could not check GitHub Releases: {str(exc)[:260]}"})
+            return
+        if parsed.path == "/api/updates/status":
+            with UPDATE_LOCK:
+                update_status = dict(UPDATE_STATUS)
+            self.send_json(200, update_status)
             return
         if parsed.path == "/api/live":
             with LIVE_SESSION_LOCK:
@@ -2530,21 +2609,19 @@ class Handler(BaseHTTPRequestHandler):
             except Exception as exc:
                 self.send_json(400, {"error": str(exc)[:500]})
             return
-        if path == "/api/update-settings":
-            enabled = data.get("enabled")
-            if not isinstance(enabled, bool):
-                self.send_json(400, {"error": "The automatic update setting must be true or false."})
+        if path == "/api/updates/install":
+            if (self.headers.get("Host") != f"127.0.0.1:{PORT}" or
+                    self.headers.get("Origin") != f"http://127.0.0.1:{PORT}" or
+                    self.headers.get("X-SOE-Update-Intent") != "confirmed" or
+                    self.headers.get_content_type() != "application/json"):
+                self.send_json(403, {"error": "Confirm the update in the local SOE app."})
                 return
-            save_json(UPDATE_SETTINGS_FILE, {"enabled": enabled})
-            self.send_json(200, {
-                "ok": True,
-                "enabled": enabled,
-                "message": (
-                    "Windows automatic updates are enabled."
-                    if enabled else
-                    "Automatic updates are paused. You can install a previous release without SOE immediately upgrading itself."
-                ),
-            })
+            if (set(data) != {"token", "confirm"} or data.get("confirm") is not True or
+                    not isinstance(data.get("token"), str) or len(data["token"]) > 100):
+                self.send_json(400, {"error": "Confirm the checked release first."})
+                return
+            status, result = begin_confirmed_update(data["token"])
+            self.send_json(status, result)
             return
         if path == "/api/live/start":
             if data.get("confirm_rights") is not True:
@@ -2556,8 +2633,8 @@ class Handler(BaseHTTPRequestHandler):
                 if buffer_minutes not in {3, 5, 10}:
                     raise ValueError("Choose a 3, 5, or 10 minute rolling buffer.")
                 with LIVE_SESSION_LOCK:
-                    if APP_SHUTTING_DOWN.is_set():
-                        self.send_json(503, {"error": "SOE is closing."})
+                    if APP_SHUTTING_DOWN.is_set() or UPDATE_IN_PROGRESS.is_set():
+                        self.send_json(503, {"error": "SOE is closing or installing an update."})
                         return
                     if LIVE_SESSION is not None and LIVE_SESSION.is_active():
                         self.send_json(409, {"error": "A live stream is already being monitored."})
@@ -3061,6 +3138,8 @@ def main() -> None:
                 health = json.loads(response.read().decode("utf-8"))
             if not health.get("packaged"):
                 raise RuntimeError("The packaged-app smoke test did not run from a frozen executable.")
+            from soe_native_facecam_smoke import verify_native_facecam_runtime
+            print(verify_native_facecam_runtime(require_frozen=True))
             required_tools = ("yt_dlp", "deno", "ffmpeg", "ffprobe")
             tools = health.get("tools") or {}
             failed_tools = [
