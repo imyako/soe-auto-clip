@@ -35,7 +35,7 @@ from soe_captions import (
 )
 from soe_core import (
     audio_profile, build_candidate_windows, capture_process_cancel_checker, check_process_cancelled, probe_media,
-    report_process_progress, run_ffmpeg_command, scan_media_files, score_candidates,
+    report_process_progress, run_ffmpeg_command, scan_media_files, score_candidates, transcription_is_isolated,
 )
 
 OUTPUT_ROOT = CLIPS_ROOT
@@ -447,6 +447,14 @@ def _cuda_is_definitely_absent() -> bool:
 
 
 def transcribe(audio_path: Path) -> tuple[list[SpeechSegment], list[dict[str, Any]], str]:
+    if transcription_is_isolated():
+        from soe_transcription_worker import transcribe_owned
+        segments, words, language = transcribe_owned(audio_path)
+        return [SpeechSegment(row["start"], row["end"], row["text"]) for row in segments], words, language
+    return _transcribe_local(audio_path)
+
+
+def _transcribe_local(audio_path: Path) -> tuple[list[SpeechSegment], list[dict[str, Any]], str]:
     try:
         from faster_whisper import WhisperModel
         from faster_whisper.audio import decode_audio
@@ -1216,7 +1224,7 @@ def ask_ollama_to_rank(
             "across that candidate's exact time window. Match the card ID to the candidate "
             "record with the same id. The transcript and numeric audio score are supporting "
             "context only; the frames are the primary evidence for what is happening. "
-            "A visible, persistent corner facecam is REQUIRED for this default creator-"
+            "A visible, separate and persistent creator camera (corner, side inset, or split panel) is REQUIRED for this default creator-"
             "reaction profile. The transcript must contain strong creator-reaction speech; "
             "the frames must show the creator reacting in a way that fits that speech. "
             "ACCEPT only creator_reaction: a visible creator reaction, not a game character "
@@ -2108,12 +2116,12 @@ def process_twitch_clip(
         report_process_progress("Verifying the creator facecam")
         from soe_facecam import detect_facecam_region
         facecam_region = detect_facecam_region(
-            video, start_seconds=0.0, end_seconds=duration
+            video, start_seconds=0.0, end_seconds=duration, allow_side_layout=True
         )
         if not facecam_region:
             raise NoVerifiedCreatorFacecam(
                 "Rejected as gameplay-only footage: no persistent corner creator facecam "
-                "was verified. SOE will not export a streamer-reaction clip without it."
+                "or separated side camera was verified. SOE will not export a streamer-reaction clip without it."
             )
         print(
             "SOE verified a persistent streamer facecam "
@@ -2309,7 +2317,7 @@ def process_video(video: Path, clip_seconds: int = DEFAULT_CLIP_SECONDS,
             check_process_cancelled()
             try:
                 region = detect_facecam_region(
-                    video, start_seconds=candidate.start, end_seconds=candidate.end
+                    video, start_seconds=candidate.start, end_seconds=candidate.end, allow_side_layout=True
                 )
             except (InterruptedError, FacecamUnavailableError):
                 # A broken runtime affects every candidate; it is not a
@@ -2331,7 +2339,7 @@ def process_video(video: Path, clip_seconds: int = DEFAULT_CLIP_SECONDS,
                     f"First error: {facecam_errors[0]}"
                 )
             raise NoVerifiedCreatorFacecam(
-                "SOE found reaction-like speech, but no candidate had a verified corner facecam. "
+                "SOE found reaction-like speech, but no candidate had a verified corner facecam or separated side camera. "
                 "The source was skipped rather than exporting gameplay or in-game dialogue."
             )
         check_process_cancelled()

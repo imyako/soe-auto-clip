@@ -179,10 +179,12 @@ def check_for_update(install_root: Path) -> tuple[Installed, Candidate | None]:
     return installed, candidate
 
 
-def run_confirmed_installer(candidate: Candidate, install_root: Path, cache: Path, *, before_launch=lambda: None) -> None:
+def run_confirmed_installer(candidate: Candidate, install_root: Path, cache: Path, *, before_launch=lambda: None,
+                            progress=lambda state, downloaded, total: None) -> None:
     cache.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix="soe-update-", dir=cache) as folder:
         directory = Path(folder)
+        progress("preparing", 0, None)
         with open_official(candidate.asset(candidate.setup_name + ".sha256")) as response:
             sidecar = b"".join(bounded_chunks(response, 4096, seconds=25)).decode("utf-8-sig").strip()
         expected = re.fullmatch(r"([0-9a-fA-F]{64})  " + re.escape(candidate.setup_name), sidecar)
@@ -191,9 +193,16 @@ def run_confirmed_installer(candidate: Candidate, install_root: Path, cache: Pat
         partial = directory / "download.part"
         digest = hashlib.sha256()
         with open_official(candidate.asset(candidate.setup_name)) as response, partial.open("xb") as file:
+            length = response.headers.get("Content-Length")
+            total = int(length) if length and length.isdigit() and 0 < int(length) <= MAX_INSTALLER_BYTES else None
+            received = 0
+            progress("downloading", received, total)
             for chunk in bounded_chunks(response, MAX_INSTALLER_BYTES, seconds=480):
                 file.write(chunk)
                 digest.update(chunk)
+                received += len(chunk)
+                progress("downloading", received, total)
+        progress("verifying", received, total)
         if digest.hexdigest() != expected[1].lower():
             raise UpdateError("SOE installer SHA-256 verification failed; nothing was launched.")
         installer = directory / candidate.setup_name

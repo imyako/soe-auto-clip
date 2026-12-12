@@ -136,6 +136,10 @@ def append_startup_exception_log(log_file: Path, traceback_text: str) -> None:
 
 
 def main() -> int:
+    # Dispatch the owned speech worker before GUI setup, migrations and server bind.
+    if sys.argv[1:2] == ["--soe-transcription-worker"]:
+        from soe_transcription_worker import worker_main
+        return worker_main(sys.argv[2:])
     try:
         if getattr(sys, "frozen", False):
             configure_packaged_runtime()

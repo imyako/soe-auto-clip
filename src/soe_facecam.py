@@ -74,19 +74,65 @@ def is_corner_facecam_detection(
     return small_face and corner_position
 
 
+def _side_panel_bounds(gray, x: int, y: int, fw: int, fh: int) -> tuple[int, int, int, int] | None:
+    """Find a strong, tall vertical seam separating an edge panel from gameplay."""
+    import numpy as np
+
+    height, width = gray.shape
+    mid_y = y + fh // 2
+    center_x = (x + fw / 2.0) / width
+    if not (0.03 <= fw / width <= 0.26 and 0.05 <= fh / height <= 0.48):
+        return None
+    if 0.32 < center_x < 0.68:
+        return None
+    right = center_x >= 0.68
+    view = gray[:, ::-1] if right else gray
+    face_right = width - x if right else x + fw
+    begin = max(int(width * 0.13), face_right + max(4, int(fw * 0.10)))
+    end = min(width - 4, int(width * 0.50))
+    if begin >= end:
+        return None
+
+    # Compare pixels straddling each potential interior seam. A face near an
+    # edge is not evidence on its own, nor is a little edge around its eyes.
+    step = max(4, height // 48)
+    look = max(int(fh * 0.7), int(height * 0.09))
+    lo, hi = max(0, mid_y - look), min(height, mid_y + look)
+    left = view[lo:hi, begin - 2:end - 2].astype(np.int16)
+    delta = np.abs(left - view[lo:hi, begin + 2:end + 2])
+    support = (delta >= 23).mean(axis=0)
+    seam = begin + int(np.argmax(support))
+    if float(support[seam - begin]) < 0.68:
+        return None
+    strong = np.abs(view[:, seam - 2].astype(np.int16) - view[:, seam + 2]) >= 23
+    top, bottom = mid_y, mid_y
+    while top > 0 and float(strong[max(0, top - step):top].mean()) >= 0.55:
+        top = max(0, top - step)
+    while bottom < height and float(strong[bottom:min(height, bottom + step)].mean()) >= 0.55:
+        bottom = min(height, bottom + step)
+    if bottom - top < max(int(height * 0.20), int(fh * 1.3)):
+        return None
+    if top > y + int(fh * 0.1) or bottom < y + int(fh * 0.9):
+        return None
+    pad = 3  # crop inside the seam, not across it
+    return (width - seam + pad, top, width, bottom) if right else (0, top, seam - pad, bottom)
+
+
 def detect_facecam_region(
     video: Path,
     *,
     start_seconds: float = 0.0,
     end_seconds: float | None = None,
     sample_count: int = 16,
+    allow_side_layout: bool = False,
 ) -> dict[str, Any] | None:
     """Find a persistent corner webcam overlay, not a face anywhere in gameplay.
 
     A face must be small, repeatedly visible in the same screen corner, and
     present in at least half the sampled frames. This deliberately rejects
     centered cutscene characters and ordinary full-screen story footage.
-    Return crop bounds or None after complete sampling finds no corner camera.
+    A verified creator candidate can also use a separated, stable side panel
+    within its own time window. Return crop bounds or None on complete absence.
     A read/metadata problem is not a conclusive content verdict.
     """
     if sample_count < 4:
@@ -120,7 +166,7 @@ def detect_facecam_region(
             start + (end - start) * (index + 0.5) / max(1, sample_count)
             for index in range(sample_count)
         ]
-        detections: list[dict[str, float]] = []
+        detections: list[dict[str, Any]] = []
         successful_samples = 0
         scale = min(1.0, 960.0 / width)
 
@@ -152,18 +198,24 @@ def detect_facecam_region(
             inv_scale = 1.0 / scale
             sample_height, sample_width = frame.shape[:2]
             for x, y, face_width, face_height in found:
-                if not is_corner_facecam_detection(
-                    float(x), float(y), float(face_width), float(face_height),
-                    float(sample_width), float(sample_height),
-                ):
-                    continue
-                detections.append({
+                panel = (
+                    _side_panel_bounds(gray, int(x), int(y), int(face_width), int(face_height))
+                    if allow_side_layout else None
+                )
+                record = {
                     "frame": float(frame_index),
                     "cx": (float(x) + float(face_width) / 2.0) * inv_scale,
                     "cy": (float(y) + float(face_height) / 2.0) * inv_scale,
                     "w": float(face_width) * inv_scale,
                     "h": float(face_height) * inv_scale,
-                })
+                }
+                if is_corner_facecam_detection(
+                    float(x), float(y), float(face_width), float(face_height),
+                    float(sample_width), float(sample_height),
+                ):
+                    detections.append({**record, "panel": None})
+                if panel is not None:
+                    detections.append({**record, "panel": tuple(value * inv_scale for value in panel)})
 
         check_process_cancelled()
         def no_corner_result() -> None:
@@ -176,12 +228,22 @@ def detect_facecam_region(
         if successful_samples < max(4, math.ceil(sample_count * 0.5)) or not detections:
             return no_corner_result()
 
-        clusters: list[list[dict[str, float]]] = []
+        clusters: list[list[dict[str, Any]]] = []
         for item in detections:
             center = (item["cx"] / width, item["cy"] / height)
             best_cluster = None
             best_distance = 1.0
             for cluster in clusters:
+                panel, first_panel = item["panel"], cluster[0]["panel"]
+                if (panel is None) != (first_panel is None):
+                    continue
+                if panel is not None and (
+                    abs(panel[0] - first_panel[0]) > width * 0.035
+                    or abs(panel[2] - first_panel[2]) > width * 0.035
+                    or abs(panel[1] - first_panel[1]) > height * 0.12
+                    or abs(panel[3] - first_panel[3]) > height * 0.12
+                ):
+                    continue
                 cx = statistics.median(value["cx"] for value in cluster) / width
                 cy = statistics.median(value["cy"] for value in cluster) / height
                 distance = math.hypot(center[0] - cx, center[1] - cy)
@@ -193,45 +255,87 @@ def detect_facecam_region(
             else:
                 best_cluster.append(item)
 
-        # Prefer a face that persists at a stable screen location across
-        # sampled moments, rather than the largest face in one gameplay frame.
-        cluster = max(
-            clusters,
+        eligible = []
+        for cluster in clusters:
+            indices = sorted({int(item["frame"]) for item in cluster})
+            side = cluster[0]["panel"] is not None
+            minimum = max(4, math.ceil(successful_samples * (0.75 if side else 0.50)))
+            if len(indices) < minimum:
+                continue
+            if side and (
+                indices[0] > 1 or indices[-1] < sample_count - 2
+                or any(b - a > 3 for a, b in zip(indices, indices[1:]))
+            ):
+                continue
+            eligible.append(cluster)
+        if not eligible:
+            return no_corner_result()
+        def build_region(cluster: list[dict[str, Any]]) -> dict[str, Any] | None:
+            hits = len({int(item["frame"]) for item in cluster})
+
+            face_cx = statistics.median(item["cx"] for item in cluster)
+            face_cy = statistics.median(item["cy"] for item in cluster)
+            face_w = statistics.median(item["w"] for item in cluster)
+            face_h = statistics.median(item["h"] for item in cluster)
+
+            panel = None
+            if cluster[0]["panel"] is not None:
+                # Take the intersection of the observed panel, ensuring the static
+                # crop never drifts over the verified seam within this candidate.
+                boxes = [item["panel"] for item in cluster]
+                panel = (
+                    math.ceil(max(box[0] for box in boxes)),
+                    math.ceil(max(box[1] for box in boxes)),
+                    math.floor(min(box[2] for box in boxes)),
+                    math.floor(min(box[3] for box in boxes)),
+                )
+                if not (
+                    panel[0] <= face_cx - face_w / 2 and panel[2] >= face_cx + face_w / 2
+                    and panel[1] <= face_cy - face_h / 2 and panel[3] >= face_cy + face_h / 2
+                ):
+                    return None
+
+            # A 4:3 crop around the face includes the streamer's head and shoulders,
+            # rather than presenting a tiny face-only zoom.
+            left, top, right, bottom = panel or (0, 0, width, height)
+            crop_w = int(min(right - left, width * 0.48, max(width * 0.18, face_w * 4.6)))
+            crop_h = int(min(bottom - top, height * 0.48, crop_w * 0.75))
+            crop_w = min(crop_w, int(crop_h * 4.0 / 3.0))
+            crop_h = int(crop_w * 0.75)
+            center_y = face_cy + face_h * 0.35
+            x = int(max(left, min(right - crop_w, face_cx - crop_w / 2.0)))
+            y = int(max(top, min(bottom - crop_h, center_y - crop_h / 2.0)))
+            if panel is not None and not (
+                x <= face_cx - face_w / 2 and x + crop_w >= face_cx + face_w / 2
+                and y <= face_cy - face_h / 2 and y + crop_h >= face_cy + face_h / 2
+            ):
+                return None
+
+            return {
+                "x": x,
+                "y": y,
+                "width": crop_w,
+                "height": crop_h,
+                "face_hits": hits,
+                "sample_count": successful_samples,
+                "confidence": round(hits / max(1, successful_samples), 3),
+                "is_facecam": True,
+                "placement": "persistent_side_panel" if panel else "persistent_corner_webcam",
+                **({"panel_bounds": list(panel)} if panel else {}),
+            }
+
+        for cluster in sorted(
+            eligible,
             key=lambda items: (
                 len({int(item["frame"]) for item in items}),
+                items[0]["panel"] is not None,
                 statistics.median(item["w"] * item["h"] for item in items),
             ),
-        )
-        hits = len({int(item["frame"]) for item in cluster})
-        minimum_hits = max(4, math.ceil(successful_samples * 0.50))
-        if hits < minimum_hits:
-            return no_corner_result()
-
-        face_cx = statistics.median(item["cx"] for item in cluster)
-        face_cy = statistics.median(item["cy"] for item in cluster)
-        face_w = statistics.median(item["w"] for item in cluster)
-        face_h = statistics.median(item["h"] for item in cluster)
-
-        # A 4:3 crop around the face includes the streamer's head and shoulders,
-        # rather than presenting a tiny face-only zoom.
-        crop_w = int(min(width * 0.48, max(width * 0.18, face_w * 4.6)))
-        crop_h = int(min(height * 0.48, crop_w * 0.75))
-        crop_w = min(crop_w, int(crop_h * 4.0 / 3.0))
-        crop_h = int(crop_w * 0.75)
-        center_y = face_cy + face_h * 0.35
-        x = int(max(0, min(width - crop_w, face_cx - crop_w / 2.0)))
-        y = int(max(0, min(height - crop_h, center_y - crop_h / 2.0)))
-
-        return {
-            "x": x,
-            "y": y,
-            "width": crop_w,
-            "height": crop_h,
-            "face_hits": hits,
-            "sample_count": successful_samples,
-            "confidence": round(hits / max(1, successful_samples), 3),
-            "is_facecam": True,
-            "placement": "persistent_corner_webcam",
-        }
+            reverse=True,
+        ):
+            result = build_region(cluster)
+            if result is not None:
+                return result
+        return no_corner_result()
     finally:
         capture.release()

@@ -2,7 +2,9 @@ google-api-python-client>=2.203.0
 google-auth-httplib2>=0.2.0
 google-auth-oauthlib>=1.5.0
 yt-dlp[default]>=2026.12.6
-faster-whisper>=1.2.1
+# Faster-Whisper 1.2.1 audio decode still uses the PyAV metadata_errors API removed in 19.
+av==18.1.1
+faster-whisper==1.2.1
 numpy>=2.4.6
 pywebview>=6.2.1
 rapidocr-onnxruntime>=1.4.4
