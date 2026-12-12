@@ -29,6 +29,8 @@ from soe_automation import (
 from soe_paths import CLIPS_ROOT, ROOT, SOURCE_ROOT, TOOLS_ROOT
 from soe_core import configure_process_control, engine_status, scan_media_files
 from soe_live_stream import LiveStreamError, LiveTwitchSession, normalize_twitch_channel
+from soe_content_rotation import load_youtube_cooldowns, record_youtube_facecam_rejection
+from soe_facecam import ContentRejection
 REVIEW_DIR = ROOT / "review_data"
 STATUS_FILE = REVIEW_DIR / "twitch_auto_status.json"
 REFERENCE_FILE = REVIEW_DIR / "reference_videos.json"
@@ -44,6 +46,7 @@ MAX_YOUTUBE_AGE_DAYS = 30
 YT_DOWNLOAD_ROOT = ROOT / "downloads" / "YouTube"
 UPLOAD_QUEUE_DIR = ROOT / "upload_queue"
 YT_ARCHIVE_FILE = REVIEW_DIR / "youtube_download_archive.json"
+YT_CONTENT_COOLDOWN_FILE = REVIEW_DIR / "youtube_facecam_retry.json"
 CACHE_CLEANUP_SETTINGS = REVIEW_DIR / "download_cache_cleanup.json"
 TWITCH_CLIP_ARCHIVE_FILE = REVIEW_DIR / "twitch_public_clip_archive.json"
 YT_DISCOVERY_QUERIES = [
@@ -1277,7 +1280,7 @@ def prioritize_recent_short_source(queue: list[dict[str, Any]]) -> list[dict[str
     return queue
 
 
-def process_youtube_item(item: dict[str, Any], video: Path) -> bool:
+def process_youtube_item(item: dict[str, Any], video: Path) -> bool | ContentRejection:
     from soe_clip_factory import ffprobe_duration, process_twitch_clip, process_video
     duration = ffprobe_duration(video)
     creator = str(item.get("creator") or "YouTube")
@@ -1612,7 +1615,12 @@ def scan_and_process(*, mutex_acquired: bool = False, manual: bool = False) -> N
         set_state(status="downloading", message=f"Found {total_found} YouTube candidates. Fetching up to {YT_MAX_DOWNLOADS_PER_SCAN} new videos…", found=total_found)
         archive = load_youtube_archive()
         unprocessed = [x for x in youtube_videos if str(x["external_id"]) not in archive]
-        ranked_queue = unprocessed[:YT_MAX_DOWNLOADS_PER_SCAN]
+        # This is automatic source selection even when Scan is user-initiated.
+        # An explicitly supplied file/source goes directly through the editor.
+        cooldowns = load_youtube_cooldowns(YT_CONTENT_COOLDOWN_FILE)
+        ready = [x for x in unprocessed if str(x["external_id"]) not in cooldowns]
+        deferred = len(unprocessed) - len(ready)
+        ranked_queue = ready[:YT_MAX_DOWNLOADS_PER_SCAN]
         queue = prioritize_recent_short_source(ranked_queue)
         short_source_prioritized = queue is not ranked_queue
         already_processed = len(youtube_videos) - len(unprocessed)
@@ -1621,6 +1629,8 @@ def scan_and_process(*, mutex_acquired: bool = False, manual: bool = False) -> N
         discovery_diagnostics.update(
             already_processed=already_processed,
             new_candidates=len(unprocessed),
+            content_cooldown_deferred=deferred,
+            ready_candidates=len(ready),
             queued_for_download=len(queue),
             short_source_prioritized=short_source_prioritized,
         )
@@ -1628,6 +1638,11 @@ def scan_and_process(*, mutex_acquired: bool = False, manual: bool = False) -> N
             errors.append(
                 f"YouTube found {len(youtube_videos)} eligible source(s), but all were already edited "
                 "and skipped by the download archive. No new YouTube source was downloaded."
+            )
+        if deferred:
+            errors.append(
+                f"{deferred} previously checked YouTube source(s) had no verified creator facecam "
+                "and are deferred for at most 24 hours. SOE selects other eligible sources when available."
             )
         set_state(youtube_discovery_diagnostics=discovery_diagnostics, errors=errors[-12:])
         for index, item in enumerate(queue, 1):
@@ -1657,10 +1672,25 @@ def scan_and_process(*, mutex_acquired: bool = False, manual: bool = False) -> N
                         set_state(youtube_upload_status=f"Queued {queued} YouTube edit(s) for automatic upload.")
                 else:
                     detail = read_editor_failure(item, video)
+                    retry = "Source remains eligible for retry."
+                    if ok is ContentRejection.NO_VERIFIED_CORNER_FACECAM:
+                        try:
+                            with SCAN_CONTROL_LOCK:
+                                raise_if_cancelled()
+                                recorded = record_youtube_facecam_rejection(
+                                    YT_CONTENT_COOLDOWN_FILE, str(item["external_id"]),
+                                )
+                            if recorded:
+                                retry = "Automatic source selection will try other candidates for up to 24 hours."
+                        except InterruptedError:
+                            raise
+                        except OSError:
+                            # Read-only/unavailable storage must not block a scan.
+                            pass
                     errors.append(
                         f"YouTube {item.get('external_id')}: "
                         f"{detail or 'editor returned no output and did not write a diagnostic'} "
-                        "Source remains eligible for retry."
+                        f"{retry}"
                     )
             except InterruptedError: raise
             except Exception as exc:
