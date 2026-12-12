@@ -7,6 +7,7 @@ import shutil
 import subprocess
 import tempfile
 import unittest
+from dataclasses import replace
 from pathlib import Path
 from unittest.mock import patch
 
@@ -49,9 +50,41 @@ def visual_envelope(category, *, keep=False, confidence=.93, reason="Separate ca
     }]})}
 
 
+def dangling_words():
+    return reaction_words(6) + [
+        {"start": 14.15, "end": 14.28, "word": "We"},
+        {"start": 14.30, "end": 14.6, "word": "landed."},
+        {"start": 15.20, "end": 15.65, "word": "Anyway"},
+    ]
+
+
 class ShotReactionReviewTests(unittest.TestCase):
     def tearDown(self):
         configure_process_control()
+
+    def test_word_boundary_requires_punctuation_pause_payoff_and_no_prior_verdict(self):
+        words = dangling_words()
+        draft = replace(parent_candidate(), end=15.4, ai_score=None,
+                        visual_category="unverified", visual_reason="", visual_confidence=0)
+        planned, = editor.finish_candidates_on_sentences([draft], words, [], {})
+        self.assertEqual((planned.start, planned.end), (0, 14.84))
+        self.assertTrue(planned.transcript.endswith("We landed."))
+        self.assertNotIn("Anyway", planned.transcript)
+        self.assertIs(editor.finish_candidate_on_sentence(draft, words, [15.08], {}), draft)
+        self.assertIs(editor.finish_candidate_on_sentence(draft, [*words[:-2], {**words[-2], "word": "Dr."}, words[-1]], [], {}), draft)
+        self.assertIs(editor.finish_candidate_on_sentence(draft, words[5:], [], {}), draft)
+        self.assertIs(editor.finish_candidate_on_sentence(draft, [*words[:-1], {**words[-1], "end": 15.3}], [], {}), draft)
+        reviewed = replace(draft, ai_score=93, visual_category="creator_reaction")
+        self.assertIs(editor.finish_candidate_on_sentence(reviewed, words, [], {}), reviewed)
+        # This otherwise identical sentence ends before a full late
+        # reaction can land. Its payoff margin vetoes the cosmetic trim.
+        late_payoff = [
+            *words[:5],
+            {"start": 13.80, "end": 13.95, "word": "No"},
+            {"start": 14.05, "end": 14.32, "word": "way!"},
+            *words[-2:],
+        ]
+        self.assertIs(editor.finish_candidate_on_sentence(draft, late_payoff, [], {}), draft)
 
     def test_proposals_require_localized_reaction_and_real_cut(self):
         parent = parent_candidate()
@@ -229,6 +262,55 @@ class ShotReactionReviewTests(unittest.TestCase):
             self.assertTrue(item["technical_qa"]["checks"]["full_decode_integrity"])
             self.assertTrue(Path(item["captions_file"]).is_file())
             self.assertGreater(Path(item["file"]).stat().st_size, 1000)
+
+            # A window that already has a stable camera can trim its dangling
+            # next word before its single existing visual review, then render
+            # that identical range with real FFmpeg, facecam, and captions.
+            draft = replace(parent_candidate(), end=15.4, ai_score=None,
+                            visual_category="unverified", visual_reason="", visual_confidence=0)
+            words = dangling_words()
+            trimmed_root = root / "trimmed"
+            original_asr = (
+                [editor.SpeechSegment(6, 15.65, "No way! Oh my god! We landed. Anyway")],
+                words, "en",
+            )
+            reviewed_ranges = []
+
+            def accept_exact(candidates, **kwargs):
+                reviewed_ranges.extend((c.start, c.end, c.transcript) for c in candidates)
+                accept(candidates, **kwargs)
+
+            with (
+                patch.object(editor, "OUTPUT_ROOT", trimmed_root),
+                patch.object(editor, "scene_boundaries", return_value=[]),
+                patch.object(editor, "make_candidates", return_value=[draft]),
+                patch.object(editor, "transcribe", return_value=original_asr) as transcribe,
+                patch.object(editor, "ask_ollama_to_rank", side_effect=accept_exact) as judge,
+                patch.object(editor, "apply_review_preferences"),
+                patch.object(editor, "source_has_burned_in_captions", return_value=False),
+                patch.object(editor, "configured_music_mode", return_value="shorts_library"),
+                patch.object(editor, "record_committed_exports"),
+            ):
+                self.assertTrue(editor.process_video(source))
+            review, = reviewed_ranges
+            self.assertEqual(review, (0, 14.84, "No way! Oh my god! We landed."))
+            judge.assert_called_once()
+            transcribe.assert_called_once()
+            item, = json.loads((trimmed_root / "source" / "selected_clips.json").read_text())
+            self.assertEqual((item["start"], item["end"]), review[:2])
+            self.assertTrue(item["technical_qa"]["checks"]["full_decode_integrity"])
+            self.assertTrue(item["facecam"]["detected"])
+            # The full-duration and inward candidate both verify the same
+            # stable shot camera; shortening does not switch crop layout.
+            source_region = detect_facecam_region(source, start_seconds=draft.start,
+                                                  end_seconds=draft.end, allow_side_layout=True)
+            self.assertEqual(item["facecam"]["region"], source_region)
+            portrait = subprocess.check_output([
+                shutil.which("ffprobe"), "-v", "error", "-select_streams", "v:0",
+                "-show_entries", "stream=width,height", "-of", "csv=p=0", item["file"],
+            ], text=True).strip()
+            self.assertEqual(portrait, "1080,1920")
+            self.assertNotIn("Anyway", Path(item["captions_file"]).read_text())
 
             # The production visual parser emits a typed non-accept montage
             # verdict before real FFmpeg finds a cut and the exact shorter

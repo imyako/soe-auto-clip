@@ -15,7 +15,10 @@ import time
 import tempfile
 import threading
 import urllib.error
-from dataclasses import asdict, dataclass, field
+from bisect import bisect_left, bisect_right
+from dataclasses import asdict, dataclass, field, replace
+from enum import Enum
+from fractions import Fraction
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
@@ -149,6 +152,8 @@ class RenderSourceInfo:
     width: int
     height: int
     has_audio: bool
+    fps: Fraction = Fraction(30)
+    interlaced: bool = False
 
 
 def read_render_source_info(video: Path) -> RenderSourceInfo | None:
@@ -164,7 +169,11 @@ def read_render_source_info(video: Path) -> RenderSourceInfo | None:
         w, h = int(v["width"]), int(v["height"])
         if w <= 0 or h <= 0:
             return None
-        return RenderSourceInfo(w, h, any(s.get("codec_type") == "audio" for s in streams))
+        return RenderSourceInfo(
+            w, h, any(s.get("codec_type") == "audio" for s in streams),
+            social_frame_rate(frame_rate_value(v.get("r_frame_rate")) or v.get("avg_frame_rate")),
+            v.get("field_order") in {"tt", "bb", "tb", "bt"},
+        )
     except InterruptedError:
         raise
     except Exception:
@@ -602,6 +611,94 @@ def reaction_timeline_markers(
             consumed_until = index + len(parts)
             break
     return markers
+
+
+def finish_candidates_on_sentences(
+    candidates: list[Candidate], words: list[dict[str, Any]], scene_times: list[float],
+    audio_profile: dict[str, Any],
+) -> list[Candidate]:
+    # Index the timeline once, so a multi-hour transcript is not scanned
+    # separately for each of up to 120 short windows.
+    indexed = []
+    for word in words:
+        try:
+            start, end = float(word["start"]), float(word["end"])
+        except (KeyError, TypeError, ValueError):
+            continue
+        if math.isfinite(start) and math.isfinite(end) and start < end:
+            indexed.append((start, end, word))
+    indexed.sort(key=lambda row: row[:2])
+    starts = [row[0] for row in indexed]
+    ends = []
+    for _, end, _ in indexed:
+        ends.append(max(end, ends[-1]) if ends else end)
+    result = []
+    for candidate in candidates:
+        check_process_cancelled()
+        first = bisect_right(ends, candidate.start)
+        last = bisect_left(starts, candidate.end)
+        window_words = [word for _, _, word in indexed[first:last]]
+        result.append(finish_candidate_on_sentence(candidate, window_words, scene_times, audio_profile))
+    return result
+
+
+def finish_candidate_on_sentence(
+    candidate: Candidate, words: list[dict[str, Any]], scene_times: list[float],
+    audio_profile: dict[str, Any],
+) -> Candidate:
+    """Remove a dangling *partial* next word before any visual review.
+
+    PeakSnip's sentence end / trailing breath and OpenShorts' bounded word
+    snapping inspire this narrower, inward-only policy. Leave weak or
+    ambiguous timestamps alone, and never cut a complete spoken word.
+    """
+    if candidate.ai_score is not None or candidate.visual_category != "unverified" or candidate.visual_reason:
+        return candidate
+    rows = []
+    for word in words:
+        try:
+            start, end = float(word["start"]), float(word["end"])
+            token = str(word.get("word") or "").strip()
+        except (KeyError, TypeError, ValueError):
+            continue
+        if token and math.isfinite(start) and math.isfinite(end) and candidate.start < end and start < candidate.end and start < end:
+            rows.append((start, end, token))
+    rows.sort()
+    if len(rows) < 3:
+        return candidate
+    partial_start, partial_end, _ = rows[-1]
+    _, sentence_end, sentence_word = rows[-2]
+    # Require both punctuation and a real pause. Don't infer a sentence
+    # from a punctuation-free caption, an abbreviation, or ordinary spacing.
+    pause = partial_start - sentence_end
+    if not (
+        partial_start + .06 < candidate.end < partial_end - .04
+        and pause >= .35
+        and sentence_word.endswith((".", "?", "!"))
+        and not re.search(r"\b(?:mr|mrs|ms|dr|st|vs|etc|[a-z])\.$", sentence_word, re.I)
+    ):
+        return candidate
+    end = round(sentence_end + min(.24, pause - .10), 3)
+    if not (.12 <= candidate.end - end <= 1.5 and end - candidate.start >= 12):
+        return candidate
+    # Clip-start speech must also be unambiguous. The words retained are
+    # exactly those supplied to the existing visual reviewer.
+    if any(left < candidate.start or right > end for left, right, _ in rows[:-1]):
+        return candidate
+    markers = reaction_timeline_markers(words, candidate.start, candidate.end)
+    if not markers or any(marker["start"] < 1.5 or marker["end"] > end - candidate.start - 2.5 for marker in markers):
+        return candidate
+    transcript = " ".join(token for _, _, token in rows[:-1])
+    from soe_live_stream import score_live_transcript
+    if not score_live_transcript(transcript).get("strong_reaction"):
+        return candidate
+    if any(end < cut < candidate.end for cut in scene_times):
+        return candidate  # avoid cutting away an existing scene change
+    audio_score = score_audio_window(audio_profile, candidate.start, end)
+    return replace(
+        candidate, end=end, transcript=transcript, audio_score=audio_score,
+        reason=f"{candidate.reason}; finishes on a complete spoken sentence",
+    )
 
 
 def scene_boundaries(video: Path) -> list[float]:
@@ -1510,23 +1607,30 @@ def caption_evidence_from_ocr(
     return strong_single_frame or qualifying_frames >= 2
 
 
+class SourceCaptionProbe(str, Enum):
+    UNAVAILABLE = "unavailable"
+    INSUFFICIENT = "insufficient"
+
+
 _OCR_ENGINE = None
 
 
 def source_has_burned_in_captions(
     video: Path, clip: Candidate, out_dir: Path,
     *, source_info: RenderSourceInfo | None = None,
-) -> bool:
-    """OCR evenly spaced frames from the selected source segment."""
+) -> bool | SourceCaptionProbe:
+    """Return present/clean only when sampled frames support that conclusion."""
     global _OCR_ENGINE
     check_process_cancelled()
     try:
         from rapidocr_onnxruntime import RapidOCR
         if _OCR_ENGINE is None:
             _OCR_ENGINE = RapidOCR()
+    except InterruptedError:
+        raise
     except Exception as exc:
-        print(f"Source-caption OCR unavailable; using generated captions ({str(exc)[:160]}).")
-        return False
+        print(f"Source-caption OCR unavailable ({str(exc)[:160]}).")
+        return SourceCaptionProbe.UNAVAILABLE
 
     if source_info is not None:
         source_width, source_height = source_info.width, source_info.height
@@ -1545,13 +1649,16 @@ def source_has_burned_in_captions(
             raise
         except Exception as exc:
             print(f"Could not determine source dimensions for caption check ({str(exc)[:140]}).")
-            return False
+            return SourceCaptionProbe.INSUFFICIENT
 
+    if source_width <= 0 or source_height <= 0:
+        return SourceCaptionProbe.INSUFFICIENT
     frame_width = 960
     frame_height = max(2, int(round((frame_width * source_height / source_width) / 2) * 2))
     clip_length = max(0.1, clip.end - clip.start)
     sample_count = min(24, max(6, int(clip_length / 1.5) + 1))
     results: list[tuple[list[Any] | None, int, int]] = []
+    sampled_thirds: set[int] = set()
     with tempfile.TemporaryDirectory(prefix="soe-caption-check-") as temp_dir:
         for sample_index in range(sample_count):
             check_process_cancelled()
@@ -1566,12 +1673,22 @@ def source_has_burned_in_captions(
                 if not frame_path.is_file():
                     continue
                 detections, _elapsed = _OCR_ENGINE(str(frame_path))
+                # RapidOCR signals a valid, text-free frame as None. Other
+                # non-list detection data is not an observation of no text.
+                if detections is not None and not isinstance(detections, list):
+                    continue
                 results.append((detections, frame_width, frame_height))
+                sampled_thirds.add(int(fraction * 3))
             except InterruptedError:
                 raise
             except Exception as exc:
                 print(f"Caption sample skipped ({str(exc)[:120]}).")
-    return caption_evidence_from_ocr(results)
+    check_process_cancelled()
+    if caption_evidence_from_ocr(results):
+        return True
+    if len(results) < math.ceil(sample_count * .80) or len(sampled_thirds) < 3:
+        return SourceCaptionProbe.INSUFFICIENT
+    return False
 
 def source_segment_fingerprint(video: Path, clip: Candidate) -> str:
     """Stable identity for a source-file time range, independent of output filename."""
@@ -1639,6 +1756,54 @@ def verify_full_media_decode(output_path: Path) -> None:
         ) from exc
 
 
+# One vertical master for Shorts, Reels and TikTok. Keep the source's
+# nominal cadence where supported instead of forcing 60 fps on every clip.
+SOCIAL_EXPORT_PROFILE = "vertical-h264-aac-v1"
+SOCIAL_AUDIO_TARGET_KBPS = 192
+
+
+def frame_rate_value(value: Any) -> Fraction | None:
+    try:
+        rate = Fraction(str(value))
+        return rate if rate > 0 else None
+    except (ValueError, ZeroDivisionError):
+        return None
+
+
+def social_frame_rate(value: Any) -> Fraction:
+    rate = frame_rate_value(value)
+    if rate is None or rate < 12:
+        return Fraction(30)
+    return max(Fraction(24), min(Fraction(60), rate.limit_denominator(1001)))
+
+
+def social_encode_args(fps: Fraction, encoder: str) -> list[str]:
+    # Two-second closed GOP. Disable adaptive keyframe insertion on the
+    # software fallback too, so scene cuts do not create shorter GOPs.
+    gop_frames = math.ceil(fps * 2)
+    if encoder == "h264_nvenc":
+        video_quality = ["-preset", "p5", "-cq", "21", "-no-scenecut", "1"]
+    else:
+        video_quality = ["-preset", "veryfast", "-crf", "20", "-sc_threshold", "0"]
+    return [
+        "-c:v", encoder, *video_quality, "-profile:v", "high", "-pix_fmt", "yuv420p",
+        "-r", str(fps), "-fps_mode", "cfr", "-g", str(gop_frames), "-flags:v", "+cgop",
+        # Leave room below Instagram's 25 Mbps ceiling while staying in
+        # quality-driven VBR unless the source would exceed that cap.
+        "-maxrate:v", "22M", "-bufsize:v", "22M",
+        "-c:a", "aac", "-profile:a", "aac_low", "-ar", "48000", "-ac", "2",
+        "-b:a", f"{SOCIAL_AUDIO_TARGET_KBPS}k",
+        "-movflags", "+faststart+negative_cts_offsets", "-use_editlist", "0",
+    ]
+
+
+def _int_or_none(value: Any) -> int | None:
+    try:
+        return int(value)
+    except (ValueError, TypeError):
+        return None
+
+
 def build_technical_qa_record(
     output_path: Path,
     source_video: Path,
@@ -1646,9 +1811,10 @@ def build_technical_qa_record(
     media_details: dict[str, Any],
     expected_audio: bool,
     captions_expected: bool,
-    source_captions_detected: bool,
+    source_captions_detected: bool | None,
     ass_path: Path,
     srt_path: Path,
+    caption_probe_status: str | None = None,
 ) -> dict[str, Any]:
     """Validate a rendered export and return a portable technical QA record."""
     if not output_path.is_file() or output_path.stat().st_size <= 0:
@@ -1690,13 +1856,41 @@ def build_technical_qa_record(
     if expected_audio and not output_has_audio:
         raise RuntimeError(f"Rendered clip lost its expected audio stream: {output_path.name}")
 
+    if (video_stream.get("codec_name") != "h264"
+            or video_stream.get("pix_fmt") != "yuv420p"
+            or video_stream.get("sample_aspect_ratio") != "1:1"
+            or video_stream.get("field_order") != "progressive"
+            or "mp4" not in ((media_details.get("format") or {}).get("format_name") or "").split(",")):
+        raise RuntimeError(f"Rendered clip failed the progressive MP4/H.264 4:2:0 profile: {output_path.name}")
+    nominal_fps = frame_rate_value(video_stream.get("r_frame_rate"))
+    average_fps = frame_rate_value(video_stream.get("avg_frame_rate"))
+    if nominal_fps is None or not 24 <= nominal_fps <= 60 or average_fps is None or abs(average_fps - nominal_fps) > nominal_fps / 100:
+        raise RuntimeError(f"Rendered clip failed the 24–60 fps frame-rate check: {output_path.name}")
+    audio_rate = _int_or_none(audio_stream.get("sample_rate")) if audio_stream else None
+    audio_channels = _int_or_none(audio_stream.get("channels")) if audio_stream else None
+    audio_bitrate = _int_or_none(audio_stream.get("bit_rate")) if audio_stream else None
+    if audio_stream and (audio_stream.get("codec_name") != "aac" or audio_stream.get("profile") != "LC"
+                         or audio_rate != 48000 or audio_channels != 2):
+        raise RuntimeError(f"Rendered clip failed the stereo 48 kHz AAC-LC profile: {output_path.name}")
+    # Native AAC can spend fewer bits on very simple material/silence even
+    # when the requested target is higher. Report that rather than pad or
+    # treat a decodable local export as lost.
+    platform_warnings = []
+    if audio_stream and (audio_bitrate is None or audio_bitrate < 128_000):
+        platform_warnings.append("Measured AAC bitrate is below 128 kbps or unavailable.")
+    if not audio_stream:
+        platform_warnings.append("No audio stream; Facebook Reels API expects stereo AAC.")
+    if not 3 <= actual_duration <= 90:
+        platform_warnings.append("Duration is outside the Facebook Reels API window (3–90 seconds).")
+    if output_path.stat().st_size > 300_000_000:
+        platform_warnings.append("File is larger than the Instagram Reels API limit (300 MB).")
     verify_full_media_decode(output_path)
 
-    srt_present = srt_path.is_file() and srt_path.stat().st_size > 0
+    srt_present = captions_expected and srt_path.is_file() and srt_path.stat().st_size > 0
     if captions_expected and not srt_present:
         raise RuntimeError(f"Caption words were available but the SRT sidecar is missing: {srt_path.name}")
 
-    soe_burned_captions = captions_expected and not source_captions_detected
+    soe_burned_captions = captions_expected and source_captions_detected is False
     caption_safe_area_verified = True
     safe_area_description = "No SOE-burned captions were required."
     if soe_burned_captions:
@@ -1725,11 +1919,16 @@ def build_technical_qa_record(
         "caption_sidecar_present_when_expected": (srt_present or not captions_expected),
         "caption_safe_area_verified": caption_safe_area_verified,
         "duplicate_scan_completed": True,
+        "progressive_h264_yuv420p_mp4": True,
+        "supported_frame_rate": True,
+        "stereo_48khz_aac_lc_when_present": True,
         "full_decode_integrity": True,
     }
     return {
         "status": "passed_with_duplicate_warning" if duplicate_matches else "passed",
         "checked_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+        "social_export_profile": SOCIAL_EXPORT_PROFILE,
+        "platform_warnings": platform_warnings,
         "requested_duration_seconds": round(requested_duration, 3),
         "duration_delta_seconds": round(duration_delta, 3),
         "output": {
@@ -1740,12 +1939,22 @@ def build_technical_qa_record(
             "height": height,
             "aspect_ratio": aspect_ratio,
             "video_codec": video_stream.get("codec_name"),
+            "pixel_format": video_stream.get("pix_fmt"),
+            "field_order": video_stream.get("field_order"),
+            "nominal_fps": str(nominal_fps),
+            "average_fps": str(average_fps),
             "audio_codec": audio_stream.get("codec_name") if audio_stream else None,
             "audio_stream_present": output_has_audio,
+            "audio_profile": audio_stream.get("profile") if audio_stream else None,
+            "audio_sample_rate_hz": audio_rate,
+            "audio_channels": audio_channels,
+            "audio_bitrate_bps": audio_bitrate,
+            "audio_bitrate_target_kbps": SOCIAL_AUDIO_TARGET_KBPS if audio_stream else None,
             "full_decode_integrity": "passed",
         },
         "captions": {
             "source_burned_in_detected": source_captions_detected,
+            "source_caption_check": caption_probe_status,
             "burned_in_by_soe": soe_burned_captions,
             "srt_sidecar": str(srt_path) if srt_present else None,
             "safe_area_verified": caption_safe_area_verified,
@@ -1764,6 +1973,7 @@ def build_vertical_video_filter(
     ass_name: str,
     burn_captions: bool = True,
     facecam_region: dict[str, Any] | None = None,
+    *, creator_layout: str = "inset",
 ) -> str:
     """Build a vertical gameplay edit with a detected streamer-camera inset.
 
@@ -1781,16 +1991,29 @@ def build_vertical_video_filter(
         y = max(0, int(facecam_region.get("y", 0)))
         width = max(1, int(facecam_region.get("width", 1)))
         height = max(1, int(facecam_region.get("height", 1)))
-        face = (
-            f"[camraw]crop={width}:{height}:{x}:{y},"
-            "scale=420:315:flags=lanczos,"
-            "drawbox=x=0:y=0:w=iw:h=ih:color=white@0.92:t=5[cam]"
-        )
-        composed = (
-            "[0:v]split=2[base][camraw];"
-            + base + ";" + face
-            + ";[game][cam]overlay=x=main_w-overlay_w-32:y=120:shortest=1[composed]"
-        )
+        if creator_layout == "streamer_stack":
+            # Fill two distinct panels with independently verified source media.
+            # Anchor gameplay to the bottom to keep existing lower captions in view.
+            composed = (
+                "[0:v]split=2[base][camraw];"
+                f"[camraw]crop={width}:{height}:{x}:{y},"
+                "scale=1080:736:force_original_aspect_ratio=increase:flags=lanczos,"
+                "crop=1080:736,setsar=1[cam];"
+                "[base]scale=1080:1184:force_original_aspect_ratio=increase:flags=lanczos,"
+                "crop=1080:1184:(iw-ow)/2:ih-oh,setsar=1[game];"
+                "[cam][game]vstack=inputs=2:shortest=1[composed]"
+            )
+        else:
+            face = (
+                f"[camraw]crop={width}:{height}:{x}:{y},"
+                "scale=420:315:flags=lanczos,"
+                "drawbox=x=0:y=0:w=iw:h=ih:color=white@0.92:t=5[cam]"
+            )
+            composed = (
+                "[0:v]split=2[base][camraw];"
+                + base + ";" + face
+                + ";[game][cam]overlay=x=main_w-overlay_w-32:y=120:shortest=1[composed]"
+            )
     else:
         composed = (
             "[0:v]scale=1080:1920:force_original_aspect_ratio=increase:flags=lanczos,"
@@ -1801,6 +2024,15 @@ def build_vertical_video_filter(
     else:
         composed += ";[composed]null[v]"
     return composed
+
+
+def configured_creator_layout() -> str:
+    """The taller creator layout is opt-in; keep existing project output stable."""
+    try:
+        prefs = json.loads(PREFERENCES_FILE.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return "inset"
+    return "streamer_stack" if isinstance(prefs, dict) and prefs.get("creator_layout") == "streamer_stack" else "inset"
 
 
 def export_clip(
@@ -1819,23 +2051,31 @@ def export_clip(
     output_path = out_dir / f"SOE_clip_{index:02d}.mp4"
     if source_info is None:
         source_info = read_render_source_info(video)
-    source_captions = source_has_burned_in_captions(video, clip, out_dir, source_info=source_info)
-    if source_captions:
-        print("Detected captions already present in the source. Skipping SOE burned-in captions to prevent duplicates.")
-    else:
+    has_caption_cues = bool(caption_cues(words, clip.start, clip.end))
+    probe_result = (
+        source_has_burned_in_captions(video, clip, out_dir, source_info=source_info)
+        if has_caption_cues else None
+    )
+    source_captions = probe_result if type(probe_result) is bool else None
+    caption_probe_status = (
+        "detected" if probe_result is True else "clear" if probe_result is False
+        else probe_result.value if isinstance(probe_result, SourceCaptionProbe) else "not_needed"
+    )
+    burn_captions = has_caption_cues and source_captions is False
+    keep_sidecar = has_caption_cues and source_captions is not True
+    if source_captions is True:
+        print("Source captions detected. No duplicate SOE caption overlay or sidecar was added.")
+    elif has_caption_cues and source_captions is None:
+        print("Source captions could not be ruled out. Keeping one optional SRT, without burning a second layer.")
+    if burn_captions:
         write_ass(words, clip, ass_path)
-    # Keep a standards-compatible sidecar track for platform upload/accessibility.
     srt_path = out_dir / f"clip_{index:02d}.srt"
-    if words:
+    if keep_sidecar:
         write_srt(words, clip.start, clip.end, srt_path)
 
-    # New full-frame vertical treatment: no blurred duplicate and no inset
-    # landscape panel. Keep source-burned captions untouched; otherwise burn
-    # SOE's timed captions inside the platform-safe area.
+    creator_layout = configured_creator_layout() if facecam_region else "inset"
     filter_complex = build_vertical_video_filter(
-        ass_name,
-        burn_captions=not source_captions,
-        facecam_region=facecam_region,
+        ass_name, burn_captions=burn_captions, facecam_region=facecam_region, creator_layout=creator_layout,
     )
     clip_duration = max(0.1, clip.end - clip.start)
     music_mode = configured_music_mode()
@@ -1858,7 +2098,14 @@ def export_clip(
         print(f"Adding your licensed local music track: {music_track.name}")
     elif music_source == "shorts_library":
         print("Shorts library mode: leaving the final song choice to YouTube's official Shorts audio picker.")
-    audio_map = "0:a?"
+    if source_info is not None and source_info.interlaced:
+        filter_complex = (
+            "[0:v]bwdif=mode=send_frame:deint=interlaced[soe_progressive];"
+            + filter_complex.replace("[0:v]", "[soe_progressive]", 1)
+        )
+    fps = source_info.fps if source_info is not None else Fraction(30)
+    audio_map = "0:a:0?"
+    inputs = ["ffmpeg", "-y", "-ss", f"{clip.start:.3f}", "-i", str(video)]
     if music_track:
         fade_length = min(1.0, clip_duration / 2)
         fade_out_start = max(0.0, clip_duration - fade_length)
@@ -1880,43 +2127,22 @@ def export_clip(
             )
         filter_complex = filter_complex + ";" + audio_filter
         audio_map = "[aout]"
-        cmd = [
-            "ffmpeg", "-y", "-ss", f"{clip.start:.3f}", "-i", str(video),
-            "-stream_loop", "-1", "-i", str(music_track),
-            "-t", f"{clip_duration:.3f}",
-            "-filter_complex", filter_complex,
-            "-map", "[v]", "-map", audio_map,
-            "-c:v", "h264_nvenc", "-preset", "p5", "-cq", "21",
-            "-c:a", "aac", "-b:a", "192k",
-            "-movflags", "+faststart", str(output_path)
-        ]
-    else:
-        cmd = [
-            "ffmpeg", "-y", "-ss", f"{clip.start:.3f}", "-i", str(video),
-            "-t", f"{clip_duration:.3f}",
-            "-filter_complex", filter_complex,
-            "-map", "[v]", "-map", "0:a?",
-            "-c:v", "h264_nvenc", "-preset", "p5", "-cq", "21",
-            "-c:a", "aac", "-b:a", "192k",
-            "-movflags", "+faststart", str(output_path)
-        ]
+        inputs += ["-stream_loop", "-1", "-i", str(music_track)]
+    render = inputs + [
+        "-t", f"{clip_duration:.3f}", "-filter_complex", filter_complex,
+        "-map", "[v]", "-map", audio_map,
+    ]
     encoder_used = "h264_nvenc"
     try:
-        run_checked(cmd, cwd=out_dir)
+        run_checked(render + social_encode_args(fps, encoder_used) + [str(output_path)], cwd=out_dir)
     except subprocess.CalledProcessError as exc:
-        # Fallback is useful if NVENC is present in FFmpeg but not usable on this
-        # particular driver/runtime. Keep the failure details out of the user's way.
+        # Keep the exact same technical profile on machines without NVENC.
         error = (exc.stderr or "")[-1200:]
         print("NVENC render failed; retrying this clip with x264...")
         if error:
             print(error)
-        fallback = cmd.copy()
-        encoder_index = fallback.index("h264_nvenc")
-        fallback[encoder_index] = "libx264"
-        fallback[fallback.index("p5")] = "veryfast"
-        fallback[fallback.index("21")] = "20"
-        run_checked(fallback, cwd=out_dir)
         encoder_used = "libx264"
+        run_checked(render + social_encode_args(fps, encoder_used) + [str(output_path)], cwd=out_dir)
     # Validate the output after rendering, not just the FFmpeg exit code.
     media_details = probe_media(output_path)
     streams = media_details.get("streams", [])
@@ -1944,10 +2170,11 @@ def export_clip(
         clip=clip,
         media_details=media_details,
         expected_audio=bool(music_track is not None or source_has_audio),
-        captions_expected=bool(words),
+        captions_expected=keep_sidecar,
         source_captions_detected=source_captions,
         ass_path=ass_path,
         srt_path=srt_path,
+        caption_probe_status=caption_probe_status,
     )
     edit_recipe = {
         "version": 2,
@@ -1956,23 +2183,26 @@ def export_clip(
         "source_end_seconds": round(clip.end, 3),
         "canvas": {"width": 1080, "height": 1920, "aspect_ratio": "9:16"},
         "layout": VERTICAL_EDIT_LAYOUT,
-        "crop_mode": "center_crop_with_facecam_inset" if facecam_region else "center_crop",
+        "crop_mode": ("creator_above_gameplay" if creator_layout == "streamer_stack"
+                      else "center_crop_with_facecam_inset" if facecam_region else "center_crop"),
         "facecam": {
             "detected": bool(facecam_region),
             "region": facecam_region,
-            "layout": "gameplay_with_facecam_inset" if facecam_region else "gameplay_center_crop",
+            "layout": ("creator_above_gameplay" if creator_layout == "streamer_stack"
+                       else "gameplay_with_facecam_inset" if facecam_region else "gameplay_center_crop"),
         },
         "reaction_context": reaction_context or {},
         "video_layers": 2 if facecam_region else 1,
         "blurred_background": False,
         "captions": {
-            "burned_in_by_soe": bool(words) and not source_captions,
-            "srt_sidecar": bool(words),
+            "burned_in_by_soe": burn_captions,
+            "srt_sidecar": keep_sidecar,
             "source_burned_in_preserved": source_captions,
-            "bottom_margin_px": CAPTION_MARGIN_BOTTOM if words and not source_captions else None,
-            "left_margin_px": CAPTION_MARGIN_LEFT if words and not source_captions else None,
-            "right_margin_px": CAPTION_MARGIN_RIGHT if words and not source_captions else None,
-            "style": "timed_word_emphasis" if words and not source_captions else None,
+            "source_caption_check": caption_probe_status,
+            "bottom_margin_px": CAPTION_MARGIN_BOTTOM if burn_captions else None,
+            "left_margin_px": CAPTION_MARGIN_LEFT if burn_captions else None,
+            "right_margin_px": CAPTION_MARGIN_RIGHT if burn_captions else None,
+            "style": "timed_word_emphasis" if burn_captions else None,
         },
         "audio": {
             "mode": music_mode,
@@ -1989,13 +2219,20 @@ def export_clip(
         json.dumps({
             "music": music_report,
             "validated": True,
-            "captions_srt": str(srt_path) if words else None,
+            "captions_srt": str(srt_path) if keep_sidecar else None,
             "source_captions_detected": source_captions,
+            "source_caption_check": caption_probe_status,
             "technical_qa": technical_qa,
             "edit_recipe": edit_recipe,
         }, indent=2),
         encoding="utf-8"
     )
+    # Old generated tracks belong to the previous render of this same clip.
+    # Remove only those exact paths after the replacement passed media QA.
+    if not keep_sidecar:
+        srt_path.unlink(missing_ok=True)
+    if not burn_captions:
+        ass_path.unlink(missing_ok=True)
     return output_path
 
 
@@ -2574,6 +2811,7 @@ def process_video(video: Path, clip_seconds: int = DEFAULT_CLIP_SECONDS,
                 "SOE could not locate likely highlight moments in this source. "
                 "No transcript hook, audio event, or scene-based candidate was strong enough."
             )
+        candidates = finish_candidates_on_sentences(candidates, words, scene_times, audio_profile)
         print(f"Found {len(candidates)} candidate moments. Building visual storyboards...")
         check_process_cancelled()
         ask_ollama_to_rank(candidates, video=video, allow_montage_hint=True)
