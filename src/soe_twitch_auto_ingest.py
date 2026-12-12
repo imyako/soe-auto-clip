@@ -32,6 +32,7 @@ from soe_live_stream import LiveStreamError, LiveTwitchSession, normalize_twitch
 from soe_content_rotation import load_youtube_cooldowns, record_youtube_facecam_rejection
 from soe_facecam import ContentRejection
 import soe_edit_chime
+import soe_review_miss
 REVIEW_DIR = ROOT / "review_data"
 STATUS_FILE = REVIEW_DIR / "twitch_auto_status.json"
 REFERENCE_FILE = REVIEW_DIR / "reference_videos.json"
@@ -1295,6 +1296,17 @@ def run_edit_with_chime(processor, *args, **kwargs):
     return outcome
 
 
+def run_scanned_edit(platform: str, processor, *args, **kwargs):
+    """Publish evidence only for a definitive content miss, not a failed edit."""
+    with soe_review_miss.capture() as draft:
+        outcome = run_edit_with_chime(processor, *args, **kwargs)
+    if outcome is ContentRejection.NO_VERIFIED_CORNER_FACECAM:
+        with SCAN_CONTROL_LOCK:
+            if not cancel_requested():
+                soe_review_miss.publish(draft, platform)
+    return outcome
+
+
 def process_youtube_item(item: dict[str, Any], video: Path) -> bool | ContentRejection:
     from soe_clip_factory import ffprobe_duration, process_twitch_clip, process_video
     duration = ffprobe_duration(video)
@@ -1375,6 +1387,10 @@ def enqueue_processed_outputs(platform: str, external_id: str, source_url: str,
             continue
         for record in records:
             if not isinstance(record, dict):
+                continue
+            if record.get("short_speech_recheck") is True:
+                # Natural-speech fallback edits are local review-only; no
+                # background publishing job is created for them.
                 continue
             nested = record.get("source") if isinstance(record.get("source"), dict) else {}
             record_platform = str(record.get("source_platform") or nested.get("platform") or "")
@@ -1503,6 +1519,7 @@ def reserve_scan() -> bool:
                 message="SOE is preparing your recent GTA VI scan…",
                 found=0, downloaded=0, processed=0, errors=[], cancel_requested=False,
             )
+            soe_review_miss.clear()
         except BaseException:
             SCAN_FINISHED.set()
             SCAN_MUTEX.release()
@@ -1522,6 +1539,8 @@ def finish_scan(**state: Any) -> None:
                     message="Scan cancelled. Completed clips and downloads were kept.",
                     cancel_requested=True,
                 )
+            if state.get("status") in {"cancelled", "error"}:
+                soe_review_miss.clear()
             set_state(**state)
         finally:
             try:
@@ -1591,6 +1610,7 @@ def scan_and_process(*, mutex_acquired: bool = False, manual: bool = False) -> N
             configure_process_control(
                 cancel_checker=cancel_requested, process_observer=observe_active_process,
                 isolate_transcription=True,
+                short_recheck_budget=2,
                 progress_reporter=lambda stage: update_scan_processing_progress(processing_source, stage),
             )
             set_state(status="starting", message="Checking Visual AI before scanning…",
@@ -1673,7 +1693,7 @@ def scan_and_process(*, mutex_acquired: bool = False, manual: bool = False) -> N
                 processing_source = f"YouTube source {index}/{len(queue)}: {item.get('title','')[:100]}"
                 set_state(status="processing", message=f"Preparing to edit · {processing_source}",
                           found=total_found, downloaded=downloaded, processed=processed, errors=errors[-8:])
-                ok = run_edit_with_chime(process_youtube_item, item, video)
+                ok = run_scanned_edit("YouTube", process_youtube_item, item, video)
                 raise_if_cancelled()
                 if ok:
                     processed += 1
@@ -1754,8 +1774,8 @@ def scan_and_process(*, mutex_acquired: bool = False, manual: bool = False) -> N
                         message=f"Preparing to edit · {processing_source}",
                         found=total_found, downloaded=downloaded, processed=processed, errors=errors[-8:],
                     )
-                    ok = run_edit_with_chime(
-                        process_twitch_clip,
+                    ok = run_scanned_edit(
+                        "Twitch", process_twitch_clip,
                         target,
                         str(clip.get("broadcaster_name") or "Twitch"),
                         clip_id,
@@ -2335,12 +2355,15 @@ class Handler(BaseHTTPRequestHandler):
             return
         if parsed.path == "/api/live/tracker":
             from soe_live_tracker import snapshot_live_tracker
+            from soe_twitch_creator_hints import snapshot_creator_hints
 
             scope = urllib.parse.parse_qs(parsed.query, keep_blank_values=True).get("scope", ["gta"])[0]
             if scope not in {"gta", "all"}:
                 self.send_json(400, {"error": "Choose GTA VI or All Twitch for the live tracker."})
                 return
-            self.send_json(200, snapshot_live_tracker(scope))
+            result = snapshot_live_tracker(scope)
+            result["auto_found"] = snapshot_creator_hints(REFERENCE_FILE)
+            self.send_json(200, result)
             return
         if parsed.path == "/api/live":
             with LIVE_SESSION_LOCK:
@@ -2483,6 +2506,24 @@ class Handler(BaseHTTPRequestHandler):
                 mode = "original"
             self.send_json(200, {"volume": volume, "track_count": track_count, "mode": mode})
             return
+        if parsed.path == "/api/review-miss/frame-sheet":
+            if not self.cache_request_is_local():
+                self.send_json(403, {"error": "Review frames are available only in the local SOE app."})
+                return
+            case_id = urllib.parse.parse_qs(parsed.query).get("case", [""])[0]
+            payload = soe_review_miss.image(case_id) if re.fullmatch(r"[a-f0-9]{16}", case_id) else None
+            if payload is None:
+                self.send_json(404, {"error": "This review case is no longer available."})
+                return
+            self.send_response(200)
+            self.send_header("Content-Type", "image/jpeg")
+            self.send_header("Content-Length", str(len(payload)))
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("Cross-Origin-Resource-Policy", "same-origin")
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self.end_headers()
+            self.wfile.write(payload)
+            return
         if parsed.path == "/api/status":
             with LOCK:
                 current = dict(STATE)
@@ -2490,6 +2531,8 @@ class Handler(BaseHTTPRequestHandler):
                 "twitch_source": "public",
                 "twitch_login_required": False,
                 "state": current,
+                "review_miss": soe_review_miss.summary() if self.cache_request_is_local()
+                    and current.get("status") not in {"starting", "cancelling", "cancelled", "error"} else None,
                 "can_cancel": current.get("status") in {"running", "searching", "downloading", "processing", "cancelling"}
             })
             return
@@ -3218,6 +3261,7 @@ class Handler(BaseHTTPRequestHandler):
                     return
                 CANCEL_FILE.parent.mkdir(parents=True, exist_ok=True)
                 CANCEL_FILE.write_text("cancel", encoding="utf-8")
+                soe_review_miss.clear()
                 with LOCK:
                     STATE["status"] = "cancelling"
                     STATE["message"] = "Stopping the active search, download, transcription or render…"
@@ -3367,7 +3411,15 @@ def main() -> None:
                 raise RuntimeError(f"SOE unexpectedly started work on launch (status={state.get('status')!r}).")
             if state.get("auto_scan_enabled") is not False:
                 raise RuntimeError("SOE must leave scheduled scanning disabled on first launch.")
-            print("SOE packaged startup smoke test passed: dashboard/API healthy, bundled tools runnable, and no scan started.")
+            with urllib.request.urlopen(base_url + "/api/live/tracker", timeout=15) as response:
+                tracker = json.loads(response.read().decode("utf-8"))
+            auto_found = tracker.get("auto_found") or {}
+            if (not isinstance(tracker.get("streams"), list)
+                    or auto_found.get("source") != "recent_public_clip_history"
+                    or auto_found.get("status") not in {"empty", "ready"}
+                    or not isinstance(auto_found.get("creators"), list)):
+                raise RuntimeError("The packaged Live Tracker did not return verified streams and separate creator hints.")
+            print("SOE packaged startup smoke test passed: dashboard/API healthy, Live Tracker available, bundled tools runnable, and no scan started.")
             return
 
         threading.Thread(target=scheduler, daemon=True).start()

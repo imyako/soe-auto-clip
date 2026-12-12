@@ -11,9 +11,13 @@ import sys
 import tempfile
 import wave
 
-from soe_core import _run_observed_command, check_process_cancelled
+from soe_core import (
+    _run_observed_command, check_process_cancelled, note_scan_cuda_runtime_unavailable,
+    report_process_progress, scan_cuda_runtime_unavailable,
+)
 
 TRANSCRIPTION_TIMEOUT = 30 * 60
+CUDA_RUNTIME_UNAVAILABLE = "cuda12_cublas_unavailable"
 MAX_RESULT_BYTES = 16 * 1024 * 1024
 
 
@@ -27,10 +31,13 @@ def worker_command(audio: Path, folder: Path) -> list[str]:
 
 
 def worker_main(args: list[str]) -> int:
-    if len(args) != 2:
+    if len(args) not in {2, 3} or args[2:] not in ([], ["--cpu-only"]):
         return 2
-    audio, folder = map(Path, args)
+    audio, folder = map(Path, args[:2])
     smoke = args[0] == "--smoke"
+    cpu_only = len(args) == 3
+    if smoke and cpu_only:
+        return 2
     if not (smoke or audio.is_absolute()) or not folder.is_dir():
         return 2
     # Windows windowed builds have no sys.stdout or sys.stderr. A private log
@@ -53,8 +60,17 @@ def worker_main(args: list[str]) -> int:
                     (folder / "smoke.ok").touch()
                     return 0
                 from soe_clip_factory import _transcribe_local
-                segments, words, language = _transcribe_local(audio)
-                payload = {"segments": [asdict(row) for row in segments], "words": words, "language": language}
+                runtime_status = None
+
+                def note_unavailable():
+                    nonlocal runtime_status
+                    runtime_status = CUDA_RUNTIME_UNAVAILABLE
+
+                segments, words, language = _transcribe_local(
+                    audio, cpu_only=cpu_only, on_cuda_runtime_unavailable=note_unavailable,
+                )
+                payload = {"segments": [asdict(row) for row in segments], "words": words,
+                           "language": language, "cuda_runtime_status": runtime_status}
                 staging = folder / "partial.json"
                 staging.write_text(json.dumps(payload, allow_nan=False), encoding="utf-8")
                 staging.replace(folder / "result.json")
@@ -68,8 +84,10 @@ def read_result(file: Path):
     if not file.is_file() or file.stat().st_size > MAX_RESULT_BYTES:
         raise ValueError("Missing or oversized transcription result.")
     data = json.loads(file.read_text(encoding="utf-8"))
-    if not isinstance(data, dict) or set(data) != {"segments", "words", "language"}:
+    if not isinstance(data, dict) or set(data) != {"segments", "words", "language", "cuda_runtime_status"}:
         raise ValueError("Invalid transcription result.")
+    if data["cuda_runtime_status"] not in (None, CUDA_RUNTIME_UNAVAILABLE):
+        raise ValueError("Invalid transcription runtime status.")
     if not isinstance(data["language"], str) or not data["language"]:
         raise ValueError("Invalid transcription language.")
 
@@ -85,7 +103,7 @@ def read_result(file: Path):
 
     validate_rows(data["segments"], "text")
     validate_rows(data["words"], "word")
-    return data["segments"], data["words"], data["language"]
+    return data["segments"], data["words"], data["language"], data["cuda_runtime_status"]
 
 
 def transcribe_owned(audio: Path):
@@ -93,7 +111,11 @@ def transcribe_owned(audio: Path):
     with tempfile.TemporaryDirectory(prefix="soe-transcribe-") as temporary:
         folder = Path(temporary)
         try:
-            result = _run_observed_command(worker_command(audio, folder), timeout=TRANSCRIPTION_TIMEOUT)
+            command = worker_command(audio, folder)
+            if scan_cuda_runtime_unavailable():
+                report_process_progress("Transcribing on CPU · NVIDIA CUDA library unavailable")
+                command.append("--cpu-only")
+            result = _run_observed_command(command, timeout=TRANSCRIPTION_TIMEOUT)
         except subprocess.TimeoutExpired as exc:
             raise RuntimeError("Local transcription timed out. Source remains eligible for retry.") from exc
         check_process_cancelled()
@@ -103,9 +125,13 @@ def transcribe_owned(audio: Path):
         if result.returncode != 0:
             raise RuntimeError(f"Local transcription worker exited ({result.returncode}). Source remains eligible for retry.")
         try:
-            return read_result(folder / "result.json")
+            segments, words, language, runtime_status = read_result(folder / "result.json")
         except (OSError, ValueError, OverflowError) as exc:
             raise RuntimeError("Local transcription worker did not return a valid result.") from exc
+        check_process_cancelled()
+        if runtime_status == CUDA_RUNTIME_UNAVAILABLE:
+            note_scan_cuda_runtime_unavailable()
+        return segments, words, language
 
 
 def verify_transcription_worker() -> None:

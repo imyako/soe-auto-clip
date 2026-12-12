@@ -140,6 +140,7 @@ def detect_facecam_region(
     check_process_cancelled()
     detector = new_facecam_classifier()
     import cv2
+    import soe_review_miss
 
     capture = cv2.VideoCapture(str(video))
     if not capture.isOpened():
@@ -168,6 +169,10 @@ def detect_facecam_region(
         ]
         detections: list[dict[str, Any]] = []
         successful_samples = 0
+        review_frames = []
+        review_indices = ({min(sample_count - 1, math.floor(sample_count * f))
+                           for f in (0.125, 0.375, 0.625, 0.875)}
+                          if soe_review_miss.capture_active() else set())
         scale = min(1.0, 960.0 / width)
 
         for frame_index, timestamp in enumerate(times):
@@ -178,6 +183,22 @@ def detect_facecam_region(
             if not ok or frame is None:
                 continue
             successful_samples += 1
+            if frame_index in review_indices:
+                try:
+                    # Downscale the original full frame without cropping the corners.
+                    import numpy as np
+                    h, w = frame.shape[:2]
+                    ratio = min(192 / w, 108 / h)
+                    thumb = cv2.resize(frame, (max(1, round(w * ratio)), max(1, round(h * ratio))),
+                                       interpolation=cv2.INTER_AREA)
+                    padded = np.zeros((108, 192, 3), dtype=np.uint8)
+                    dy, dx = (108 - thumb.shape[0]) // 2, (192 - thumb.shape[1]) // 2
+                    padded[dy:dy + thumb.shape[0], dx:dx + thumb.shape[1]] = thumb
+                    observed = float(capture.get(cv2.CAP_PROP_POS_MSEC) or 0) / 1000.0
+                    # Some decoders report zero even after seeking; use the actual requested sampling offset then.
+                    review_frames.append((observed if observed > 0 else timestamp, padded))
+                except Exception:
+                    pass
             if scale < 1.0:
                 frame = cv2.resize(
                     frame,
@@ -223,6 +244,7 @@ def detect_facecam_region(
                 raise FacecamEvidenceIncompleteError(
                     f"Only {successful_samples}/{sample_count} facecam samples decoded; retry the source."
                 )
+            soe_review_miss.record_no_camera(start, end, successful_samples, review_frames)
             return None
 
         if successful_samples < max(4, math.ceil(sample_count * 0.5)) or not detections:
@@ -319,6 +341,12 @@ def detect_facecam_region(
                 "face_hits": hits,
                 "sample_count": successful_samples,
                 "confidence": round(hits / max(1, successful_samples), 3),
+                "face_bounds": [
+                    max(0, math.floor(face_cx - face_w / 2)),
+                    max(0, math.floor(face_cy - face_h / 2)),
+                    min(width, math.ceil(face_cx + face_w / 2)),
+                    min(height, math.ceil(face_cy + face_h / 2)),
+                ],
                 "is_facecam": True,
                 "placement": "persistent_side_panel" if panel else "persistent_corner_webcam",
                 **({"panel_bounds": list(panel)} if panel else {}),

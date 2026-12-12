@@ -603,6 +603,12 @@ body[data-workspace-view="dashboard"] .hero p{font-size:12px;line-height:1.4;mar
 .tracker-head{justify-content:space-between;gap:14px}
 .tracker-head h2{margin:3px 0 6px}
 .tracker-filters select{width:auto;max-width:100%;margin:0}
+.tracker-fallback{display:flex;align-items:center;flex-wrap:wrap;gap:6px 10px;padding-top:9px;margin-top:8px;border-top:1px solid var(--theme-line,#463550)}
+.tracker-fallback .small{flex:1;min-width:min(100%,165px);margin:0}
+.tracker-fallback a,.live-tracker-setup a{color:var(--theme-link,#dbc2ff);text-decoration:underline;text-underline-offset:3px}
+.tracker-fallback [hidden],.live-tracker-setup[hidden]{display:none}
+.live-tracker-setup{padding:10px 0 0}
+.live-tracker-setup p{margin:5px 0;overflow-wrap:anywhere}
 .tracker-state{margin-top:12px;font-size:13px;color:#cfc6dc}
 .tracker-list{list-style:none;padding:0;margin:12px 0 0;display:grid;gap:7px}
 .tracker-list:empty{display:none}
@@ -612,7 +618,20 @@ body[data-workspace-view="dashboard"] .hero p{font-size:12px;line-height:1.4;mar
 .tracker-stream{min-width:0;overflow-wrap:anywhere}
 .tracker-stream p{margin:4px 0 0}
 .tracker-viewers{color:#e8dcff;white-space:nowrap}
+#liveMonitorPanel .tracker-live-badge{display:inline-flex;align-items:center;gap:5px;margin-left:8px;color:#9aebbb;font-size:11px;font-weight:700}
+#liveMonitorPanel .tracker-live-badge::before{content:"";width:6px;height:6px;border-radius:50%;background:currentColor}
 .tracker-actions a{color:#dbbfff;text-decoration:underline;text-underline-offset:3px}
+#liveMonitorPanel .tracker-recent{margin-top:16px;padding:14px;border:1px solid var(--theme-line,#40334f);border-radius:11px;background:var(--theme-field,#15111e)}
+#liveMonitorPanel .tracker-recent h3{margin:0 0 6px;font-size:16px}
+#liveMonitorPanel .tracker-recent .small{margin:0;line-height:1.5}
+#liveMonitorPanel .tracker-recent-list{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,290px),1fr));gap:9px;list-style:none;margin:10px 0 0;padding:0}
+#liveMonitorPanel .tracker-recent-list:empty{display:none}
+#liveMonitorPanel .tracker-recent-row{display:grid;grid-template-columns:minmax(0,1fr);gap:8px;min-width:0;padding:10px;border:1px solid var(--theme-line,#3b2c4a);border-radius:8px;background:var(--theme-panel,#1b1524)}
+#liveMonitorPanel .tracker-recent-row strong,#liveMonitorPanel .tracker-recent-row .small{overflow-wrap:anywhere}
+#liveMonitorPanel .tracker-recent-meta{font-variant-numeric:tabular-nums;color:var(--theme-muted,#cbb9df)}
+#liveMonitorPanel .tracker-recent .tracker-actions{grid-column:auto}
+#liveMonitorPanel .tracker-recent .tracker-actions :is(a,button):focus-visible{outline:2px solid var(--theme-focus,#c899fe);outline-offset:3px}
+@media(prefers-reduced-motion:reduce){#liveMonitorPanel .tracker-recent,#liveMonitorPanel .tracker-recent *{animation:none;transition:none;scroll-behavior:auto}}
 .tracker [hidden]{display:none}
 @media(max-width:720px){.tracker-row{grid-template-columns:22px minmax(0,1fr) auto;gap:8px}.tracker-actions{grid-column:2/-1}}
 @media(max-width:390px){.tracker-row{grid-template-columns:18px minmax(0,1fr)}.tracker-viewers{grid-column:2}}
@@ -697,6 +716,45 @@ body[data-workspace-view="dashboard"] .hero p{font-size:12px;line-height:1.4;mar
 #updateTransferBar{display:block;width:100%;height:12px;margin-top:8px;accent-color:var(--theme-focus,var(--soe-accent))}
 #updateTransferBar[hidden]{display:none}
 @media(prefers-reduced-motion:reduce){#updateTransferBar:indeterminate{appearance:none;border:0;background:var(--line);border-radius:6px}#updateTransferBar:indeterminate::-webkit-progress-value,#updateTransferBar:indeterminate::-webkit-progress-bar{animation:none;background:var(--line);border-radius:6px}}
+</style>
+<style id="soe-review-miss-style">
+.review-miss{margin:14px 0 0;padding:13px 14px;border:1px solid var(--theme-line,#453653);background:var(--theme-panel,#191322);border-radius:10px}
+.review-miss h3{margin:0 0 4px;color:var(--theme-ink,#f3eafa);font-size:14px}
+.review-miss p{margin:6px 0}
+.review-miss summary{cursor:pointer;color:var(--theme-link,#e1c7ff);padding:7px 0;font-weight:750}
+.review-miss figure{margin:8px 0;max-width:384px}
+.review-miss img{display:block;width:100%;height:auto;border:1px solid var(--theme-line,#453653);border-radius:6px}
+.review-miss [hidden]{display:none}
+.review-miss figcaption{font-size:11px;color:var(--theme-muted,#c8b8d4);overflow-wrap:anywhere}
+.review-miss textarea{width:100%;min-height:100px}
+</style>
+<style id="soe-clip-bin">
+#editorPanel .studio-library-rail{grid-template-rows:auto auto auto auto minmax(0,1fr)}
+#editorPanel .studio-library-heading strong{font-size:12px;letter-spacing:.07em}
+#editorPanel .studio-library-tools{flex-wrap:wrap}
+#editorPanel .studio-library-tools button{min-height:34px}
+.studio-bin-filter{display:grid;gap:4px;margin-bottom:8px}
+.studio-bin-filter label{font-size:11px;font-weight:750;color:var(--theme-link,#e3cafa)}
+.studio-bin-filter input{margin:0;min-height:35px;font-size:12px;padding:6px 8px}
+#studioBinMatch{font-size:10px;min-height:12px;color:var(--theme-muted,#cbbcd9)}
+#editorPanel .studio-clip-rail{grid-auto-rows:max-content;align-content:start}
+#editorPanel .studio-clip-card[hidden]{display:none}
+#editorPanel .studio-clip-card button{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:6px;text-align:left;width:100%;min-height:66px;padding:7px 8px;border:none;border-radius:inherit;background:transparent}
+#editorPanel .studio-clip-card button:focus-visible{outline-offset:-3px}
+.studio-bin-copy{display:grid;gap:3px;min-width:0}
+#editorPanel .studio-bin-copy strong{font-size:12px;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
+#editorPanel .studio-bin-copy small{font-size:10px;color:var(--theme-muted,#cbbcd9);overflow-wrap:anywhere}
+#editorPanel .studio-bin-duration{align-self:start;border:1px solid var(--theme-line,#544169);border-radius:5px;padding:3px 4px;background:var(--theme-field,#1a1124);color:var(--theme-link,#f1ddff);font-size:10px;white-space:nowrap;font-variant-numeric:tabular-nums}
+.studio-bin-jump{display:none}
+@media(max-width:680px){
+ #editorPanel .studio-library-rail{order:2}
+ #editorPanel .studio-inspector{order:3}
+ #editorPanel .studio-clip-rail{grid-template-columns:minmax(0,1fr);max-height:252px}
+ #editorPanel .studio-library-tools button,#studioBinSearch{min-height:44px}
+ #studioBinSearch{font-size:16px}
+ #editorPanel .studio-bin-jump{display:inline-flex;align-items:center;min-height:44px;padding:5px 8px}
+ #editorPanel #studioEditorActionsMount .review-actions button{min-height:44px}
+}
 </style>
 </head><body>
 <header><div class="brand"><img class="logo" src="/brand.svg?v=20261211" alt="SOE Stream Optimization Engine logo"><div>SOE <span style="color:var(--theme-link,#b48aff)">STREAM OPTIMIZATION ENGINE</span><div class="sub">RESEARCH · DISCOVER · EDIT · PUBLISH · LEARN</div></div></div><span id="conn" class="badge">Twitch · Public source ready</span></header>
@@ -787,13 +845,14 @@ body[data-workspace-view="dashboard"] .hero p{font-size:12px;line-height:1.4;mar
   <div class="step">Clip downloads: <b>Public clip URLs via yt-dlp</b></div>
  </div>
  <div class="small">Twitch is a public clip source, not an account SOE needs to connect. Live Monitor also uses public channel playback and does not require a Twitch account link.</div>
+ <div class="actionrow"><button type="button" onclick="setActiveView('live');el('trackerTitle').focus()">Open Live Tracker</button><span class="muted">Public live rankings are separate from clip discovery.</span></div>
 </section>
 <section class="panel wide" id="liveMonitorPanel" data-view="live">
  <section class="tracker" aria-labelledby="trackerTitle">
   <div class="tracker-head">
    <div>
     <div class="muted">PUBLIC TWITCH · BY CONCURRENT VIEWERS</div>
-    <h2 id="trackerTitle">Live Tracker</h2>
+    <h2 id="trackerTitle" tabindex="-1">Live Tracker</h2>
     <div class="small">Find streams that are live now. Looking up streams does not start a recording.</div>
    </div>
    <div class="tracker-filters">
@@ -803,8 +862,24 @@ body[data-workspace-view="dashboard"] .hero p{font-size:12px;line-height:1.4;mar
    </div>
   </div>
   <div id="liveTrackerStatus" class="tracker-state" role="status" aria-live="polite">Loading public streams when this view opens.</div>
-  <p id="liveTrackerSetup" class="small" hidden>Set <code>SOE_TWITCH_APP_CLIENT_ID</code> and <code>SOE_TWITCH_APP_ACCESS_TOKEN</code> in the SOE app environment, then relaunch SOE. No Twitch account link or viewer sign-in is required.</p>
+  <div class="tracker-fallback">
+   <a href="https://www.twitch.tv/directory" target="_blank" rel="noopener noreferrer">Browse Twitch directory ↗</a>
+   <p id="liveTrackerFallbackNote" class="small">Opens Twitch for manual browsing. SOE does not read or rank this page.</p>
+   <button id="liveTrackerAll" type="button" onclick="switchLiveTrackerToAll()" hidden>Try All Twitch</button>
+  </div>
+  <details id="liveTrackerSetup" class="live-tracker-setup">
+   <summary>Optional setup for in-app rankings</summary>
+   <p class="small">Rankings use Twitch’s official developer API and do not require a paid API or a viewer account link in SOE. If you maintain a developer app, provide its Client ID and a matching, current app access token in the SOE app environment, then relaunch SOE.</p>
+   <p class="small"><code>SOE_TWITCH_APP_CLIENT_ID</code> and <code>SOE_TWITCH_APP_ACCESS_TOKEN</code>. Keep tokens private; this app never displays them. You can browse Twitch manually without configuring SOE.</p>
+   <a href="https://dev.twitch.tv/docs/authentication/getting-tokens-oauth/#client-credentials-grant-flow" target="_blank" rel="noopener noreferrer">Official Twitch developer setup ↗</a>
+  </details>
   <ol id="liveTrackerRows" class="tracker-list" aria-label="Live Twitch streams, highest concurrent viewers first"></ol>
+  <section class="tracker-recent" aria-labelledby="trackerRecentTitle">
+   <h3 id="trackerRecentTitle">Recent clip creators</h3>
+   <p class="small">Found automatically from public Twitch clips during normal scans. Live status not verified.</p>
+   <p class="tracker-state" id="liveTrackerRecentStatus" role="status">Checking previous scan results…</p>
+   <ul class="tracker-recent-list" id="liveTrackerRecentRows" aria-label="Creators found in recent public clips"></ul>
+  </section>
  </section>
  <h2>Live Twitch monitor</h2>
  <div class="muted">Enter a public Twitch channel. SOE listens for streamer reaction speech, uses audio and public-chat spikes as supporting evidence, and sends confirmed reaction moments through the editor. When a stable webcam face is found, SOE adds a face-camera inset over the gameplay. Live monitoring is independent from Manual Scan and Scheduled Scans.</div>
@@ -835,6 +910,21 @@ body[data-workspace-view="dashboard"] .hero p{font-size:12px;line-height:1.4;mar
   </div>
  </div>
  <div class="status" id="status">Checking SOE…</div>
+ <section class="review-miss" aria-labelledby="reviewMissTitle">
+  <h3 id="reviewMissTitle">Latest skipped reaction</h3>
+  <p id="reviewMissState" class="muted">No skipped reaction case from this scan yet.</p>
+  <details id="reviewMissDetails" hidden>
+   <summary>Review this miss</summary>
+   <div id="reviewMissFacts" class="muted"></div>
+   <p id="reviewMissReason"></p>
+   <figure id="reviewMissFigure" hidden><img id="reviewMissImage" alt="Four low-resolution samples from the local facecam check"><figcaption id="reviewMissFrameTimes"></figcaption></figure>
+   <p id="reviewMissImageStatus" class="small"></p>
+   <p class="small">Local to this app session. No frames are sent or included in the text report.</p>
+   <button id="reviewMissCopy" class="studio-scan-link" type="button">Copy text report</button>
+   <span id="reviewMissCopyStatus" class="small" role="status"></span>
+   <textarea id="reviewMissCopyFallback" readonly aria-label="Text report to copy manually" hidden></textarea>
+  </details>
+ </section>
  <div class="actionrow"><button onclick="refreshStatus()">Refresh status</button><button onclick="openClipsFolder()">Open Videos\\clips</button><button id="testYoutube" onclick="testYouTubeDiscovery()">Test YouTube discovery</button><span class="muted">A safe metadata-only search test. It does not download or edit videos.</span></div> <div class="status" id="setupHealth" style="margin-top:12px">Checking desktop app setup…</div>
  <div class="actionrow"><button onclick="refreshHealth()">Check SOE setup</button><button id="visualAISetupButton" class="primary" onclick="startVisualAISetup()">Set up Visual AI automatically</button><a href="https://ollama.com/download" target="_blank" rel="noopener noreferrer">Install Ollama ↗</a><button type="button" onclick="copyVisualAISetupCommand()">Copy model command</button></div>
  <div id="visualAISetupProgress" class="status" role="status" aria-live="polite" style="margin-top:10px">Visual AI is required for creator-reaction verification. SOE can start Ollama and download the model automatically.</div>
@@ -930,14 +1020,15 @@ body[data-workspace-view="dashboard"] .hero p{font-size:12px;line-height:1.4;mar
 <section class="panel wide" id="editorPanel" data-view="studio">
  <h2 class="sr-only">SOE Editor Studio</h2>
 <div class="studio-workspace">
- <aside class="studio-library-rail">
-  <div class="studio-library-heading"><div><strong>CLIP LIBRARY</strong><span id="studioScanSummary">Finished exports · newest first</span></div><span class="library-count" id="libraryCount">—</span></div>
-  <div class="studio-library-tools"><button type="button" onclick="openClipsFolder()">Open folder</button><button type="button" onclick="loadOutputs(true)">Refresh</button></div>
+ <aside class="studio-library-rail" aria-labelledby="studioLibraryTitle">
+  <div class="studio-library-heading"><div><strong id="studioLibraryTitle" tabindex="-1">Clip library</strong><span id="studioScanSummary">Finished exports · newest first</span></div><span class="library-count" id="libraryCount">—</span></div>
+  <div class="studio-library-tools"><button type="button" onclick="openClipsFolder()">Open folder</button><button type="button" onclick="loadOutputs(true)">Refresh</button><button type="button" class="studio-bin-jump" onclick="jumpWithinStudio('studioSwipeCard')">Preview ↑</button></div>
   <div class="library-path" id="outputFolder" title="SOE output folder">Loading output folder…</div>
+  <div class="studio-bin-filter"><label for="studioBinSearch">Find a clip</label><input type="search" id="studioBinSearch" placeholder="Title, source, or file" autocomplete="off" aria-controls="outputs" oninput="filterStudioBin()" disabled><span id="studioBinMatch" role="status"></span></div>
   <div id="outputs" class="studio-clip-rail" aria-label="Finished clips"><div class="status">Checking finished clips…</div></div>
  </aside>
  <div class="studio-editor-player-mount" id="studioEditorPreviewMount"><div class="studio-player-column" id="sharedStudioPlayer">
-  <div class="studio-player-header"><span>PREVIEW MONITOR</span><span class="preview-format">9:16 · SHORT-FORM</span></div>
+  <div class="studio-player-header"><span>PREVIEW MONITOR</span><span class="preview-format">9:16 · SHORT-FORM</span><button type="button" class="studio-bin-jump" onclick="jumpWithinStudio('studioBinSearch')">Library ↓</button></div>
   <div class="studio-review-deck" id="studioReviewDeck">
   <div class="studio-viewer" id="studioSwipeCard" tabindex="-1" aria-label="Selected export preview" aria-describedby="studioSwipeHelp">
    <video id="studioPlayer" class="studio-player" controls playsinline preload="metadata"></video>
@@ -1554,14 +1645,76 @@ function selectLiveTrackerChannel(login){
   channel.focus();
  }
 }
+function switchLiveTrackerToAll(){
+ const category=el("liveTrackerScope");
+ category.value="all";
+ category.focus();
+ void loadLiveTracker();
+}
+function trackerPublicClipLink(value,login){
+ if(typeof value!=="string")return null;
+ try{
+  const url=new URL(value);
+  const path=url.pathname;
+  if(url.protocol!=="https:"||url.username||url.password||url.port||url.search||url.hash)return null;
+  if(url.hostname==="www.twitch.tv"&&new RegExp("^/"+login+"/clip/[A-Za-z0-9_-]{1,150}$").test(path))return url.href;
+  if(url.hostname==="clips.twitch.tv"&&/^\/[A-Za-z0-9_-]{1,150}$/.test(path))return url.href;
+ }catch(_error){}
+ return null;
+}
+function renderTrackerRecent(snapshot){
+ const rows=el("liveTrackerRecentRows"),status=el("liveTrackerRecentStatus");
+ const creators=(snapshot?.status==="ready"&&Array.isArray(snapshot.creators)?snapshot.creators:[])
+  .filter(creator=>creator?.platform==="Twitch"&&creator.status==="live_unverified"&&
+   typeof creator.login==="string"&&/^[a-z0-9_]{1,25}$/.test(creator.login)&&
+   Number.isSafeInteger(creator.recent_clip_count)&&creator.recent_clip_count>0);
+ if(!creators.length){
+  rows.replaceChildren();
+  status.textContent="No recent clip creators found yet. Run a normal scan, then refresh.";
+  return;
+ }
+ const fragment=document.createDocumentFragment();
+ const handled=new Set();
+ for(const creator of creators){
+  const login=creator.login;
+  if(handled.has(login))continue;
+  handled.add(login);
+  const row=document.createElement("li"),info=document.createElement("div"),name=document.createElement("strong");
+  const meta=document.createElement("p"),actions=document.createElement("div");
+  row.className="tracker-recent-row";
+  name.textContent=(typeof creator.display_name==="string"?creator.display_name.trim().slice(0,80):"")||login;
+  const count=creator.recent_clip_count,views=creator.top_clip_views;
+  const date=new Date(creator.latest_clip_at||"");
+  let detail="@"+login+" · "+liveTrackerViewers.format(count)+(count===1?" recent clip":" recent clips");
+  if(Number.isFinite(date.getTime()))detail+=" · Latest "+date.toLocaleDateString([], {month:"short",day:"numeric"});
+  if(Number.isSafeInteger(views)&&views>=0)detail+=" · Top clip "+liveTrackerViewers.format(views)+" views";
+  meta.className="small tracker-recent-meta";meta.textContent=detail;info.append(name,meta);
+  actions.className="tracker-actions";
+  function publicLink(href,text){
+   const link=document.createElement("a");
+   link.href=href;link.target="_blank";link.rel="noopener noreferrer";link.textContent=text;
+   link.setAttribute("aria-label",text+" for "+login+" (opens in new tab)");
+   actions.append(link);
+  }
+  publicLink("https://www.twitch.tv/"+login,"Channel");
+  const clip=trackerPublicClipLink(creator.example_clip_url,login);
+  if(clip)publicLink(clip,"Example clip");
+  const select=document.createElement("button");
+  select.type="button";select.textContent="Use channel";select.setAttribute("aria-label","Select "+login+" for Live Monitor");
+  select.addEventListener("click",()=>selectLiveTrackerChannel(login));
+  actions.append(select);row.append(info,actions);fragment.appendChild(row);
+ }
+ rows.replaceChildren(fragment);
+ status.textContent=handled.size+" "+(handled.size===1?"creator":"creators")+" found in recent public clips.";
+}
 async function loadLiveTracker(){
  const request=++liveTrackerRequest;
  const scope=el("liveTrackerScope").value==="all"?"all":"gta";
  const status=el("liveTrackerStatus"),rows=el("liveTrackerRows"),refresh=el("liveTrackerRefresh");
- const setup=el("liveTrackerSetup");
+ const setup=el("liveTrackerSetup"),all=el("liveTrackerAll");
  const abort=new AbortController(),timeout=setTimeout(()=>abort.abort(),12000);
  status.textContent="Checking "+(scope==="all"?"all Twitch categories":"GTA VI")+"…";
- setup.hidden=true;
+ all.hidden=true;
  rows.replaceChildren();
  refresh.disabled=true;
  try{
@@ -1569,16 +1722,19 @@ async function loadLiveTracker(){
   if(!response.ok)throw new Error("Could not read Twitch live listings.");
   const data=await response.json();
   if(request!==liveTrackerRequest)return;
+  renderTrackerRecent(data.auto_found);
   const asOf=new Date(data.as_of||"");
   const checked=Number.isFinite(asOf.getTime())?" Checked at "+asOf.toLocaleTimeString([], {hour:"numeric",minute:"2-digit"})+".":"";
   const streams=(Array.isArray(data.streams)?data.streams:[]).filter(stream=>stream?.status==="live"&&
    typeof stream.login==="string"&&/^[a-z0-9_]{1,25}$/.test(stream.login)&&Number.isSafeInteger(stream.viewers)&&stream.viewers>=0)
    .sort((a,b)=>b.viewers-a.viewers);
-  setup.hidden=data.status!=="not_configured";
+  if(data.status==="auth_rejected"||data.status==="not_configured")setup.open=true;
+  all.hidden=!(scope==="gta"&&(data.status==="category_unavailable"||(data.status==="ready"&&!data.stale&&!streams.length)));
   if(data.status!=="ready"||data.stale){
    const retry=Number(data.retry_after_seconds);
    const wait=data.status==="rate_limited"&&Number.isFinite(retry)&&retry>0?" Try again in "+Math.ceil(retry)+" seconds.":"";
-   status.textContent=data.stale?"Twitch returned an older snapshot, so no streams are shown as live. Use Refresh to check again.":(data.message||"Live listings are unavailable.")+wait;
+   const stale=data.stale?" Older viewer counts are hidden.":"";
+   status.textContent=(data.message||"Live listings are unavailable.")+wait+stale;
    return;
   }
   const category=scope==="all"?"all Twitch":(data.category?.name||"GTA VI");
@@ -1589,13 +1745,14 @@ async function loadLiveTracker(){
    const rank=document.createElement("span");
    const info=document.createElement("div");
    const name=document.createElement("strong");
+   const live=document.createElement("span");
    const title=document.createElement("p");
    const viewers=document.createElement("span");
    const actions=document.createElement("div");
    const publicClips=document.createElement("a");
    const select=document.createElement("button");
    row.className="tracker-row";rank.className="tracker-rank";rank.textContent=String(index+1);rank.setAttribute("aria-hidden","true");
-   info.className="tracker-stream"; name.textContent=stream.display_name||stream.login;title.className="muted";title.textContent=stream.title||"Untitled stream";info.append(name,title);
+   info.className="tracker-stream"; name.textContent=stream.display_name||stream.login;title.className="muted";title.textContent=stream.title||"Untitled stream";live.className="tracker-live-badge";live.textContent="Live";info.append(name,live,title);
    viewers.className="tracker-viewers";viewers.textContent=liveTrackerViewers.format(stream.viewers)+" watching";
    actions.className="tracker-actions";
    publicClips.href="https://www.twitch.tv/"+stream.login+"/clips";publicClips.target="_blank";publicClips.rel="noopener noreferrer";
@@ -1606,7 +1763,10 @@ async function loadLiveTracker(){
   });
   rows.replaceChildren(fragment);
  }catch(error){
-  if(request===liveTrackerRequest)status.textContent=error.name==="AbortError"?"Twitch took too long to respond. Try Refresh.":"Could not load the Live Tracker. Try Refresh.";
+  if(request===liveTrackerRequest){
+   if(!el("liveTrackerRecentRows").children.length)el("liveTrackerRecentStatus").textContent="Could not read recent scan results. Try Refresh.";
+   status.textContent=error.name==="AbortError"?"The live lookup timed out. Try Refresh or browse Twitch manually.":"SOE could not load the Live Tracker. Try Refresh or browse Twitch manually.";
+  }
  }finally{
   clearTimeout(timeout);
   if(request===liveTrackerRequest)refresh.disabled=false;
@@ -1860,7 +2020,10 @@ async function refreshStatus(){
   const discovery=s.state.youtube_discovery_diagnostics||{};
   const discoverySummary=Object.keys(discovery).length ? "\nYouTube discovery: "+(discovery.queries||0)+" successful queries, "+(discovery.failed_queries||0)+" failed · "+(discovery.entries_seen||0)+" raw entries · "+(discovery.accepted||0)+" eligible GTA VI candidates · "+(discovery.invalid_id||0)+" invalid IDs · "+(discovery.duration_filtered||0)+" duration-filtered · "+(discovery.title_filtered||0)+" title-filtered · "+(discovery.stale_filtered||0)+" older than 30 days · "+(discovery.missing_date_filtered||0)+" without upload dates." : "";
   el("status").textContent=`${s.state.message}\n\nPublic videos/clips found: ${s.state.found||0}\nDownloaded: ${s.state.downloaded||0}\nEdited: ${s.state.processed||0}${discoverySummary}\nTwitch: public clips enabled · no account login required\nLast updated: ${s.state.updated_at?new Date(s.state.updated_at).toLocaleString():"—"}${s.state.errors?.length?"\n\nNotes:\n"+s.state.errors.join("\n"):""}`;
+  const scanJustFinished=isStudioScanActive(studioScanState.status)&&s.state.status==="complete";
   studioScanState=s.state;
+  if(scanJustFinished&&document.body.dataset.workspaceView==="live"&&!el("liveTrackerRefresh").disabled)void loadLiveTracker();
+  renderReviewMiss(s.review_miss,s.state.status);
   if(!isStudioScanActive(s.state.status))scanStopAccepted=false;
   updateStudioScanSummary();
   updateScanButtons(s.state.status);
@@ -1876,10 +2039,77 @@ async function refreshStatus(){
    el("dashScanStatus").dataset.result="";
    el("dashScanMessage").textContent="Could not read the local scan status.";
    el("dashScanNext").hidden=true;
+   renderReviewMiss(null,"unavailable");
    renderDashboardScanSteps({},false);
   }
  }
 }
+let shownReviewMiss=null;
+function formatReviewSecond(seconds){
+ const min=Math.floor(seconds/60),rest=(seconds%60).toFixed(2);
+ return min+":"+rest.padStart(5,"0");
+}
+function renderReviewMiss(info,scanStatus){
+ const details=el("reviewMissDetails"),state=el("reviewMissState");
+ const previous=shownReviewMiss?.case_id;
+ const valid=info&&/^[0-9a-f]{16}$/.test(info.case_id||"")&&
+  ["YouTube","Twitch"].includes(info.platform)&&Number.isFinite(info.start_seconds)&&info.start_seconds>=0&&
+  Number.isFinite(info.end_seconds)&&info.end_seconds>info.start_seconds&&Number.isSafeInteger(info.checked_frames)&&info.checked_frames>=4;
+ const ignored=["starting","cancelling","cancelled","error","unavailable"].includes(scanStatus);
+ shownReviewMiss=valid&&!ignored?info:null;
+ const next=shownReviewMiss?.case_id;
+ details.hidden=!shownReviewMiss;
+ if(previous!==next){
+  details.open=false;
+  el("reviewMissImage").removeAttribute("src");
+  el("reviewMissFigure").hidden=true;
+  el("reviewMissImageStatus").textContent="";
+  el("reviewMissCopyStatus").textContent="";
+  el("reviewMissCopyFallback").hidden=true;
+ }
+ if(!shownReviewMiss){
+  const copy={starting:"New scan started. The previous case has been cleared.",
+   cancelling:"Stop requested. No case is shown while the scan is stopping.",
+   cancelled:"Scan stopped. A cancelled check is not a content rejection.",
+   error:"Scan failed. A processing failure is not a content rejection.",
+   unavailable:"Cannot confirm the current scan case."};
+  state.textContent=copy[scanStatus]||"No conclusive skipped reaction case from this scan yet.";
+  return;
+ }
+ state.textContent=scanStatus==="complete"?"Latest conclusive skip from the last scan. Replaced when a new scan starts.":"Latest conclusive skip in this scan.";
+ el("reviewMissFacts").textContent=info.platform+" · "+formatReviewSecond(info.start_seconds)+"–"+formatReviewSecond(info.end_seconds)+" · "+info.checked_frames+" frames checked";
+ el("reviewMissReason").textContent=info.category+" · "+info.reason;
+ const times=(Array.isArray(info.frame_times)?info.frame_times:[]).filter(Number.isFinite).slice(0,4);
+ el("reviewMissFrameTimes").textContent="Facecam verification samples"+(times.length?" · "+times.map(formatReviewSecond).join(", "):"");
+ if(!info.has_image)el("reviewMissImageStatus").textContent="No sample image was retained for this case.";
+}
+el("reviewMissDetails").addEventListener("toggle",()=>{
+ const record=shownReviewMiss,image=el("reviewMissImage");
+ if(!el("reviewMissDetails").open||!record?.has_image||image.hasAttribute("src"))return;
+ image.src="/api/review-miss/frame-sheet?case="+encodeURIComponent(record.case_id);
+});
+el("reviewMissImage").addEventListener("load",()=>{
+ el("reviewMissFigure").hidden=false;
+ el("reviewMissImageStatus").textContent="";
+});
+el("reviewMissImage").addEventListener("error",()=>{
+ if(!el("reviewMissImage").hasAttribute("src"))return;
+ el("reviewMissFigure").hidden=true;
+ el("reviewMissImageStatus").textContent="The local sample is no longer available.";
+});
+el("reviewMissCopy").addEventListener("click",async()=>{
+ if(!shownReviewMiss)return;
+ const report=["SOE local skipped-reaction report",el("reviewMissFacts").textContent,el("reviewMissReason").textContent,
+  "Review stage: local facecam verification. No video or frames included."].join("\n");
+ try{
+  await navigator.clipboard.writeText(report);
+  el("reviewMissCopyStatus").textContent="Text copied. Nothing sent.";
+ }catch(error){
+  const field=el("reviewMissCopyFallback");
+  field.value=report;field.hidden=false;field.focus();field.select();
+  el("reviewMissCopyStatus").textContent="Copy the selected text. Nothing sent.";
+ }
+});
 function refreshVisibleScanStatus(){
  if(document.visibilityState==="visible"&&Date.now()-lastScanStatusRequestedAt>400)void refreshStatus();
 }
@@ -2115,15 +2345,39 @@ function selectOutput(encodedClipId){
  setStudioReviewPending(studioReviewPending);
  updateStudioTimeline();
 }
+function jumpWithinStudio(id){
+ const node=el(id),focus=node.disabled?el("studioLibraryTitle"):node;
+ focus.focus({preventScroll:true});
+ focus.scrollIntoView({block:"center",behavior:"instant"});
+}
+function filterStudioBin(){
+ const rail=el("outputs"),field=el("studioBinSearch"),count=el("studioBinMatch");
+ const tokens=field.value.trim().toLocaleLowerCase().split(/\s+/).filter(Boolean);
+ let visible=0;
+ rail.querySelectorAll(".studio-clip-card").forEach(card=>{
+  const clip=outputRecords.get(decodeURIComponent(card.dataset.outputId));
+  if(!clip)return;
+  const text=[clip.name,clip.source?.title,clip.source?.creator,clip.source?.platform].join(" ").toLocaleLowerCase();
+  card.hidden=!tokens.every(token=>text.includes(token));
+  if(!card.hidden)visible++;
+ });
+ const text=visible?visible+" of "+outputRecords.size+" recent exports":outputRecords.size?"No matching clips. Try a different search.":"";
+ if(count.textContent!==text)count.textContent=text;
+ field.disabled=!outputRecords.size;
+}
+el("outputs").addEventListener("click",event=>{
+ const card=event.target.closest("button")?.closest(".studio-clip-card");
+ if(card&&card.dataset.outputId)selectOutput(card.dataset.outputId);
+});
 async function loadOutputs(force=false){
  try{
   const r=await fetch("/api/outputs",{cache:"no-store"});const d=await r.json();
   if(d.output_dir)el("outputFolder").textContent=d.output_dir;
   if(!r.ok)throw new Error(d.error||"Could not read finished clips.");
-  const clips=(d.clips||[]).slice(0,30);
+  const clips=Array.isArray(d.clips)?d.clips.slice(0,100).filter(clip=>clip?.clip_id):[];
   el("libraryCount").textContent=String(clips.length);
   el("dashLibrary").textContent=String(Array.isArray(d.clips)?d.clips.length:0);
-  const signature=clips.map(c=>[c.clip_id,c.size_bytes,c.modified_ns,c.score,c.visual_category,c.visual_reason,JSON.stringify(c.reaction_timeline||[]),JSON.stringify(c.music||{}),JSON.stringify(c.technical_qa||{})].join(":")).join("|");
+  const signature=clips.map(c=>[c.clip_id,c.size_bytes,c.modified_ns,c.score,c.name,c.duration,c.source?.title,c.source?.creator,c.source?.platform,c.visual_category,c.visual_reason,JSON.stringify(c.reaction_timeline||[]),JSON.stringify(c.music||{}),JSON.stringify(c.technical_qa||{})].join(":")).join("|");
   outputRecords.clear();for(const clip of clips)if(clip.clip_id)outputRecords.set(String(clip.clip_id),clip);
   if(signature===lastOutputsSignature&&!force)return;
   lastOutputsSignature=signature;
@@ -2141,11 +2395,19 @@ async function loadOutputs(force=false){
    time.textContent=formatStudioTime(clip.duration);
    button.append(title,time);row.append(button);recentList.append(row);
   }
+  const previousFocus=document.activeElement?.closest?.(".studio-clip-card")?.dataset.outputId;
   el("outputs").innerHTML=clips.length?clips.map(c=>{
    const id=encodeURIComponent(String(c.clip_id||""));
-   const music=c.music?.embedded?(c.music.source==="generated_fallback"?"♫ Original fallback":"♫ Music embedded"):c.music?.source==="shorts_library"?"♫ Shorts picker":"♫ Music info pending";
-   return '<div class="studio-clip-card" data-output-id="'+esc(id)+'"><button onclick="selectOutput(\''+id+'\')"><strong>'+esc(c.name||"Finished clip")+'</strong><span>Score '+esc(c.score??"—")+'/100 · '+esc(music)+'</span><span>'+esc(c.source?.platform||"Local source")+' · '+Math.round(Number(c.duration)||0)+' sec</span></button></div>';
+   const title=c.source?.title||c.name||"Finished clip",source=c.source?.platform||"Local source";
+   const meta=source+(Number.isFinite(c.score)?" · Score "+c.score+"/100":"");
+   const duration=Number(c.duration)>0?formatStudioTime(c.duration):"—";
+   return `<div class="studio-clip-card" data-output-id="${esc(id)}"><button type="button"><span class="studio-bin-copy"><strong title="${esc(title)}">${esc(title)}</strong><small>${esc(meta)}</small></span><span class="studio-bin-duration">${esc(duration)}</span></button></div>`;
   }).join(""):'<div class="status studio-library-empty"><strong>No finished clips yet</strong><span id="studioLibraryEmptyMessage"></span><button type="button" class="studio-scan-link" onclick="setActiveView(\'discover\')">View scan details ↗</button></div>';
+  filterStudioBin();
+  if(previousFocus){
+   const card=Array.from(el("outputs").querySelectorAll(".studio-clip-card")).find(node=>node.dataset.outputId===previousFocus&&!node.hidden);
+   card?.querySelector("button")?.focus({preventScroll:true});
+  }
   updateStudioScanSummary();
   if(selectedOutputId&&outputRecords.has(selectedOutputId))selectOutput(encodeURIComponent(selectedOutputId));
   else if(clips.length&&clips[0].clip_id)selectOutput(encodeURIComponent(String(clips[0].clip_id)));
@@ -2155,7 +2417,9 @@ async function loadOutputs(force=false){
    updateStudioTimeline();
   }
  }catch(e){
-  lastOutputsSignature=null;el("outputs").textContent="Could not read finished clips from the local backend. Try Refresh.";
+  lastOutputsSignature=null;
+  if(!outputRecords.size){el("outputs").textContent="Could not read finished clips from the local app. Try Refresh.";el("studioBinSearch").disabled=true;}
+  else el("studioBinMatch").textContent="Refresh failed. Showing the last loaded clips.";
   el("dashLibraryNote").hidden=false;el("dashLibraryNote").dataset.state="unavailable";el("dashLibraryNote").textContent="Could not refresh local exports.";
  }
 }

@@ -25,6 +25,7 @@ class OwnedTranscriptionTests(unittest.TestCase):
         self.audio = self.root / "fixture.wav"
         self.audio.touch()
         self.started = self.root / "native-started"
+        self.attempts = self.root / "backend-attempts"
         package = self.root / "faster_whisper"
         package.mkdir()
         (package / "audio.py").write_text("def decode_audio(*args, **kwargs): return [0] * 100\n", encoding="utf-8")
@@ -36,11 +37,13 @@ import time
 
 class WhisperModel:
     def __init__(self, name, device, compute_type):
-        if os.environ.get("SOE_TEST_WHISPER_HANG") == "1":
+        with open(os.environ["SOE_TEST_BACKEND_ATTEMPTS"], "a") as attempts:
+            attempts.write(device + "\\n")
+        if os.environ.get("SOE_TEST_WHISPER_HANG") in {"1", device}:
             Path(os.environ["SOE_TEST_NATIVE_STARTED"]).write_text(str(os.getpid()))
             time.sleep(60)
         if device == "cuda":
-            raise RuntimeError("fixture missing CUDA")
+            raise RuntimeError(os.environ.get("SOE_TEST_CUDA_ERROR", "fixture missing CUDA"))
     def transcribe(self, *args, **kwargs):
         return iter([Row(start=.1, end=.2, text="test speech", words=[
             Row(start=.1, end=.2, word="test")
@@ -50,6 +53,7 @@ class WhisperModel:
         self.enterContext(patch.dict(os.environ, {
             "PYTHONPATH": str(self.root) + os.pathsep + os.environ.get("PYTHONPATH", ""),
             "SOE_TEST_NATIVE_STARTED": str(self.started),
+            "SOE_TEST_BACKEND_ATTEMPTS": str(self.attempts),
         }))
         self.addCleanup(core.configure_process_control)
 
@@ -59,6 +63,68 @@ class WhisperModel:
         self.assertEqual(segments, [editor.SpeechSegment(.1, .2, "test speech")])
         self.assertEqual(words, [{"start": .1, "end": .2, "word": "test"}])
         self.assertEqual(language, "en")
+
+    @unittest.skipIf(sys.platform == "darwin", "SOE does not attempt CUDA on macOS.")
+    def test_confirmed_loader_failure_is_memoized_only_for_this_scan(self):
+        stages = []
+        self.enterContext(patch.dict(os.environ, {
+            "SOE_TEST_CUDA_ERROR": "Library cublas64_12.dll is not found or cannot be loaded",
+        }))
+        core.configure_process_control(cancel_checker=lambda: False, isolate_transcription=True,
+                                       progress_reporter=stages.append)
+        editor.transcribe(self.audio)
+        self.assertTrue(core.scan_cuda_runtime_unavailable())
+        editor.transcribe(self.audio)
+        self.assertEqual(self.attempts.read_text().splitlines(), ["cuda", "cpu", "cpu"])
+        self.assertEqual(stages, ["Transcribing on CPU · NVIDIA CUDA library unavailable"])
+
+        live_seen = []
+        live = threading.Thread(target=lambda: live_seen.append(core.scan_cuda_runtime_unavailable()))
+        live.start()
+        live.join(timeout=2)
+        self.assertEqual(live_seen, [False])
+        core.configure_process_control(cancel_checker=lambda: False, isolate_transcription=True)
+        self.assertFalse(core.scan_cuda_runtime_unavailable())
+        editor.transcribe(self.audio)
+        self.assertEqual(self.attempts.read_text().splitlines(), ["cuda", "cpu", "cpu", "cuda", "cpu"])
+
+    @unittest.skipIf(sys.platform == "darwin", "SOE does not attempt CUDA on macOS.")
+    def test_transient_backend_failure_does_not_disable_later_cuda_attempts(self):
+        self.enterContext(patch.dict(os.environ, {"SOE_TEST_CUDA_ERROR": "CUDA out of memory"}))
+        core.configure_process_control(cancel_checker=lambda: False, isolate_transcription=True)
+        editor.transcribe(self.audio)
+        self.assertFalse(core.scan_cuda_runtime_unavailable())
+        editor.transcribe(self.audio)
+        self.assertEqual(self.attempts.read_text().splitlines(), ["cuda", "cpu", "cuda", "cpu"])
+
+    def test_cpu_only_child_is_still_cancelled_and_reaped(self):
+        self.enterContext(patch.dict(os.environ, {"SOE_TEST_WHISPER_HANG": "cpu"}))
+        cancel = threading.Event()
+        children = []
+        interrupted = []
+
+        def run():
+            core.configure_process_control(cancel_checker=cancel.is_set, isolate_transcription=True,
+                                           process_observer=lambda proc, active: children.append(proc) if active else None)
+            core.note_scan_cuda_runtime_unavailable()
+            try:
+                editor.transcribe(self.audio)
+            except InterruptedError:
+                interrupted.append(True)
+
+        scan = threading.Thread(target=run, daemon=True)
+        scan.start()
+        deadline = time.monotonic() + 7
+        while not self.started.is_file() and time.monotonic() < deadline:
+            time.sleep(.025)
+        self.assertTrue(self.started.is_file(), "CPU child never reached fixture native block")
+        cancel.set()
+        scan.join(4)
+        self.assertFalse(scan.is_alive())
+        self.assertEqual(interrupted, [True])
+        self.assertEqual(self.attempts.read_text().splitlines(), ["cpu"])
+        self.assertEqual(len(children), 1)
+        self.assertIsNotNone(children[0].poll())
 
     def test_crash_and_missing_result_cannot_look_like_empty_success(self):
         core.configure_process_control(cancel_checker=lambda: False, isolate_transcription=True)
