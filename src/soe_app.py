@@ -143,6 +143,11 @@ def main() -> int:
     try:
         if getattr(sys, "frozen", False):
             configure_packaged_runtime()
+        try:
+            from soe_setup import apply_saved_choice
+            apply_saved_choice()
+        except Exception:
+            pass  # setup choices are optional; defaults still work
         from soe_twitch_auto_ingest import main as run_soe
         run_soe()
         return 0

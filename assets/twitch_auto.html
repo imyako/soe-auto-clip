@@ -977,6 +977,15 @@ body[data-workspace-view="dashboard"] .hero p{font-size:12px;line-height:1.4;mar
  <p id="soeConfirmMessage"></p>
  <div class="soe-confirm-actions"><button type="button" id="soeConfirmCancel">Cancel</button><button type="button" id="soeConfirmAccept" class="primary">Confirm</button></div>
 </dialog>
+<dialog id="soeSetupDialog" class="soe-confirm-dialog" aria-labelledby="soeSetupTitle">
+ <div class="soe-confirm-mark">SOE</div>
+ <h2 id="soeSetupTitle">Set up SOE in one click</h2>
+ <p id="soeSetupIntro">SOE runs its AI on this computer. It needs a few free downloads once, then you just open SOE and press Scan to post.</p>
+ <ul id="soeSetupSteps" style="text-align:left;margin:8px 0;padding-left:18px"></ul>
+ <p id="soeSetupNote" style="color:var(--muted);font-size:13px">Downloads come only from Ollama's official site and the official speech model page. They take a few GB, and nothing is posted anywhere.</p>
+ <p id="soeSetupProgress" role="status" aria-live="polite"></p>
+ <div class="soe-confirm-actions"><button type="button" id="soeSetupLater">Later</button><button type="button" id="soeSetupGo" class="primary">Set up everything</button></div>
+</dialog>
 <div class="app-shell">
  <aside class="side-nav" aria-label="SOE workspace navigation">
   <div class="side-brand"><span class="side-brand-mark"><img src="/brand.svg?v=20261212" alt=""></span><div><strong>SOE</strong><small>A YAKO PRODUCT</small></div></div>
@@ -1188,7 +1197,7 @@ body[data-workspace-view="dashboard"] .hero p{font-size:12px;line-height:1.4;mar
  </details>
  <details class="scout-group"><summary>Local AI setup and health</summary>
 <div class="status" id="setupHealth" style="margin-top:12px">Checking desktop app setup…</div>
- <div class="actionrow"><button onclick="refreshHealth()">Check SOE setup</button><button id="visualAISetupButton" class="primary" onclick="startVisualAISetup()">Set up Visual AI automatically</button><a href="https://ollama.com/download" target="_blank" rel="noopener noreferrer">Install Ollama ↗</a><button type="button" onclick="copyVisualAISetupCommand()">Copy model command</button></div>
+ <div class="actionrow"><button onclick="refreshHealth()">Check SOE setup</button><button type="button" onclick="checkFirstLaunchSetup(true)">Set up everything</button><button id="visualAISetupButton" class="primary" onclick="startVisualAISetup()">Set up Visual AI automatically</button><a href="https://ollama.com/download" target="_blank" rel="noopener noreferrer">Install Ollama ↗</a><button type="button" onclick="copyVisualAISetupCommand()">Copy model command</button></div>
  <div class="actionrow" style="margin-top:12px"><button id="checkModelDiagnostics" type="button" onclick="checkModelDiagnostics()">Check this PC</button><span class="small">Read-only: shows local hardware and Ollama settings. It does not run a model or change anything.</span></div>
  <div id="modelDiagnostics" class="status" role="status" aria-live="polite" hidden></div>
  <div id="visualAISetupProgress" class="status" role="status" aria-live="polite" style="margin-top:10px">Visual AI is required for creator-reaction verification. SOE can start Ollama and download the model automatically.</div>
@@ -3577,4 +3586,41 @@ async function restoreLearningSnapshot(){
  }catch(e){status.textContent="Could not restore snapshot: "+e.message}
 }
 initWorkspaceNavigation();initStudioSwipe();loadHome();loadAccentColor();setupOAuthDrop();refreshHealth();loadGoogleOAuthStatus();refreshYoutubeConnectionStatus();["timeupdate","loadedmetadata","durationchange","play","pause","ended","emptied"].forEach(event=>el("studioPlayer").addEventListener(event,updateStudioTimeline));el("studioPlayer").addEventListener("error",()=>{if(selectedOutputId){setStudioMediaError("Preview unavailable. Open the clips folder to check the exported file.");updateStudioTimeline();}});loadAutomationSettings();loadUploadSettings();loadMusicSettings();loadMusicTrends();loadLearning();loadSkills();loadTrendReport();loadPublishingQueue();loadUploadPostSettings();refreshUploadPostJobs();refreshStatus();setInterval(refreshStatus,5000);refreshLiveMonitor();setInterval(refreshLiveMonitor,3000);
+
+async function checkFirstLaunchSetup(force){
+ try{
+  const r=await fetch("/api/setup",{cache:"no-store"});if(!r.ok)return;
+  const d=await r.json(),dlg=el("soeSetupDialog");
+  if(!dlg||(!force&&(!d.needed||d.dismissed)&&(d.run||{}).status!=="running"))return;
+  el("soeSetupSteps").innerHTML="";
+  (d.steps||[]).forEach(step=>{const li=document.createElement("li");li.textContent=(step.ready?"✓ ":"○ ")+step.label+(step.note?" · "+step.note:"");el("soeSetupSteps").appendChild(li);});
+  if(d.models&&d.models.why){el("soeSetupIntro").textContent="SOE runs its AI on this computer. It picked "+d.models.vision+" because "+d.models.why+". It needs a few free downloads once, then you just open SOE and press Scan to post.";}
+  if(!dlg.open)dlg.showModal();
+  if((d.run||{}).status==="running")pollFirstLaunchSetup();
+ }catch(e){}
+}
+async function pollFirstLaunchSetup(){
+ const go=el("soeSetupGo"),later=el("soeSetupLater"),note=el("soeSetupProgress");
+ go.disabled=true;go.textContent="Setting up…";later.textContent="Hide";
+ for(;;){
+  let run={};
+  try{const r=await fetch("/api/setup",{cache:"no-store"});const d=await r.json();run=d.run||{};
+   if(run.step==="vision"){const v=await (await fetch("/api/visual-ai/setup",{cache:"no-store"})).json();const vs=v.setup||{};if(vs.message)run.message=vs.message;}
+  }catch(e){}
+  note.textContent=run.error?(run.message+" "+run.error):(run.message||"Working…");
+  if(run.status==="ready"){go.textContent="Done ✓";later.textContent="Close";refreshHealth();return;}
+  if(run.status==="error"){go.disabled=false;go.textContent="Try again";later.textContent="Later";return;}
+  await new Promise(done=>setTimeout(done,1500));
+ }
+}
+el("soeSetupGo").addEventListener("click",async()=>{
+ const r=await fetch("/api/setup",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({confirm:true})});
+ if(r.ok)pollFirstLaunchSetup();else{const d=await r.json().catch(()=>({}));el("soeSetupProgress").textContent=d.error||"Setup could not start.";}
+});
+el("soeSetupLater").addEventListener("click",async()=>{
+ const dlg=el("soeSetupDialog"),running=el("soeSetupGo").disabled;
+ if(!running&&el("soeSetupGo").textContent!=="Done ✓")await fetch("/api/setup",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({dismiss:true})}).catch(()=>{});
+ dlg.close();
+});
+checkFirstLaunchSetup(false);
 </script></body></html>
