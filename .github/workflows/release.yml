@@ -523,9 +523,12 @@ jobs:
               echo "Superseded release record already absent: $tag"
             fi
 
+            # GitHub reads one ref at git/ref/... but deletes it only at
+            # git/refs/...; a DELETE on git/ref/... always returns 404.
             ref="repos/$REPOSITORY/git/ref/tags/$tag"
+            delete_ref="repos/$REPOSITORY/git/refs/tags/$tag"
             if gh api "$ref" >/dev/null 2>&1; then
-              gh api -X DELETE "$ref" >/dev/null
+              gh api -X DELETE "$delete_ref" >/dev/null
               echo "Removed superseded tag: $tag"
             else
               echo "Superseded tag already absent: $tag"
