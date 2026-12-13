@@ -371,6 +371,8 @@ def upload_queue_worker(status_callback=None, connect_event=None) -> None:
                 privacy = load_upload_settings()["privacy"]
                 url = upload_one(service, item, privacy)
                 _record_upload_mapping(item, url)
+                item["posted_url"] = url
+                job.write_text(json.dumps(item, indent=2, ensure_ascii=False), encoding="utf-8")
                 job.rename(job.with_suffix(".uploaded.json"))
                 report(f"Uploaded {str(item.get('title') or job.stem)[:80]} ({privacy}): {url}")
             except Exception as exc:
@@ -409,6 +411,8 @@ def main() -> int:
                 item = json.loads(job.read_text(encoding="utf-8"))
                 url = upload_one(service, item, args.privacy)
                 _record_upload_mapping(item, url)
+                item["posted_url"] = url
+                job.write_text(json.dumps(item, indent=2, ensure_ascii=False), encoding="utf-8")
                 job.rename(job.with_suffix(".uploaded.json"))
                 print(f"Uploaded: {url}")
             except Exception as exc:

@@ -203,6 +203,10 @@ footer{color:#a79db8}
 .soe-confirm-mark{display:grid;place-items:center;width:42px;height:42px;border:1px solid #8d62c0;border-radius:13px;background:#2a1b3e;color:#e5d3ff;font-weight:900;letter-spacing:.04em;margin-bottom:15px}
 .soe-confirm-dialog h2{margin:0 0 9px;font-size:19px}.soe-confirm-dialog p{margin:0;color:#c6b9d2;font-size:13px;line-height:1.6;white-space:pre-wrap}
 .soe-confirm-actions{display:flex;justify-content:flex-end;gap:9px;margin-top:22px}.soe-confirm-actions .danger{background:#3a1723;border-color:#9d435a;color:#ffdce3}
+.pipeline{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin:6px 0 14px}.pipe-step{position:relative;padding:16px 14px;border:1px solid #33264a;border-radius:14px;background:linear-gradient(150deg,#1a1229,#0f0b18)}.pipe-step:not(:last-child)::after{content:"›";position:absolute;right:-9px;top:50%;transform:translateY(-50%);color:var(--soe-accent);font-weight:900}.pipe-num{display:block;font-size:26px;font-weight:850;color:#f3eaff}.pipe-label{font-size:11px;color:var(--muted)}
+.check-row{display:flex;align-items:center;font-size:13px;margin:10px 0}textarea{width:100%;background:#080f19;border:1px solid #394a60;color:#eef;padding:12px;border-radius:10px;margin:8px 0;font:13px Inter,Segoe UI,Arial,sans-serif;resize:vertical}
+.library-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:14px;margin-top:12px}.lib-card{background:#0d0a15;border:1px solid #2c2140;border-radius:14px;overflow:hidden;display:flex;flex-direction:column}.lib-card video{width:100%;aspect-ratio:9/16;object-fit:cover;background:#05080d;display:block}.lib-body{padding:10px;display:grid;gap:6px}.lib-title{font-size:12px;font-weight:750;line-height:1.3;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}.lib-caption{font-size:11px;color:var(--muted);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}.lib-meta{display:flex;justify-content:space-between;align-items:center;gap:6px;font-size:10px;color:#8b7fa0}.lib-badge{font-size:9px;font-weight:850;letter-spacing:.08em;padding:4px 7px;border-radius:99px;background:#2a2238;color:#d9c5ff;text-transform:uppercase}.lib-badge.posted{background:#123524;color:#8ff0bc}.lib-badge.ready{background:#2b1b46;color:#e2cfff}.lib-badge.review{background:#3a2a12;color:#ffd58a}.lib-badge.failed{background:#3a1723;color:#ffb3c2}.lib-card a{color:#c9a9ff;font-size:11px}
+@media(max-width:760px){.pipeline{grid-template-columns:repeat(2,minmax(0,1fr))}}
 .youtube-connection-status{margin-top:9px;border-color:#60458a;background:#120d1c}
 </style>
 </head><body>
@@ -217,14 +221,17 @@ footer{color:#a79db8}
 <div class="app-shell">
  <aside class="side-nav" aria-label="SOE workspace navigation">
   <div class="side-brand"><span class="side-brand-mark">S</span><div><strong>WORKSPACE</strong><small>YOUR CREATOR DESK</small></div></div>
-  <div class="nav-label">WORKSPACE</div>
   <nav class="nav-menu">
-   <button type="button" class="nav-item active" data-view-button="studio"><span class="nav-icon">▣</span><span>Editor Studio</span></button>
+   <button type="button" class="nav-item active" data-view-button="home"><span class="nav-icon">⌂</span><span>Home</span></button>
+   <div class="nav-label">CREATE</div>
+   <button type="button" class="nav-item" data-view-button="library"><span class="nav-icon">▦</span><span>Library</span></button>
+   <button type="button" class="nav-item" data-view-button="studio"><span class="nav-icon">▣</span><span>Studio</span></button>
    <button type="button" class="nav-item" data-view-button="discover"><span class="nav-icon">⌕</span><span>Discover</span></button>
    <button type="button" class="nav-item" data-view-button="live"><span class="nav-icon">◉</span><span>Live Monitor</span></button>
    <button type="button" class="nav-item" data-view-button="audio"><span class="nav-icon">♫</span><span>Audio &amp; Music</span></button>
+   <div class="nav-label">GROW</div>
    <button type="button" class="nav-item" data-view-button="publish"><span class="nav-icon">↗</span><span>Publishing</span></button>
-   <button type="button" class="nav-item" data-view-button="learn"><span class="nav-icon">◉</span><span>AI Learning</span></button>
+   <button type="button" class="nav-item" data-view-button="learn"><span class="nav-icon">✦</span><span>AI &amp; Training</span></button>
    <button type="button" class="nav-item" data-view-button="settings"><span class="nav-icon">⚙</span><span>Settings</span></button>
   </nav>
   <div class="side-spacer"></div>
@@ -236,6 +243,32 @@ footer{color:#a79db8}
    <div class="hero-actions"><div class="scan-state"><span class="scan-state-dot"></span><span>Manual scan mode</span></div><div class="actionrow"><button class="primary" id="scan" onclick="scan()">⌕&nbsp; Scan for moments</button><button id="cancel" onclick="cancelScan()" disabled>Cancel</button></div></div>
   </div>
   <div class="grid" id="workspaceGrid">
+<section class="panel wide" id="homePanel" data-view="home">
+ <h2>Scan to post</h2>
+ <div class="pipeline" id="pipeline">
+  <div class="pipe-step"><span class="pipe-num" id="pipeFound">—</span><span class="pipe-label">Clips made</span></div>
+  <div class="pipe-step"><span class="pipe-num" id="pipeReview">—</span><span class="pipe-label">Waiting for review</span></div>
+  <div class="pipe-step"><span class="pipe-num" id="pipeReady">—</span><span class="pipe-label">Ready to post</span></div>
+  <div class="pipe-step"><span class="pipe-num" id="pipePosted">—</span><span class="pipe-label">Posted</span></div>
+ </div>
+ <div class="status" id="homeStatus">Press Scan to find new moments, or turn on Autopilot to run on a schedule.</div>
+ <div class="actionrow"><button class="primary" onclick="scan()">⌕&nbsp; Scan now</button><button onclick="setActiveView('library')">Open Library</button><button onclick="setActiveView('discover')">Scan schedule</button></div>
+</section>
+<section class="panel wide" id="autopilotPanel" data-view="home">
+ <h2>Autopilot</h2>
+ <p class="muted">When Autopilot is on, clips from sources you've cleared are approved and sent to your connected platforms as soon as they're finished. Every other clip waits for your review in Publishing.</p>
+ <div class="automation-meta" id="autopilotSchedule">Scan schedule: loading…</div>
+ <label class="check-row"><input type="checkbox" id="autopilotEnabled"> Autopilot on</label>
+ <label class="check-row"><input type="checkbox" id="autopilotLocal" checked> Post my own local footage automatically</label>
+ <label class="muted" for="autopilotCreators">Channels you own or have permission to post (one per line)</label>
+ <textarea id="autopilotCreators" rows="3" placeholder="YourChannel"></textarea>
+ <div class="actionrow"><button class="primary" onclick="saveAutopilot()">Save Autopilot</button></div>
+ <div class="small" id="autopilotInfo">Posting uses your YouTube sign-in or your Upload-Post key, both set in Publishing. New YouTube uploads keep your privacy setting.</div>
+</section>
+<section class="panel wide" id="libraryPanel" data-view="library">
+ <div class="automation-controls"><h2 style="margin:0">Every clip, its caption, status and link</h2><div class="actionrow"><select id="libraryFilter" style="width:auto;margin:0" onchange="renderLibrary()"><option value="all">All clips</option><option value="needs review">Waiting for review</option><option value="ready">Ready to post</option><option value="posting">Posting</option><option value="posted">Posted</option></select><button onclick="loadLibrary()">Refresh</button></div></div>
+ <div class="library-grid" id="libraryGrid"><div class="status">Loading your clips…</div></div>
+</section>
 <section class="panel" id="sourcesPanel" data-view="discover">
  <h2>Public clip sources</h2>
  <div class="muted">SOE searches the public Twitch Grand Theft Auto VI clip directory and YouTube. No Twitch account, sign-in, Client ID, or channel permissions are required for public clips.</div>
@@ -461,6 +494,8 @@ let selectedOutputId=null;
 let validatedOAuthFile=null;
 let validatedOAuthJson="";
 const VIEW_META={
+ home:["SOE / HOME","Home","Scan, clip and post from one place. Autopilot can run the whole flow for sources you've cleared."],
+ library:["SOE / LIBRARY","Library","Every finished clip with its caption, publishing status and live link."],
  studio:["SOE WORKSPACE / 01","Editor Studio","Review your finished edits, inspect the AI decisions, and choose what stays in your library."],
  discover:["SOE WORKSPACE / 02","Discover","Find new GTA VI moments across YouTube and connected Twitch sources. Scanning stays manual unless you enable a schedule."],
  live:["SOE WORKSPACE / 07","Live Monitor","Monitor a Twitch channel with a separate rolling buffer. Live capture does not start automatically or interrupt your scheduled scans."],
@@ -470,7 +505,9 @@ const VIEW_META={
  settings:["SOE WORKSPACE / 06","Settings","Personalize SOE, check verified updates, and manage local app preferences."]
 };
 function setActiveView(view){
- const selected=VIEW_META[view]?view:"studio";
+ const selected=VIEW_META[view]?view:"home";
+ if(selected==="library")loadLibrary();
+ if(selected==="home")loadHome();
  document.querySelectorAll("#workspaceGrid > section[data-view]").forEach(section=>{section.hidden=section.dataset.view!==selected;});
  document.querySelectorAll("[data-view-button]").forEach(button=>{
   const active=button.dataset.viewButton===selected;
@@ -482,7 +519,7 @@ function setActiveView(view){
 }
 function initWorkspaceNavigation(){
  document.querySelectorAll("[data-view-button]").forEach(button=>button.addEventListener("click",()=>setActiveView(button.dataset.viewButton)));
- setActiveView("studio");
+ setActiveView("home");
 }
 function esc(v){return String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]))}
 function compact(n){if(n==null)return "—";n=Number(n);return n>1e6?(n/1e6).toFixed(1)+"M":n>1000?(n/1000).toFixed(1)+"K":String(n)}
@@ -704,6 +741,60 @@ async function loadMusicTrends(force=false){
   if(d.chart_url)el("musicChartLink").href=d.chart_url;
   if(d.warning)el("musicInfo").textContent=d.warning;
  }catch(e){box.innerHTML='<div class="status">'+esc(e.message)+'</div>'}
+}
+let libraryClips=[];
+function libraryStatus(job){
+ if(!job)return "draft";
+ return job.pipeline_status||job.status||"needs review";
+}
+async function fetchLibraryData(){
+ const [o,q]=await Promise.all([fetch("/api/outputs").then(r=>r.json()),fetch("/api/publishing/queue").then(r=>r.json())]);
+ const jobs={};for(const j of (q.jobs||[]))if(j.clip_id)jobs[j.clip_id]=j;
+ const outputs=o.clips||[];
+ return outputs.map(c=>({...c,job:jobs[c.clip_id]||null,state:libraryStatus(jobs[c.clip_id])}));
+}
+async function loadLibrary(){
+ try{libraryClips=await fetchLibraryData();renderLibrary()}
+ catch(e){el("libraryGrid").innerHTML='<div class="status">'+esc(e.message)+'</div>'}
+}
+function renderLibrary(){
+ const filter=el("libraryFilter").value;const grid=el("libraryGrid");
+ const items=libraryClips.filter(c=>filter==="all"||c.state===filter);
+ if(!items.length){grid.innerHTML='<div class="status">No clips here yet. Run a scan from Home.</div>';return}
+ const badge={"posted":["posted","Posted"],"ready":["ready","Ready"],"needs review":["review","Needs review"],"posting":["ready","Posting"],"failed":["failed","Failed"],"draft":["","Draft"]};
+ grid.innerHTML=items.map(c=>{
+  const b=badge[c.state]||badge.draft;const job=c.job||{};
+  const title=job.title||((c.source||{}).title)||c.name;
+  const caption=c.transcript||c.reason||"";
+  const link=job.posted_url?'<a href="'+esc(job.posted_url)+'" target="_blank" rel="noopener">Open post ↗</a>':"";
+  const dur=c.duration?Math.round(c.duration)+"s":"";
+  return '<div class="lib-card"><video src="'+esc(c.video_url)+'#t=0.5" preload="metadata" muted playsinline controls></video><div class="lib-body"><div class="lib-meta"><span class="lib-badge '+b[0]+'">'+b[1]+'</span><span>'+esc(dur)+(c.score!=null?' · score '+esc(Math.round(Number(c.score)))+'':'')+'</span></div><div class="lib-title">'+esc(title)+'</div><div class="lib-caption">'+esc(caption)+'</div>'+link+'</div></div>';
+ }).join("");
+}
+async function loadHome(){
+ try{
+  const clips=await fetchLibraryData();
+  const count=s=>clips.filter(c=>c.state===s).length;
+  el("pipeFound").textContent=clips.length;el("pipeReview").textContent=count("needs review");
+  el("pipeReady").textContent=count("ready")+count("posting");el("pipePosted").textContent=count("posted");
+ }catch(e){}
+ loadAutopilot();
+}
+async function loadAutopilot(){
+ try{
+  const [a,s]=await Promise.all([fetch("/api/autopilot").then(r=>r.json()),fetch("/api/automation").then(r=>r.json())]);
+  el("autopilotEnabled").checked=!!a.enabled;el("autopilotLocal").checked=a.trust_local_files!==false;
+  el("autopilotCreators").value=(a.cleared_creators||[]).join("\n");
+  el("autopilotSchedule").textContent=s.enabled?("Scan schedule: every "+s.interval_hours+" hour(s)"+(s.next_scan_at?" · next "+new Date(s.next_scan_at).toLocaleString():"")):"Scan schedule: off. Turn it on in Discover so Autopilot runs by itself.";
+ }catch(e){el("autopilotInfo").textContent="Could not load Autopilot settings: "+e.message}
+}
+async function saveAutopilot(){
+ const body={enabled:el("autopilotEnabled").checked,trust_local_files:el("autopilotLocal").checked,cleared_creators:el("autopilotCreators").value.split("\n").map(x=>x.trim()).filter(Boolean)};
+ try{
+  const r=await fetch("/api/autopilot",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});
+  const d=await r.json();if(!r.ok)throw new Error(d.error||"Could not save Autopilot");
+  el("autopilotInfo").textContent=d.enabled?"Autopilot is on. Cleared clips post as soon as they're finished.":"Autopilot is off. Every clip waits for your review.";
+ }catch(e){el("autopilotInfo").textContent=e.message}
 }
 async function scan(){
  el("scan").disabled=true;el("cancel").disabled=false;el("scan").textContent="Scanning…";
