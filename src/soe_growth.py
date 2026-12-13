@@ -146,6 +146,23 @@ def build_publish_package(
     }
 
 
+def apply_ai_copy(package: dict[str, Any], copy: dict[str, Any] | None) -> dict[str, Any]:
+    """Overlay checked AI title/caption/hashtags on a template package, keeping attribution."""
+    if not copy:
+        return package
+    result = dict(package)
+    result["title"] = clean_text(copy.get("title"), TITLE_LIMIT) or package["title"]
+    hashtags = [h for h in copy.get("hashtags") or [] if h] or package.get("hashtags") or []
+    parts = str(package.get("description") or "").split("\n\n")
+    # Template layout: summary, SOE credit, optional attribution, rights note, hashtags.
+    body = [clean_text(copy.get("caption"), 300)] + [p for p in parts[1:-1]] + [" ".join(hashtags[:3])]
+    result["description"] = "\n\n".join(part for part in body if part)[:DESCRIPTION_LIMIT]
+    result["hashtags"] = hashtags[:3]
+    result["caption"] = clean_text(copy.get("caption"), 300)
+    result["metadata_source"] = f"ai_{copy.get('provider') or 'local'}_checked"
+    return result
+
+
 def analyze_trends(items: list[dict[str, Any]]) -> dict[str, Any]:
     """Summarize observed content clusters; no unsupported extrapolation."""
     groups: dict[str, list[dict[str, Any]]] = defaultdict(list)

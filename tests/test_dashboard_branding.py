@@ -41,8 +41,15 @@ class DashboardBrandingTests(unittest.TestCase):
     def test_scan_is_manual_and_motion_respects_system_preferences(self) -> None:
         html = (ASSETS / "twitch_auto.html").read_text(encoding="utf-8")
         self.assertIn("Manual Scan is the default", html)
-        self.assertNotRegex(html, r"(?i)@keyframes|<animate")
+        self.assertNotRegex(html, r"(?i)<animate")
+        self.assertEqual(re.findall(r"@keyframes\s+(\S+?)\s*\{", html), ["soe-scan-beacon", "soe-custom-scan-beacon"])
+        self.assertIn(
+            '@media(prefers-reduced-motion:reduce){.dashboard-scan-status[data-active="true"] .dashboard-phase::before{animation:none}}',
+            html,
+        )
         self.assertIn("@media(prefers-reduced-motion:reduce)", html)
+        self.assertIn("animation:none!important", html)
+        self.assertIn("var(--theme-halo)", html)
         self.assertNotRegex(html, r"(?i)<video[^>]+autoplay")
         self.assertIn("Manual scan mode", html)
 

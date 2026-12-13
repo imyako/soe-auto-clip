@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import sys
+import threading
 import unittest
 from pathlib import Path
 from unittest.mock import Mock, patch
@@ -31,6 +32,33 @@ class ScanCancellationTests(unittest.TestCase):
             result = soe_core._run_observed_command(["fake-media-tool"], timeout=5)
         self.assertEqual(result.returncode, 0)
         self.assertEqual(observed, [(process, True), (process, False)])
+
+    def test_cancelled_scan_does_not_affect_an_independent_live_editor(self) -> None:
+        observed = []
+        live_cancelled = []
+        soe_core.configure_process_control(
+            cancel_checker=lambda: True,
+            process_observer=lambda child, active: observed.append((child, active)),
+        )
+
+        def live_editor():
+            try:
+                soe_core.check_process_cancelled()
+                result = soe_core._run_tool_command(
+                    [sys.executable, "-c", "print('independent live output')"], timeout=5,
+                )
+                live_cancelled.append(result.stdout.strip())
+            except InterruptedError:
+                live_cancelled.append("incorrectly cancelled")
+
+        live = threading.Thread(target=live_editor)
+        live.start()
+        live.join(timeout=7)
+        self.assertFalse(live.is_alive())
+        self.assertEqual(live_cancelled, ["independent live output"])
+        self.assertEqual(observed, [])
+        with self.assertRaises(InterruptedError):
+            soe_core.check_process_cancelled()
 
     def test_safe_boundary_raises_when_scan_is_cancelled(self) -> None:
         soe_core.configure_process_control(cancel_checker=lambda: True)

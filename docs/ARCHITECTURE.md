@@ -6,6 +6,8 @@
 | --- | --- |
 | `src/soe_twitch_auto_ingest.py` | Local HTTP dashboard backend, source discovery, downloads, processing orchestration, status and output APIs. |
 | `src/soe_clip_factory.py` | Transcription, candidate generation, ranking, clip selection, rendering, output manifests. |
+| `src/soe_autopilot.py` | Optional Autopilot: approves and sends finished clips from the creator's own footage or cleared channels; everything else waits for review. |
+| `src/soe_ai_text.py` | Local Ollama titles, captions and hashtags, grounded in the transcript and checked before use; falls back to template metadata. |
 | `src/soe_learning.py` | Local GTA creator-review profile and bounded preference adjustments. |
 | `src/soe_youtube_analytics.py` | Verifies linked SOE outputs, stores per-video daily analytics windows, and calculates cohort-backed ranking adjustments. |
 | `src/soe_paths.py` | Shared source/install path resolution for source runs and packaged Windows/macOS applications. |

@@ -2,15 +2,19 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import mimetypes
 import os
 import re
+import secrets
 import shutil
 import signal
 import subprocess
 import sys
 import threading
 import time
+import tempfile
+import math
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -26,21 +30,31 @@ from soe_automation import (
 )
 
 from soe_paths import CLIPS_ROOT, ROOT, SOURCE_ROOT, TOOLS_ROOT
-from soe_core import configure_process_control, engine_status, scan_media_files
+from soe_autopilot import apply_autopilot, load_autopilot_settings, save_autopilot_settings
+from soe_core import ShortReviewOutcome, configure_process_control, engine_status, scan_media_files
 from soe_live_stream import LiveStreamError, LiveTwitchSession, normalize_twitch_channel
+from soe_content_rotation import load_youtube_cooldowns, record_youtube_facecam_rejection
+from soe_facecam import ContentRejection
+import soe_edit_chime
+import soe_review_miss
 REVIEW_DIR = ROOT / "review_data"
 STATUS_FILE = REVIEW_DIR / "twitch_auto_status.json"
 REFERENCE_FILE = REVIEW_DIR / "reference_videos.json"
+NOTIFICATION_SETTINGS = REVIEW_DIR / "notification_settings.json"
 INBOX = ROOT / "inbox"
 PORT = 8766
 MAX_DOWNLOADS_PER_SCAN = 12
 YT_MAX_DOWNLOADS_PER_SCAN = 3
+YT_SHORT_EDITOR_MAX_SECONDS = 65
+YT_SHORT_PRIORITY_FRESHNESS = timedelta(days=1)
 YT_RESULTS_PER_QUERY = 10
 YT_MAX_SOURCE_SECONDS = 20 * 60
 MAX_YOUTUBE_AGE_DAYS = 30
 YT_DOWNLOAD_ROOT = ROOT / "downloads" / "YouTube"
 UPLOAD_QUEUE_DIR = ROOT / "upload_queue"
 YT_ARCHIVE_FILE = REVIEW_DIR / "youtube_download_archive.json"
+YT_CONTENT_COOLDOWN_FILE = REVIEW_DIR / "youtube_facecam_retry.json"
+CACHE_CLEANUP_SETTINGS = REVIEW_DIR / "download_cache_cleanup.json"
 TWITCH_CLIP_ARCHIVE_FILE = REVIEW_DIR / "twitch_public_clip_archive.json"
 YT_DISCOVERY_QUERIES = [
     "GTA 6 streamer reactions facecam",
@@ -52,18 +66,26 @@ YT_DISCOVERY_QUERIES = [
 SCAN_DAYS = 7
 LOCK = threading.Lock()
 SCAN_MUTEX = threading.Lock()
+SCAN_CONTROL_LOCK = threading.Lock()
 SCAN_RUNNING = False
 CANCEL_FILE = REVIEW_DIR / "soe_cancel.flag"
 ACTIVE_PROCESS: subprocess.Popen | None = None
 ACTIVE_PROCESSES: dict[int, subprocess.Popen] = {}
 PROCESS_LOCK = threading.Lock()
+APP_SHUTTING_DOWN = threading.Event()
+LIVE_EDIT_PROCESSES: dict[int, subprocess.Popen] = {}
 SCAN_FINISHED = threading.Event()
 SCAN_FINISHED.set()
 YOUTUBE_CONNECT_REQUEST = threading.Event()
 YOUTUBE_CLIENT_FILE = ROOT / "youtube_client_secret.json"
 YOUTUBE_TOKEN_FILE = REVIEW_DIR / "youtube_token.json"
 AUTOMATION_SETTINGS_FILE = REVIEW_DIR / "automation_settings.json"
-UPDATE_SETTINGS_FILE = REVIEW_DIR / "update_settings.json"
+UPDATE_IN_PROGRESS = threading.Event()
+UPDATE_LOCK = threading.Lock()
+UPDATE_TICKET: dict[str, Any] = {}
+UPDATE_STATUS: dict[str, Any] = {"state": "idle", "message": "No update installation has started.",
+                                 "downloaded_bytes": 0, "total_bytes": None}
+AUTOPILOT_SETTINGS_FILE = REVIEW_DIR / "autopilot_settings.json"
 AUTO_SCAN_WAKE = threading.Event()
 LIVE_SESSION: LiveTwitchSession | None = None
 LIVE_SESSION_LOCK = threading.Lock()
@@ -88,7 +110,7 @@ STATE: dict[str, Any] = {
 
 
 def cancel_requested() -> bool:
-    return CANCEL_FILE.exists()
+    return APP_SHUTTING_DOWN.is_set() or CANCEL_FILE.exists()
 
 
 def raise_if_cancelled() -> None:
@@ -182,6 +204,11 @@ def request_stop_active_process() -> int:
             item is not ACTIVE_PROCESS for item in processes
         ):
             processes.append(ACTIVE_PROCESS)
+    return request_stop_owned_processes(processes)
+
+
+def request_stop_owned_processes(processes: list[subprocess.Popen]) -> int:
+    """Stop only processes explicitly registered by an SOE worker."""
     stopped = 0
     for process in processes:
         try:
@@ -578,14 +605,60 @@ def parse_youtube_upload_date(value: Any) -> datetime | None:
     return None
 
 
+YOUTUBE_VIDEO_ID = re.compile(r"[A-Za-z0-9_-]{11}")
+YT_DURATION_CHECK_LIMIT = 6
+YT_DURATION_FALLBACK_QUERIES = ("GTA 6 streamer reaction short", "GTA VI trailer reaction facecam clip")
+YT_ENTRY_COUNTERS = (
+    "entries_seen", "invalid_id", "duration_filtered", "duration_unknown", "too_short",
+    "too_long", "live_or_upcoming", "unavailable_entries", "title_filtered",
+    "stale_filtered", "missing_date_filtered", "accepted",
+)
+
+
+def youtube_duration(entry: dict[str, Any]) -> float | None:
+    numeric = entry.get("duration")
+    if type(numeric) in (int, float, str):
+        try:
+            seconds = float(numeric)
+            if math.isfinite(seconds) and seconds > 0:
+                return seconds
+        except (TypeError, ValueError, OverflowError):
+            pass
+    # yt-dlp documents this alternative display field. Do not treat arbitrary
+    # title text, approximate video lengths, a stream start time, or zero as proof.
+    display = entry.get("duration_string")
+    if isinstance(display, str) and re.fullmatch(r"\d{1,3}(?::[0-5]\d){1,2}", display, flags=re.ASCII):
+        seconds = 0
+        for part in display.split(":"):
+            seconds = seconds * 60 + int(part)
+        return float(seconds) if seconds else None
+    return None
+
+
+def _blocked_youtube_entry(entry: dict[str, Any]) -> str | None:
+    if entry.get("is_live") is True or entry.get("live_status") in ("is_live", "is_upcoming", "post_live"):
+        return "live_or_upcoming"
+    if entry.get("availability") in ("private", "premium_only", "subscriber_only", "needs_auth", "unlisted"):
+        return "unavailable_entries"
+    return None
+
+
+def _canonical_youtube_url(video_id: str) -> str:
+    return f"https://www.youtube.com/watch?v={video_id}"
+
+
 def youtube_trend(entry: dict[str, Any]) -> tuple[float, float]:
-    import math
-    views = max(0, int(entry.get("view_count") or 0))
+    def safe_count(key: str) -> int:
+        try:
+            return max(0, min(2**53 - 1, int(entry.get(key) or 0)))
+        except (TypeError, ValueError, OverflowError):
+            return 0
+    views = safe_count("view_count")
     published = parse_youtube_upload_date(entry.get("upload_date"))
     age_hours = max(1.0, (datetime.now(timezone.utc) - published).total_seconds() / 3600) if published else 24 * 30
     velocity = views / age_hours
-    likes = max(0, int(entry.get("like_count") or 0))
-    comments = max(0, int(entry.get("comment_count") or 0))
+    likes = safe_count("like_count")
+    comments = safe_count("comment_count")
     like_rate = likes / max(views, 1)
     comment_rate = comments / max(views, 1)
     freshness = max(0.0, 1.0 - min(age_hours, 24 * 30) / (24 * 30))
@@ -636,7 +709,7 @@ def yt_dlp_command() -> list[str]:
 
 def search_youtube_with_diagnostics(
     query: str, sort_by: str = "relevance"
-) -> tuple[list[dict[str, Any]], dict[str, int | str | None]]:
+) -> tuple[list[dict[str, Any]], dict[str, Any]]:
     """Search YouTube without suppressing extractor errors and explain empty results."""
     if sort_by not in {"relevance", "date"}:
         raise ValueError("YouTube search sort must be relevance or date.")
@@ -653,24 +726,27 @@ def search_youtube_with_diagnostics(
     else:
         search_url = f"ytsearch{YT_RESULTS_PER_QUERY}:{query}"
         playlist_options = ["--no-playlist"]
+    # Search still expands metadata for every result: a flat playlist can
+    # omit the upload date or creator details needed by the eligibility gates.
+    # Only the later, selected download needs to fetch streaming manifests.
     command = yt_dlp_command() + youtube_runtime_args() + [
-        "--skip-download", "--dump-single-json",
+        "--ignore-config", "--skip-download", "--dump-single-json", "--ignore-no-formats-error",
         "--quiet", "--no-progress",
-        "--extractor-args", "youtube:approximate_date",
+        "--extractor-args", "youtube:approximate_date;skip=hls,dash",
         "--socket-timeout", "12", *playlist_options, search_url
     ]
     result = run_cancellable(command, timeout=35)
     raw = (result.stdout or "").strip()
-    if not raw and result.returncode != 0:
+    provider_blocker = _youtube_provider_blocker(result.stderr or "")
+    if not raw and result.returncode != 0 and not provider_blocker:
         raise RuntimeError(
             (result.stderr or f"yt-dlp exited with code {result.returncode} and returned no search data.").strip()[-900:]
         )
     if not raw:
-        return [], {
-            "entries_seen": 0, "invalid_id": 0, "duration_filtered": 0,
-            "title_filtered": 0, "accepted": 0,
-            "warning": (result.stderr or "").strip()[-500:] or None,
-        }
+        return [], {**dict.fromkeys(YT_ENTRY_COUNTERS, 0), "duration_candidates": [],
+                    "provider_blocker": provider_blocker,
+                    "warning": (_youtube_provider_message(provider_blocker) if provider_blocker
+                                else (result.stderr or "").strip()[-500:] or None)}
 
     data: Any = None
     entries: list[Any] = []
@@ -695,53 +771,79 @@ def search_youtube_with_diagnostics(
             except json.JSONDecodeError:
                 continue
 
-    if not entries and result.returncode != 0:
+    if not entries and result.returncode != 0 and not provider_blocker:
         detail = (result.stderr or raw or f"yt-dlp exited with code {result.returncode}.").strip()
         raise RuntimeError(detail[-900:])
-    if not entries and parse_warning:
+    if not entries and parse_warning and not provider_blocker:
         raise RuntimeError((parse_warning + " Output: " + raw[-500:])[-900:])
 
+    found, counters, duration_candidates = _eligible_youtube_metadata(entries, query)
+    if sort_by == "date":
+        found.sort(key=lambda item: str(item.get("published_at") or ""), reverse=True)
+    warning = None
+    if provider_blocker:
+        # A successful process can contain partial JSON from a blocked query.
+        # Count it for diagnosis but never use it to authorize another request.
+        found, duration_candidates = [], []
+        counters["accepted"] = 0
+        warning = _youtube_provider_message(provider_blocker)
+    elif result.returncode != 0:
+        warning = (result.stderr or f"yt-dlp exited with code {result.returncode}.").strip()[-500:]
+    return found, {**counters, "warning": warning, "duration_candidates": duration_candidates,
+                   "provider_blocker": provider_blocker}
+
+
+def _eligible_youtube_metadata(entries: list, query: str):
     found: list[dict[str, Any]] = []
-    invalid_id = duration_filtered = title_filtered = 0
-    stale_filtered = missing_date_filtered = 0
+    counters = dict.fromkeys(YT_ENTRY_COUNTERS, 0)
+    counters["entries_seen"] = len(entries)
+    duration_candidates = []
+    now = datetime.now(timezone.utc)
     for entry in entries:
         if not isinstance(entry, dict):
-            invalid_id += 1
+            counters["invalid_id"] += 1
             continue
         video_id = str(entry.get("id") or "")
-        if not re.fullmatch(r"[A-Za-z0-9_-]{11}", video_id):
-            invalid_id += 1
+        if not YOUTUBE_VIDEO_ID.fullmatch(video_id):
+            counters["invalid_id"] += 1
             continue
-        try:
-            duration = float(entry.get("duration") or 0)
-        except (TypeError, ValueError):
-            duration = 0.0
-        if duration < 8 or duration > YT_MAX_SOURCE_SECONDS:
-            duration_filtered += 1
+        blocked = _blocked_youtube_entry(entry)
+        if blocked:
+            counters[blocked] += 1
+            continue
+        duration = youtube_duration(entry)
+        if duration is None:
+            counters["duration_unknown"] += 1
+            published = parse_youtube_upload_date(entry.get("upload_date"))
+            if (is_gta6_candidate_title(entry.get("title")) and is_reaction_source_candidate(entry)
+                    and (published is None or -timedelta(days=1) <= now - published <= timedelta(days=MAX_YOUTUBE_AGE_DAYS))):
+                duration_candidates.append(video_id)
+            continue
+        if not 8 <= duration <= YT_MAX_SOURCE_SECONDS:
+            counters["duration_filtered"] += 1
+            counters["too_short" if duration < 8 else "too_long"] += 1
             continue
         published = parse_youtube_upload_date(entry.get("upload_date"))
         if published is None:
-            missing_date_filtered += 1
+            counters["missing_date_filtered"] += 1
             continue
-        upload_age = datetime.now(timezone.utc) - published
-        if upload_age > timedelta(days=MAX_YOUTUBE_AGE_DAYS) or upload_age < -timedelta(days=1):
-            stale_filtered += 1
+        if not -timedelta(days=1) <= now - published <= timedelta(days=MAX_YOUTUBE_AGE_DAYS):
+            counters["stale_filtered"] += 1
             continue
-        score, velocity = youtube_trend(entry)
         title = str(entry.get("title") or "Untitled YouTube video")
         if not is_gta6_candidate_title(title):
-            title_filtered += 1
+            counters["title_filtered"] += 1
             continue
-        url = str(entry.get("webpage_url") or f"https://www.youtube.com/watch?v={video_id}")
+        score, velocity = youtube_trend(entry)
         try:
             views = max(0, int(entry.get("view_count") or 0))
-        except (TypeError, ValueError):
+        except (TypeError, ValueError, OverflowError):
             views = 0
         found.append({
             "id": f"youtube:{video_id}", "platform": "YouTube", "external_id": video_id,
             "title": title, "creator": str(entry.get("channel") or entry.get("uploader") or "YouTube creator"),
             "description": str(entry.get("description") or "")[:1000],
-            "url": url, "embed_url": f"https://www.youtube-nocookie.com/embed/{video_id}?rel=0",
+            "url": _canonical_youtube_url(video_id), "embed_url": f"https://www.youtube-nocookie.com/embed/{video_id}?rel=0",
             "thumbnail": str(entry.get("thumbnail") or f"https://img.youtube.com/vi/{video_id}/hqdefault.jpg"),
             "views": views, "likes": entry.get("like_count"),
             "comments": entry.get("comment_count"),
@@ -751,21 +853,62 @@ def search_youtube_with_diagnostics(
             "discovered_at": datetime.now(timezone.utc).isoformat()
         })
 
-    # yt-dlp's portable search extractor returns relevance order even when
-    # callers request newest-first. Apply the selected ordering locally so
-    # both the automatic scan and manual research endpoint behave consistently.
-    if sort_by == "date":
-        found.sort(key=lambda item: str(item.get("published_at") or ""), reverse=True)
+    counters["accepted"] = len(found)
+    return found, counters, duration_candidates
 
-    warning = None
-    if result.returncode != 0:
-        warning = (result.stderr or f"yt-dlp exited with code {result.returncode}.").strip()[-500:]
-    return found, {
-        "entries_seen": len(entries), "invalid_id": invalid_id,
-        "duration_filtered": duration_filtered, "title_filtered": title_filtered,
-        "stale_filtered": stale_filtered, "missing_date_filtered": missing_date_filtered,
-        "accepted": len(found), "warning": warning,
-    }
+
+class YouTubeDiscoveryRestricted(RuntimeError):
+    """YouTube explicitly rate-limited the request or requires verification."""
+
+    def __init__(self, reason: str):
+        self.reason = reason
+        super().__init__(_youtube_provider_message(reason))
+
+
+def _youtube_provider_blocker(message: str) -> str | None:
+    text = message.casefold()
+    if re.search(r"\b(?:http(?: error)?|status(?: code)?)[ :]+429\b", text) or "too many requests" in text:
+        return "rate_limited"
+    if any(term in text for term in ("not a bot", "captcha", "sign in to watch", "sign in to confirm", "login required")):
+        return "access_verification"
+    return None
+
+
+def _youtube_provider_message(reason: str) -> str:
+    if reason == "rate_limited":
+        return "YouTube rate-limited discovery. SOE stopped YouTube requests for this scan."
+    return "YouTube requested an access or sign-in check. SOE stopped YouTube requests for this scan."
+
+
+def _resolve_youtube_duration_metadata(video_ids: list[str]) -> list[dict[str, Any]]:
+    """One bounded metadata-only watch extraction; never download unresolved sources.
+
+    Unlike search, ask yt-dlp's normal watch extractor with its default clients
+    and normal manifest metadata enabled. No alternate client or auth workaround.
+    """
+    ids = list(dict.fromkeys(video_id for video_id in video_ids if YOUTUBE_VIDEO_ID.fullmatch(video_id)))[:YT_DURATION_CHECK_LIMIT]
+    if not ids:
+        return []
+    command = yt_dlp_command() + youtube_runtime_args() + [
+        "--ignore-config", "--skip-download", "--dump-json", "--ignore-errors",
+        "--no-playlist", "--ignore-no-formats-error", "--quiet", "--no-progress",
+        "--socket-timeout", "6", "--retries", "0", "--extractor-retries", "0",
+        "--extractor-args", "youtube:approximate_date", "--",
+        *(_canonical_youtube_url(video_id) for video_id in ids),
+    ]
+    result = run_cancellable(command, timeout=25)
+    blocker = _youtube_provider_blocker(result.stderr or "")
+    if blocker:
+        raise YouTubeDiscoveryRestricted(blocker)
+    resolved: dict[str, dict[str, Any]] = {}
+    for line in (result.stdout or "").splitlines():
+        try:
+            entry = json.loads(line)
+        except (ValueError, RecursionError):
+            continue
+        if isinstance(entry, dict) and isinstance(entry.get("id"), str) and entry["id"] in ids:
+            resolved.setdefault(entry["id"], entry)
+    return list(resolved.values())
 
 
 def search_youtube(query: str, sort_by: str = "relevance") -> list[dict[str, Any]]:
@@ -819,6 +962,10 @@ DEFAULT_VISUAL_AI_MODEL = os.environ.get("SOE_OLLAMA_MODEL", "qwen3.5:9b")
 DEFAULT_OLLAMA_GENERATE_URL = os.environ.get(
     "SOE_OLLAMA_URL", "http://localhost:11434/api/generate"
 )
+# Limit how long a manual scan waits for a service that was not running.
+SCAN_VISUAL_START_TIMEOUT = 8.0
+SCAN_VISUAL_PROBE_TIMEOUT = 1.0
+LOCAL_OLLAMA_REQUIRED = "Use a local Ollama HTTP endpoint on localhost, 127.0.0.1, or ::1."
 VISUAL_AI_SETUP_LOCK = threading.Lock()
 VISUAL_AI_SETUP_STATE: dict[str, Any] = {
     "status": "idle", "progress": 0, "message": "Visual AI setup has not been started.",
@@ -848,7 +995,24 @@ def ollama_binary_path() -> str | None:
     return None
 
 
+def local_ollama_address() -> tuple[str, int] | None:
+    """Accept only a literal loopback address or localhost for local setup."""
+    try:
+        parsed = urllib.parse.urlsplit(DEFAULT_OLLAMA_GENERATE_URL)
+        host = parsed.hostname
+        if (
+            parsed.scheme != "http" or host not in {"localhost", "127.0.0.1", "::1"}
+            or parsed.username is not None or parsed.password is not None
+        ):
+            return None
+        return host, parsed.port or 80
+    except ValueError:
+        return None
+
+
 def ollama_api_base() -> str:
+    if local_ollama_address() is None:
+        raise ValueError(LOCAL_OLLAMA_REQUIRED)
     parsed = urllib.parse.urlsplit(DEFAULT_OLLAMA_GENERATE_URL)
     return urllib.parse.urlunsplit((parsed.scheme, parsed.netloc, "", "", "")).rstrip("/")
 
@@ -860,51 +1024,41 @@ def ollama_api_tags(timeout: float = 2.0) -> dict[str, Any]:
     )
     with urllib.request.urlopen(request, timeout=timeout) as response:
         payload = json.loads(response.read().decode("utf-8"))
-    return payload if isinstance(payload, dict) else {}
+    if not isinstance(payload, dict) or not isinstance(payload.get("models"), list):
+        raise ValueError("Ollama’s local service did not return a valid model list.")
+    return payload
 
 
-def inspect_visual_ai() -> dict[str, Any]:
+def inspect_visual_ai(*, timeout: float = 2.0) -> dict[str, Any]:
     """Check local Ollama and model readiness without launching or downloading anything."""
-    tags_url = DEFAULT_OLLAMA_GENERATE_URL.rsplit("/", 1)[0] + "/tags"
-    request = urllib.request.Request(
-        tags_url,
-        headers={"Accept": "application/json", "User-Agent": "SOE-Visual-AI-Setup-Check"},
-    )
-    setup_command = f"ollama pull {DEFAULT_VISUAL_AI_MODEL}"
-    download_url = "https://ollama.com/download"
+    base = {
+        "model": DEFAULT_VISUAL_AI_MODEL,
+        "setup_command": f"ollama pull {DEFAULT_VISUAL_AI_MODEL}",
+        "download_url": "https://ollama.com/download",
+    }
+    if local_ollama_address() is None:
+        return dict(base, ready=False, server_ready=False, model_installed=False,
+                    ollama_installed=False, configuration_supported=False, error=LOCAL_OLLAMA_REQUIRED)
     try:
-        with urllib.request.urlopen(request, timeout=2.0) as response:
-            payload = json.loads(response.read().decode("utf-8"))
-        entries = payload.get("models", []) if isinstance(payload, dict) else []
+        entries = ollama_api_tags(timeout=timeout)["models"]
         names = [
             str(item.get("name") or item.get("model") or "").strip()
             for item in entries if isinstance(item, dict)
         ]
         installed = any(name.casefold() == DEFAULT_VISUAL_AI_MODEL.casefold() for name in names)
-        return {
-            "ready": installed,
-            "server_ready": True,
-            "model_installed": installed,
-            "model": DEFAULT_VISUAL_AI_MODEL,
-            "error": None if installed else f"Ollama is running, but {DEFAULT_VISUAL_AI_MODEL} is not installed.",
-            "setup_command": setup_command,
-            "download_url": download_url,
-        }
-    except (OSError, TimeoutError, urllib.error.URLError, json.JSONDecodeError, AttributeError, TypeError) as exc:
+        return dict(
+            base, ready=installed, server_ready=True, model_installed=installed,
+            error=None if installed else f"Ollama is running, but {DEFAULT_VISUAL_AI_MODEL} is not installed.",
+        )
+    except (OSError, ValueError, KeyError, AttributeError, TypeError):
         binary = ollama_binary_path()
-        return {
-            "ready": False,
-            "server_ready": False,
-            "ollama_installed": bool(binary),
-            "model_installed": False,
-            "model": DEFAULT_VISUAL_AI_MODEL,
-            "error": (
-                "Ollama is installed but its local service is not running."
+        return dict(
+            base, ready=False, server_ready=False, ollama_installed=bool(binary), model_installed=False,
+            error=(
+                "Ollama is installed but its local service is not responding."
                 if binary else "Ollama is not installed. Install the Ollama app once, then let SOE finish the model setup."
             ),
-            "setup_command": setup_command,
-            "download_url": download_url,
-        }
+        )
 
 
 def set_visual_ai_setup_state(**updates: Any) -> None:
@@ -917,16 +1071,20 @@ def visual_ai_setup_snapshot() -> dict[str, Any]:
         return dict(VISUAL_AI_SETUP_STATE)
 
 
-def run_visual_ai_setup() -> None:
-    """Start the user's local Ollama service if needed, then pull and verify SOE's vision model."""
+def run_visual_ai_setup(*, allow_download: bool = False) -> None:
+    """Start Ollama and verify its models; pull only after explicit confirmation."""
     try:
         set_visual_ai_setup_state(
             status="starting", progress=0, message="Checking the local Ollama installation…",
             error=None, model=DEFAULT_VISUAL_AI_MODEL,
         )
+        address = local_ollama_address()
+        if address is None:
+            raise RuntimeError(LOCAL_OLLAMA_REQUIRED)
+        host, port = address
         try:
             tags = ollama_api_tags(timeout=2.0)
-        except (OSError, TimeoutError, urllib.error.URLError, json.JSONDecodeError):
+        except (OSError, ValueError):
             tags = None
 
         if tags is None:
@@ -934,7 +1092,7 @@ def run_visual_ai_setup() -> None:
             if not binary:
                 raise RuntimeError(
                     "Install the Ollama desktop app once from https://ollama.com/download. "
-                    "After installation, click Set up Visual AI again; SOE will start Ollama and download the model."
+                    "After installation, click Set up Visual AI again; SOE will check which models are installed."
                 )
             set_visual_ai_setup_state(status="starting", message="Starting the local Ollama service…")
             try:
@@ -943,6 +1101,8 @@ def run_visual_ai_setup() -> None:
                     stdin=subprocess.DEVNULL,
                     stdout=subprocess.DEVNULL,
                     stderr=subprocess.DEVNULL,
+                    # Never honor a wider interface binding inherited from OLLAMA_HOST.
+                    env={**os.environ, "OLLAMA_HOST": f"[{host}]:{port}" if host == "::1" else f"{host}:{port}"},
                     close_fds=True,
                     start_new_session=(os.name != "nt"),
                     creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0) if os.name == "nt" else 0,
@@ -954,7 +1114,7 @@ def run_visual_ai_setup() -> None:
                 try:
                     tags = ollama_api_tags(timeout=2.0)
                     break
-                except (OSError, TimeoutError, urllib.error.URLError, json.JSONDecodeError):
+                except (OSError, ValueError):
                     continue
             if tags is None:
                 raise RuntimeError("Ollama did not start within 60 seconds. Open the Ollama app and retry.")
@@ -967,6 +1127,15 @@ def run_visual_ai_setup() -> None:
             set_visual_ai_setup_state(
                 status="ready", progress=100,
                 message=f"{DEFAULT_VISUAL_AI_MODEL} is already installed and ready.",
+                error=None,
+            )
+            return
+
+        if not allow_download:
+            set_visual_ai_setup_state(
+                status="model_missing", progress=0,
+                message=f"Ollama is running, but {DEFAULT_VISUAL_AI_MODEL} is not installed. "
+                        "Choose Download model if you want to install it.",
                 error=None,
             )
             return
@@ -1020,7 +1189,7 @@ def run_visual_ai_setup() -> None:
         )
 
 
-def queue_visual_ai_setup() -> bool:
+def queue_visual_ai_setup(*, allow_download: bool = False) -> bool:
     """Queue one setup worker; never starts duplicate model downloads."""
     with VISUAL_AI_SETUP_LOCK:
         if VISUAL_AI_SETUP_STATE.get("status") in {"starting", "downloading"}:
@@ -1032,6 +1201,7 @@ def queue_visual_ai_setup() -> bool:
         })
     threading.Thread(
         target=run_visual_ai_setup,
+        kwargs={"allow_download": allow_download},
         name="soe-visual-ai-setup",
         daemon=True,
     ).start()
@@ -1070,23 +1240,31 @@ def discover_youtube_videos() -> list[dict[str, Any]]:
     by_id: dict[str, dict[str, Any]] = {}
     errors: list[str] = []
     search_totals = {
-        "queries": 0, "failed_queries": 0, "entries_seen": 0, "invalid_id": 0,
-        "duration_filtered": 0, "title_filtered": 0, "stale_filtered": 0,
-        "missing_date_filtered": 0, "accepted": 0,
+        **dict.fromkeys(YT_ENTRY_COUNTERS, 0), "queries": 0, "failed_queries": 0,
+        "duration_recheck_attempted": 0, "duration_recheck_returned": 0,
+        "duration_recheck_accepted": 0, "fallback_queries": 0, "provider_restricted": 0,
+        "provider_blocker": None,
     }
-    for index, query in enumerate(YT_DISCOVERY_QUERIES):
+    duration_candidates: dict[str, str] = {}
+
+    def search(query: str, sort_by: str, index: int, count: int):
         raise_if_cancelled()
-        sort_by = "date"
         set_state(
             status="searching",
-            message=f"YouTube search {index + 1}/{len(YT_DISCOVERY_QUERIES)} ({sort_by}): {query}"
+            message=f"YouTube search {index + 1}/{count} ({sort_by}): {query}"
         )
         try:
             results, diagnostics = search_youtube_with_diagnostics(query, sort_by=sort_by)
             search_totals["queries"] += 1
-            for key in ("entries_seen", "invalid_id", "duration_filtered", "title_filtered", "stale_filtered", "missing_date_filtered", "accepted"):
+            for key in YT_ENTRY_COUNTERS:
                 search_totals[key] += int(diagnostics.get(key) or 0)
-            if diagnostics.get("warning"):
+            for video_id in diagnostics.get("duration_candidates") or []:
+                duration_candidates.setdefault(video_id, query)
+            blocker = diagnostics.get("provider_blocker") or _youtube_provider_blocker(diagnostics.get("warning") or "")
+            if blocker:
+                search_totals["provider_restricted"] += 1
+                search_totals["provider_blocker"] = blocker
+            elif diagnostics.get("warning"):
                 errors.append(f"YouTube {sort_by} search '{query}': {diagnostics['warning']}")
             for item in results:
                 merge_discovery_result(by_id, item, query)
@@ -1094,7 +1272,66 @@ def discover_youtube_videos() -> list[dict[str, Any]]:
             raise
         except Exception as exc:
             search_totals["failed_queries"] += 1
-            errors.append(f"YouTube {sort_by} search '{query}': {str(exc)[:260]}")
+            blocker = _youtube_provider_blocker(str(exc))
+            if blocker:
+                search_totals["provider_restricted"] += 1
+                search_totals["provider_blocker"] = blocker
+            else:
+                errors.append(f"YouTube {sort_by} search '{query}': {str(exc)[:260]}")
+
+    for index, query in enumerate(YT_DISCOVERY_QUERIES):
+        search(query, "date", index, len(YT_DISCOVERY_QUERIES))
+        if search_totals["provider_restricted"]:
+            break
+
+    def recheck_lengths():
+        if (any(is_reaction_source_candidate(item) for item in by_id.values()) or not duration_candidates
+                or search_totals["failed_queries"] or search_totals["provider_restricted"]
+                or search_totals["duration_recheck_attempted"]):
+            return
+        raise_if_cancelled()
+        planned = list(duration_candidates)[:YT_DURATION_CHECK_LIMIT]
+        search_totals["duration_recheck_attempted"] = len(planned)
+        set_state(status="searching", message=f"Checking exact lengths for {len(planned)} promising YouTube source(s)…")
+        try:
+            resolved = _resolve_youtube_duration_metadata(planned)
+            raise_if_cancelled()
+            search_totals["duration_recheck_returned"] = len(resolved)
+            for entry in resolved:
+                if entry.get("id") not in planned:
+                    continue
+                rows, _, _ = _eligible_youtube_metadata([entry], duration_candidates[entry["id"]])
+                for row in rows:
+                    if is_reaction_source_candidate(row):
+                        merge_discovery_result(by_id, row, duration_candidates[entry["id"]])
+                        search_totals["duration_recheck_accepted"] += 1
+        except InterruptedError:
+            raise
+        except YouTubeDiscoveryRestricted as exc:
+            search_totals["provider_restricted"] += 1
+            search_totals["provider_blocker"] = exc.reason
+        except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as exc:
+            errors.append(f"YouTube length recheck unavailable: {type(exc).__name__}. No unknown-length source was downloaded.")
+
+    recheck_lengths()
+    if (not any(is_reaction_source_candidate(item) for item in by_id.values())
+            and search_totals["queries"] and not search_totals["failed_queries"]
+            and not search_totals["provider_restricted"]
+            and (search_totals["duration_filtered"] or search_totals["live_or_upcoming"]
+                 or search_totals["duration_unknown"])):
+        for index, query in enumerate(YT_DURATION_FALLBACK_QUERIES):
+            search_totals["fallback_queries"] += 1
+            search(query, "relevance", index, len(YT_DURATION_FALLBACK_QUERIES))
+            if (search_totals["failed_queries"] or search_totals["provider_restricted"]
+                    or any(is_reaction_source_candidate(item) for item in by_id.values())):
+                break
+        recheck_lengths()
+
+    if search_totals["provider_blocker"]:
+        # Even previously eligible rows would result in additional YouTube
+        # requests at download, so return no YouTube work for this scan.
+        by_id.clear()
+        errors.insert(0, _youtube_provider_message(search_totals["provider_blocker"]))
 
     ordered = sorted(
         by_id.values(),
@@ -1117,7 +1354,7 @@ def discover_youtube_videos() -> list[dict[str, Any]]:
         creator_counts[creator] = creator_counts.get(creator, 0) + 1
         diversified.append(item)
 
-    if not diversified:
+    if not diversified and not search_totals["provider_blocker"]:
         if search_totals["entries_seen"] == 0:
             errors.append(
                 f"YouTube discovery returned no search entries across {search_totals['queries']} "
@@ -1129,10 +1366,14 @@ def discover_youtube_videos() -> list[dict[str, Any]]:
                 f"YouTube returned {search_totals['entries_seen']} search entries, but none passed "
                 f"SOE's GTA VI and 8-second-to-20-minute filters "
                 f"(invalid IDs: {search_totals['invalid_id']}; "
-                f"duration rejected: {search_totals['duration_filtered']}; "
+                f"known lengths outside the limit: {search_totals['duration_filtered']}; "
+                f"length not reported: {search_totals['duration_unknown']}; "
+                f"live/upcoming: {search_totals['live_or_upcoming']}; "
+                f"unavailable: {search_totals['unavailable_entries']}; "
                 f"title rejected: {search_totals['title_filtered']}; "
                 f"older than {MAX_YOUTUBE_AGE_DAYS} days: {search_totals['stale_filtered']}; "
                 f"missing upload date: {search_totals['missing_date_filtered']})."
+                f" Exact-length recheck: {search_totals['duration_recheck_returned']}/{search_totals['duration_recheck_attempted']} returned metadata."
             )
     reaction_ready = [
         item for item in diversified if is_reaction_source_candidate(item)
@@ -1172,26 +1413,163 @@ def update_youtube_reference_feed(videos: list[dict[str, Any]]) -> None:
     save_json(REFERENCE_FILE, list(by_id.values()))
 
 
-def download_youtube_video(item: dict[str, Any]) -> Path:
+DIRECT_SOURCE_FOLDER = "direct-youtube"
+DIRECT_SOURCE_MAX_SECONDS = 30 * 60
+DIRECT_SECTION_MAX_SECONDS = 10 * 60
+DIRECT_SECTION_MAX_BYTES = 300_000_000
+_DIRECT_VIDEO_ID = re.compile(r"[A-Za-z0-9_-]{11}\Z")
+
+
+def parse_direct_youtube_link(raw: Any) -> tuple[str, str]:
+    """Normalize explicitly allowlisted YouTube video links before any I/O."""
+    error = "Paste one public YouTube video URL (watch, Shorts, or youtu.be), not a channel, playlist, or live link."
+    if not isinstance(raw, str) or len(raw) > 2048 or any(ord(char) < 32 for char in raw):
+        raise ValueError(error)
+    try:
+        link = urllib.parse.urlsplit(raw.strip())
+        if link.scheme not in {"https", "http"} or link.netloc.casefold() not in {
+            "youtube.com", "www.youtube.com", "m.youtube.com", "youtu.be",
+        }:
+            raise ValueError(error)
+        if link.hostname == "youtu.be":
+            video_id = link.path.removeprefix("/")
+        elif link.path == "/watch":
+            values = urllib.parse.parse_qs(link.query, keep_blank_values=True, max_num_fields=30).get("v", [])
+            video_id = values[0] if len(values) == 1 else ""
+        elif link.path.startswith("/shorts/"):
+            video_id = link.path.removeprefix("/shorts/")
+        else:
+            raise ValueError(error)
+        if not _DIRECT_VIDEO_ID.fullmatch(video_id):
+            raise ValueError(error)
+    except ValueError:
+        raise ValueError(error) from None
+    return video_id, f"https://www.youtube.com/watch?v={video_id}"
+
+
+def inspect_exact_youtube_source(
+    item: dict[str, str], requested_range: tuple[int, int] | None = None,
+) -> tuple[int, int] | None:
+    """Check identity, replay status and duration without fetching media."""
+    video_id, url = parse_direct_youtube_link(item["url"])
+    if video_id != item["external_id"]:
+        raise RuntimeError("The YouTube source ID does not match the link.")
+    command = yt_dlp_command() + ["--ignore-config"] + youtube_runtime_args() + [
+        "--no-playlist", "--skip-download", "--dump-single-json", "--socket-timeout", "15",
+        "--retries", "0", "--", url,
+    ]
+    result = run_cancellable(command, timeout=45)
+    if result.returncode:
+        detail = (result.stderr or "Public video metadata is unavailable.").strip()
+        raise RuntimeError(detail[-500:])
+    try:
+        fields = json.loads(result.stdout)
+        if not isinstance(fields, dict) or fields.get("id") != video_id or fields.get("entries") is not None:
+            raise ValueError
+    except (ValueError, TypeError):
+        raise RuntimeError("The provider did not confirm that exact video. No media was downloaded.") from None
+    status = fields.get("live_status")
+    if status == "is_live" or fields.get("is_live") is True:
+        raise RuntimeError("This video is live now. Exact-link editing does not record live video; wait for the replay.")
+    if status == "is_upcoming":
+        raise RuntimeError("This video has not started yet. Try the completed replay.")
+    if status == "post_live":
+        raise RuntimeError("YouTube is preparing the replay. Try again after processing finishes.")
+    if status not in {"not_live", "was_live"}:
+        raise RuntimeError("SOE could not confirm this is a completed public video. No media was downloaded.")
+    if (fields.get("availability") not in {None, "public", "unlisted"}
+            or (fields.get("age_limit") or 0) >= 18):
+        raise RuntimeError("This video requires special access. Exact-link editing only opens accessible videos without sign-in.")
+    duration = fields.get("duration")
+    if type(duration) not in {int, float} or not math.isfinite(duration) or duration < 5:
+        raise RuntimeError("A readable duration of at least five seconds is required. No media was downloaded.")
+    if requested_range is not None:
+        start, requested_end = requested_range
+        end = min(int(duration), requested_end)
+        if end - start < 5:
+            raise RuntimeError("That range does not contain five seconds in the completed video. No media was downloaded.")
+        return start, end
+    if duration > DIRECT_SOURCE_MAX_SECONDS:
+        hours, rest = divmod(int(duration), 3600)
+        minutes, _ = divmod(rest, 60)
+        length = f"{hours}h {minutes:02d}m" if hours else f"{minutes}m"
+        raise RuntimeError(
+            f"This video is {length}. Full-video edits are capped at 30 minutes. "
+            "Nothing was downloaded. Enter a time range of up to 10 minutes, or choose a shorter public video."
+        )
+
+
+def download_exact_youtube_section(
+    item: dict[str, str], section: tuple[int, int], directory: Path,
+) -> Path:
+    """Request only the specified time section; never fall back to the full file."""
+    video_id, url = parse_direct_youtube_link(item["url"])
+    start, end = section
+    if video_id != item["external_id"] or not 5 <= end - start <= DIRECT_SECTION_MAX_SECONDS:
+        raise RuntimeError("The exact video section did not pass validation.")
+    command = yt_dlp_command() + ["--ignore-config"] + youtube_runtime_args() + [
+        "--no-playlist", "--quiet", "--no-progress",
+        "--match-filters", "live_status = not_live", "--match-filters", "live_status = was_live",
+        "--socket-timeout", "15", "--retries", "0", "--fragment-retries", "0",
+        "--downloader", "ffmpeg", "--downloader-args", f"ffmpeg_o:-fs {DIRECT_SECTION_MAX_BYTES}",
+        "--download-sections", f"*{start}-{end}", "--force-keyframes-at-cuts",
+        "--format", "b[height<=720]/bv*[height<=720]+ba/b[height<=1080]",
+        "--merge-output-format", "mp4", "--output", str(directory / f"{video_id}.%(ext)s"),
+        "--print", "after_move:filepath", "--", url,
+    ]
+    result = run_cancellable(command, timeout=240)
+    paths = [Path(line.strip().strip('"')) for line in result.stdout.splitlines() if line.strip()]
+    targets = [path for path in paths if not path.is_symlink() and path.resolve().parent == directory.resolve()
+               and path.stem == video_id and path.suffix.casefold() in {".mp4", ".mkv", ".webm", ".mov"}
+               and path.is_file() and 0 < path.stat().st_size < DIRECT_SECTION_MAX_BYTES]
+    if result.returncode or len(targets) != 1:
+        detail = (result.stderr or "YouTube did not return a usable media section.").strip()
+        raise RuntimeError(detail[-500:] + " SOE did not try the full video.")
+    from soe_clip_factory import ffprobe_duration
+    duration = ffprobe_duration(targets[0])
+    if not math.isfinite(duration) or abs(duration - (end - start)) > .75:
+        raise RuntimeError("The returned section did not match the requested length. SOE did not try the full video.")
+    return targets[0]
+
+
+def download_youtube_video(item: dict[str, Any], *, exact_public: bool = False) -> Path:
     """Download a public video through yt-dlp's standard extractor path."""
     YT_DOWNLOAD_ROOT.mkdir(parents=True, exist_ok=True)
     video_id = str(item["external_id"])
+    url = str(item["url"])
+    if exact_public:
+        canonical_id, url = parse_direct_youtube_link(url)
+        if canonical_id != video_id:
+            raise RuntimeError("The YouTube source ID does not match the requested public link.")
+    def exact_media(path: Path) -> bool:
+        return (
+            not path.is_symlink() and path.resolve().parent == YT_DOWNLOAD_ROOT.resolve()
+            and path.stem == video_id and path.suffix.casefold() in {".mp4", ".webm", ".mkv", ".mov"}
+        )
     existing = sorted(YT_DOWNLOAD_ROOT.glob(video_id + ".*"))
     existing = [p for p in existing if p.is_file() and not p.name.endswith((".part", ".ytdl"))]
+    if exact_public:
+        existing = [path for path in existing if exact_media(path)]
     if existing and existing[0].stat().st_size > 100_000:
         return existing[0]
-    command = yt_dlp_command() + youtube_runtime_args() + [
+    public_only = (
+        ["--ignore-config", "--match-filters", "live_status = not_live",
+         "--match-filters", "live_status = was_live"] if exact_public else []
+    )
+    command = yt_dlp_command() + public_only + youtube_runtime_args() + [
         "--quiet", "--no-progress",
         "--no-playlist", "--socket-timeout", "20", "--retries", "1", "--fragment-retries", "1",
         "--format", "bv*[height<=1080]+ba/b[height<=1080]/best",
         "--merge-output-format", "mp4", "--max-filesize", "1G",
         "--output", str(YT_DOWNLOAD_ROOT / "%(id)s.%(ext)s"),
-        "--print", "after_move:filepath", str(item["url"])
+        "--print", "after_move:filepath", url,
     ]
     result = run_cancellable(command, timeout=240)
     printed = [Path(line.strip().strip('"')) for line in result.stdout.splitlines() if line.strip()]
     candidates = [p for p in printed if p.is_file()]
-    if not candidates:
+    if exact_public:
+        candidates = [path for path in candidates if exact_media(path)]
+    elif not candidates:
         candidates = sorted(YT_DOWNLOAD_ROOT.glob(video_id + ".*"))
         candidates = [p for p in candidates if p.is_file() and not p.name.endswith((".part", ".ytdl"))]
     if result.returncode != 0 or not candidates:
@@ -1203,7 +1581,59 @@ def download_youtube_video(item: dict[str, Any]) -> Path:
     return target
 
 
-def process_youtube_item(item: dict[str, Any], video: Path) -> bool:
+def prioritize_recent_short_source(queue: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Move one comparable-age short to the front without replacing any pick."""
+    def is_short(item: dict[str, Any]) -> bool:
+        try:
+            return 8 <= float(item.get("duration") or 0) <= YT_SHORT_EDITOR_MAX_SECONDS
+        except (TypeError, ValueError, OverflowError):
+            return False
+
+    def published_at(item: dict[str, Any]) -> datetime | None:
+        try:
+            timestamp = datetime.fromisoformat(str(item.get("published_at") or ""))
+            return timestamp if timestamp.tzinfo is not None else None
+        except (TypeError, ValueError, OverflowError):
+            return None
+
+    if len(queue) < 2 or is_short(queue[0]):
+        return queue
+    first_published = published_at(queue[0])
+    if first_published is None:
+        return queue
+    for index, item in enumerate(queue[1:], 1):
+        if not is_short(item):
+            continue
+        published = published_at(item)
+        if published is not None and abs(published - first_published) <= YT_SHORT_PRIORITY_FRESHNESS:
+            return [item, *queue[:index], *queue[index + 1:]]
+    return queue
+
+
+def run_edit_with_chime(processor, *args, **kwargs):
+    """Only a newly committed, successfully registered edit can trigger a sound."""
+    registration = soe_edit_chime.begin_registration()
+    try:
+        outcome = processor(*args, **kwargs)
+    finally:
+        new_export = soe_edit_chime.end_registration(registration)
+    if outcome is True and new_export:
+        soe_edit_chime.notify_edit_ready(NOTIFICATION_SETTINGS, APP_SHUTTING_DOWN)
+    return outcome
+
+
+def run_scanned_edit(platform: str, processor, *args, **kwargs):
+    """Publish evidence only for a definitive content miss, not a failed edit."""
+    with soe_review_miss.capture() as draft:
+        outcome = run_edit_with_chime(processor, *args, **kwargs)
+    if outcome is ContentRejection.NO_VERIFIED_CORNER_FACECAM:
+        with SCAN_CONTROL_LOCK:
+            if not cancel_requested():
+                soe_review_miss.publish(draft, platform)
+    return outcome
+
+
+def process_youtube_item(item: dict[str, Any], video: Path) -> bool | ContentRejection:
     from soe_clip_factory import ffprobe_duration, process_twitch_clip, process_video
     duration = ffprobe_duration(video)
     creator = str(item.get("creator") or "YouTube")
@@ -1212,7 +1642,7 @@ def process_youtube_item(item: dict[str, Any], video: Path) -> bool:
         "creator": creator, "video_id": item.get("external_id"),
         "views_at_discovery": item.get("views"), "trend_score_at_discovery": item.get("trend_score")
     }
-    if duration <= 65:
+    if duration <= YT_SHORT_EDITOR_MAX_SECONDS:
         return process_twitch_clip(
             video, creator, str(item.get("external_id") or video.stem),
             str(item.get("url") or ""), str(item.get("title") or ""),
@@ -1274,7 +1704,11 @@ def enqueue_processed_outputs(platform: str, external_id: str, source_url: str,
         return 0
     UPLOAD_QUEUE_DIR.mkdir(parents=True, exist_ok=True)
     queued = 0
+    autopilot_settings = load_autopilot_settings(AUTOPILOT_SETTINGS_FILE)
+    autopilot_jobs: list[Path] = []
     for manifest in clips_root.rglob("selected_clips.json"):
+        if manifest.relative_to(clips_root).parts[0] == DIRECT_SOURCE_FOLDER:
+            continue  # an exact-link job is local-only, including future automatic scans
         try:
             records = json.loads(manifest.read_text(encoding="utf-8"))
         except (OSError, json.JSONDecodeError):
@@ -1283,6 +1717,10 @@ def enqueue_processed_outputs(platform: str, external_id: str, source_url: str,
             continue
         for record in records:
             if not isinstance(record, dict):
+                continue
+            if record.get("short_speech_recheck") is True:
+                # Natural-speech fallback edits are local review-only; no
+                # background publishing job is created for them.
                 continue
             nested = record.get("source") if isinstance(record.get("source"), dict) else {}
             record_platform = str(record.get("source_platform") or nested.get("platform") or "")
@@ -1313,7 +1751,8 @@ def enqueue_processed_outputs(platform: str, external_id: str, source_url: str,
                 clip_duration = max(0.0, float(record.get("end", 0)) - float(record.get("start", 0)))
             except (TypeError, ValueError):
                 clip_duration = None
-            from soe_growth import build_publish_package
+            from soe_ai_text import write_clip_copy
+            from soe_growth import apply_ai_copy, build_publish_package
             package = build_publish_package(
                 source_title=original_title,
                 transcript=str(record.get("transcript") or ""),
@@ -1324,6 +1763,11 @@ def enqueue_processed_outputs(platform: str, external_id: str, source_url: str,
                 clip_duration=clip_duration,
                 platform="YouTube",
             )
+            package = apply_ai_copy(package, write_clip_copy(
+                transcript=str(record.get("transcript") or ""),
+                source_title=original_title,
+                style_tags=record.get("style_tags") if isinstance(record.get("style_tags"), list) else [],
+            ))
             caption_file = str(record.get("captions_file") or "")
             if caption_file and not Path(caption_file).is_file():
                 caption_file = ""
@@ -1344,13 +1788,47 @@ def enqueue_processed_outputs(platform: str, external_id: str, source_url: str,
                 "approved_for_publish": False,
                 "_attempts": 0
             }
+            if apply_autopilot(payload, autopilot_settings):
+                autopilot_jobs.append(job)
             temp = job.with_suffix(".tmp")
             temp.write_text(json.dumps(payload, indent=2, ensure_ascii=False), encoding="utf-8")
             temp.replace(job)
             queued += 1
     if queued:
-        set_state(youtube_upload_status=f"Queued {queued} finished clip(s) for YouTube auto-upload.")
+        held = queued - len(autopilot_jobs)
+        message = f"Queued {queued} finished clip(s) for publishing."
+        if autopilot_jobs:
+            message += f" Autopilot cleared {len(autopilot_jobs)} to post"
+            message += f"; {held} wait for your review." if held else "."
+        set_state(youtube_upload_status=message)
+    if autopilot_jobs:
+        send_autopilot_jobs_to_upload_post(autopilot_jobs)
     return queued
+
+
+def send_autopilot_jobs_to_upload_post(jobs: list[Path]) -> int:
+    """Hand Autopilot-cleared clips to Upload-Post when it is the connected publisher.
+
+    When Upload-Post is not set up, the native YouTube worker picks the cleared
+    jobs up on its own, so nothing is sent twice.
+    """
+    try:
+        from soe_upload_post import get_api_key, load_settings, start_queue_item
+        settings = load_settings()
+        if not (settings["enabled"] and settings["profile"] and get_api_key()):
+            return 0
+    except Exception:
+        return 0
+    started = 0
+    for job in jobs:
+        try:
+            if start_queue_item(job):
+                started += 1
+        except Exception as exc:
+            set_state(youtube_upload_status=f"Autopilot could not send a clip to Upload-Post: {str(exc)[:200]}")
+    if started:
+        set_state(youtube_upload_status=f"Autopilot sent {started} clip(s) to your Upload-Post platforms.")
+    return started
 
 
 def youtube_analytics_worker_main() -> None:
@@ -1398,21 +1876,265 @@ def youtube_upload_worker_main() -> None:
 
 
 
-def scan_and_process(*, mutex_acquired: bool = False) -> None:
+def reserve_scan() -> bool:
+    """Acquire a fresh scan slot without racing the previous scan's cancellation."""
+    with SCAN_CONTROL_LOCK:
+        if APP_SHUTTING_DOWN.is_set() or UPDATE_IN_PROGRESS.is_set() or not SCAN_MUTEX.acquire(blocking=False):
+            return False
+        try:
+            CANCEL_FILE.unlink(missing_ok=True)
+            SCAN_FINISHED.clear()
+            set_state(
+                status="starting",
+                message="SOE is preparing your recent GTA VI scan…",
+                found=0, downloaded=0, processed=0, errors=[], cancel_requested=False,
+                twitch_reused_inputs=0, twitch_new_inputs=0, direct_source=None,
+            )
+            soe_review_miss.clear()
+        except BaseException:
+            SCAN_FINISHED.set()
+            SCAN_MUTEX.release()
+            raise
+        return True
+
+
+def finish_scan(**state: Any) -> None:
+    """Publish final state and free the scan slot as one lifecycle transition."""
+    global SCAN_RUNNING
+    with SCAN_CONTROL_LOCK:
+        try:
+            # Cancel may arrive between the last worker checkpoint and this transition.
+            if cancel_requested():
+                state.update(
+                    status="cancelled",
+                    message=(
+                        "Exact-video edit cancelled. No other source was opened."
+                        if STATE.get("direct_source") else "Scan cancelled. Completed clips and downloads were kept."
+                    ),
+                    cancel_requested=True,
+                )
+            if state.get("status") in {"cancelled", "error"}:
+                soe_review_miss.clear()
+            set_state(**state)
+        finally:
+            try:
+                CANCEL_FILE.unlink(missing_ok=True)
+            finally:
+                with LOCK:
+                    SCAN_RUNNING = False
+                configure_process_control()
+                SCAN_FINISHED.set()
+                SCAN_MUTEX.release()
+
+
+def scan_visual_ai_preflight(*, manual: bool) -> dict[str, Any]:
+    """Allow a manual scan to wake installed Ollama, never to pull a model."""
+    raise_if_cancelled()
+    visual = inspect_visual_ai(timeout=SCAN_VISUAL_PROBE_TIMEOUT)
+    raise_if_cancelled()
+    if visual.get("ready") or visual.get("server_ready") or not manual or not visual.get("ollama_installed"):
+        return visual
+
+    # Reuse the separately synchronized setup worker. A manual scan can start
+    # the installed local service but must not authorize a model download.
+    set_state(status="starting", message="Starting installed Ollama and checking Visual AI…")
+    deadline = time.monotonic() + SCAN_VISUAL_START_TIMEOUT
+    queue_visual_ai_setup(allow_download=False)
+    while time.monotonic() < deadline:
+        raise_if_cancelled()
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            break
+        visual = inspect_visual_ai(timeout=min(SCAN_VISUAL_PROBE_TIMEOUT, remaining))
+        raise_if_cancelled()
+        if visual.get("ready") or visual.get("server_ready"):
+            return visual
+        if visual_ai_setup_snapshot().get("status") == "error":
+            break
+        # Wake quickly on app exit; manual cancellation is checked after this
+        # short wait rather than polling through a full scanner timeout.
+        APP_SHUTTING_DOWN.wait(timeout=max(0.0, min(0.25, deadline - time.monotonic())))
+    return visual
+
+
+def update_scan_processing_progress(source: str, stage: str) -> None:
+    # Progress heartbeats are for the live dashboard, not the on-disk scan
+    # journal. Never replace Cancel or update work from another edit thread.
+    with LOCK:
+        if STATE.get("status") != "processing" or STATE.get("cancel_requested"):
+            return
+        STATE["message"] = f"{stage} · {source}"
+        STATE["updated_at"] = datetime.now(timezone.utc).isoformat()
+
+
+def edit_exact_youtube_source(
+    item: dict[str, str], limit: int, requested_range: tuple[int, int] | None = None,
+) -> None:
+    """Own the reserved editor slot; never discover, archive, or queue uploads."""
+    global SCAN_RUNNING
+    out_dir = None
+    section_dir: tempfile.TemporaryDirectory | None = None
+    found, downloaded, processed = 1, 0, 0
+    final_state = {"status": "error", "message": "The exact-link job ended before it could finish."}
+    errors: list[str] = []
+    stage = "check the exact public video"
+    try:
+        with SCAN_CONTROL_LOCK:
+            raise_if_cancelled()
+            with LOCK:
+                SCAN_RUNNING = True
+            configure_process_control(
+                cancel_checker=cancel_requested, process_observer=observe_active_process,
+                isolate_transcription=True, short_recheck_budget=1,
+                progress_reporter=lambda text: update_scan_processing_progress("Selected YouTube video", text),
+            )
+            set_state(status="starting", message="Checking this exact video’s replay status and length…",
+                      youtube_discovery_diagnostics={}, short_review_diagnostics={})
+        section = (
+            inspect_exact_youtube_source(item, requested_range)
+            if requested_range is not None else inspect_exact_youtube_source(item)
+        )
+        if requested_range is not None:
+            if section is None:
+                raise RuntimeError("The provider did not verify the requested time range.")
+            set_state(direct_source={"video_id": item["external_id"], "limit": limit,
+                                     "section_start_seconds": section[0], "section_end_seconds": section[1]})
+        raise_if_cancelled()
+        stage = "verify the local visual editor"
+        set_state(status="starting", message="Checking Visual AI for this exact YouTube video…")
+        visual = scan_visual_ai_preflight(manual=True)
+        if not visual.get("ready"):
+            raise RuntimeError(str(visual.get("error") or "Visual AI is not ready."))
+        raise_if_cancelled()
+        stage = "retrieve that exact public YouTube video"
+        if section is None:
+            set_state(status="downloading", message="Opening only the requested public YouTube video…", found=1)
+            video = download_youtube_video(item, exact_public=True)
+        else:
+            set_state(status="downloading", message="Requesting only the selected time range from YouTube…", found=1)
+            YT_DOWNLOAD_ROOT.mkdir(parents=True, exist_ok=True)
+            section_dir = tempfile.TemporaryDirectory(prefix="exact-section-", dir=YT_DOWNLOAD_ROOT)
+            video = download_exact_youtube_section(item, section, Path(section_dir.name))
+        raise_if_cancelled()
+        downloaded = 1
+        stage = "review or render the requested video"
+        set_state(status="processing", message="Reviewing this video for verified moments…", downloaded=1)
+        output_root = CLIPS_ROOT / DIRECT_SOURCE_FOLDER
+        output_root.mkdir(parents=True, exist_ok=True)
+        out_dir = Path(tempfile.mkdtemp(prefix=item["external_id"] + "-", dir=output_root))
+        from soe_clip_factory import ffprobe_duration, process_twitch_clip, process_video
+        duration = ffprobe_duration(video)
+        if not math.isfinite(duration) or not 5 <= duration <= DIRECT_SOURCE_MAX_SECONDS:
+            raise RuntimeError("Local media length does not match the supported 5-second to 30-minute window.")
+        if duration < 36 or (duration <= YT_SHORT_EDITOR_MAX_SECONDS and limit == 1):
+            outcome = run_edit_with_chime(
+                process_twitch_clip, video, "YouTube", item["external_id"], item["url"],
+                source_platform="YouTube", output_dir=out_dir,
+            )
+        else:
+            # A cap, not a quota. Smaller candidate windows can expose more
+            # independent moments; ranking, exact speech, camera, and quality don't change.
+            seconds = min(45, max(12, int(duration / (limit + 1))))
+            outcome = run_edit_with_chime(
+                process_video, video, clip_seconds=seconds, clip_count=limit, output_dir=out_dir,
+                source_metadata={"platform": "YouTube", "video_id": item["external_id"], "url": item["url"]},
+            )
+        if outcome is True:
+            records = load_json(out_dir / "selected_clips.json", [])
+            if not isinstance(records, list) or not 1 <= len(records) <= limit:
+                raise RuntimeError("The local export list could not be verified.")
+            outputs = {Path(record["file"]).resolve() for record in records}
+            if len(outputs) != len(records) or not all(
+                path.parent == out_dir.resolve() and path.is_file() and path.stat().st_size > 0
+                for path in outputs
+            ):
+                raise RuntimeError("The local export files could not be verified.")
+            if section is not None:
+                for record in records:
+                    start, end = float(record["start"]), float(record["end"])
+                    if not 0 <= start < end <= section[1] - section[0] + .75:
+                        raise RuntimeError("An export fell outside the verified section.")
+                    # Keep local clip/ASS times intact. Source link metadata points
+                    # back to the exact place in the original completed replay.
+                    record["source_video_start_seconds"] = round(section[0] + start, 3)
+                    record["source_video_end_seconds"] = round(min(section[1], section[0] + end), 3)
+                manifest = out_dir / "selected_clips.json"
+                staged_manifest = manifest.with_suffix(".tmp")
+                save_json(staged_manifest, records)
+                staged_manifest.replace(manifest)
+            processed = len(records)
+            final_state = {"status": "complete", "message":
+                           f"Made {processed} verified clip(s) from this exact video. Nothing was uploaded."}
+        elif isinstance(outcome, ContentRejection):
+            final_state = {"status": "complete", "message":
+                           "No verified creator-reaction clips from this video. Nothing else was searched or uploaded."}
+            detail = load_exact_editor_failure(out_dir)
+            if detail:
+                errors.append(detail)
+        else:
+            raise RuntimeError(load_exact_editor_failure(out_dir) or "The editor did not finish.")
+    except InterruptedError:
+        final_state = {"status": "cancelled", "message": "Exact-video edit cancelled. No other source was opened."}
+    except Exception as exc:
+        errors.append(str(exc)[:360])
+        final_state = {"status": "error", "message": f"SOE could not {stage}. Check the details and try the same link again."}
+    finally:
+        if section_dir is not None:
+            try:
+                section_dir.cleanup()
+            except OSError:
+                errors.append("SOE could not remove the temporary downloaded section.")
+        finish_scan(**final_state, found=found, downloaded=downloaded, processed=processed, errors=errors)
+
+
+def load_exact_editor_failure(directory: Path) -> str:
+    try:
+        return (directory / "processing_error.txt").read_text(encoding="utf-8").strip()[-600:]
+    except OSError:
+        return ""
+
+
+
+def scan_and_process(*, mutex_acquired: bool = False, manual: bool = False) -> None:
     """Discover, download and edit sources with single-run and cancel protection."""
     global SCAN_RUNNING
-    if not mutex_acquired and not SCAN_MUTEX.acquire(blocking=False):
+    if not mutex_acquired and not reserve_scan():
         return
-    SCAN_FINISHED.clear()
-    with LOCK: SCAN_RUNNING = True
-    configure_process_control(cancel_checker=cancel_requested, process_observer=observe_active_process)
     errors: list[str] = []
     downloaded = processed = total_found = 0
-    set_state(status="running", message="SOE is scouting YouTube for GTA 6 clips and highlights…",
-              found=0, downloaded=0, processed=0, errors=[], cancel_requested=False,
-              youtube_discovery_diagnostics={})
+    processing_source = ""
+    short_review_counts: dict[str, int] = {}
+
+    def count_short_review(outcome: ShortReviewOutcome) -> None:
+        key = outcome.value
+        short_review_counts[key] = short_review_counts.get(key, 0) + 1
+
+    final_state: dict[str, Any] = {"status": "error", "message": "SOE scan stopped unexpectedly."}
     try:
-        raise_if_cancelled()
+        with SCAN_CONTROL_LOCK:
+            raise_if_cancelled()
+            with LOCK:
+                SCAN_RUNNING = True
+            configure_process_control(
+                cancel_checker=cancel_requested, process_observer=observe_active_process,
+                isolate_transcription=True,
+                short_recheck_budget=2,
+                short_review_observer=count_short_review,
+                progress_reporter=lambda stage: update_scan_processing_progress(processing_source, stage),
+            )
+            set_state(status="starting", message="Checking Visual AI before scanning…",
+                      youtube_discovery_diagnostics={}, short_review_diagnostics={})
+        visual = scan_visual_ai_preflight(manual=manual)
+        if not visual.get("ready"):
+            reason = visual.get("error") or "The local Ollama model could not be verified."
+            errors.append(str(reason))
+            final_state = dict(
+                status="error", cancel_requested=False,
+                message=f"Visual AI setup required. {reason} Open Discover → Set up Visual AI, then scan again. "
+                        "No sources were downloaded or transcribed.",
+            )
+            return
+        set_state(status="running", message="SOE is scouting YouTube for GTA 6 clips and highlights…")
         try:
             youtube_videos = discover_youtube_videos()
         except InterruptedError:
@@ -1437,18 +2159,50 @@ def scan_and_process(*, mutex_acquired: bool = False) -> None:
         total_found = len(youtube_videos)
         set_state(status="downloading", message=f"Found {total_found} YouTube candidates. Fetching up to {YT_MAX_DOWNLOADS_PER_SCAN} new videos…", found=total_found)
         archive = load_youtube_archive()
-        queue = [x for x in youtube_videos if x["external_id"] not in archive][:YT_MAX_DOWNLOADS_PER_SCAN]
+        unprocessed = [x for x in youtube_videos if str(x["external_id"]) not in archive]
+        # This is automatic source selection even when Scan is user-initiated.
+        # An explicitly supplied file/source goes directly through the editor.
+        cooldowns = load_youtube_cooldowns(YT_CONTENT_COOLDOWN_FILE)
+        ready = [x for x in unprocessed if str(x["external_id"]) not in cooldowns]
+        deferred = len(unprocessed) - len(ready)
+        ranked_queue = ready[:YT_MAX_DOWNLOADS_PER_SCAN]
+        queue = prioritize_recent_short_source(ranked_queue)
+        short_source_prioritized = queue is not ranked_queue
+        already_processed = len(youtube_videos) - len(unprocessed)
+        with LOCK:
+            discovery_diagnostics = dict(STATE.get("youtube_discovery_diagnostics") or {})
+        discovery_diagnostics.update(
+            already_processed=already_processed,
+            new_candidates=len(unprocessed),
+            content_cooldown_deferred=deferred,
+            ready_candidates=len(ready),
+            queued_for_download=len(queue),
+            short_source_prioritized=short_source_prioritized,
+        )
+        if youtube_videos and not unprocessed:
+            errors.append(
+                f"YouTube found {len(youtube_videos)} eligible source(s), but all were already edited "
+                "and skipped by the download archive. No new YouTube source was downloaded."
+            )
+        if deferred:
+            errors.append(
+                f"{deferred} previously checked YouTube source(s) had no verified creator facecam "
+                "and are deferred for at most 24 hours. SOE selects other eligible sources when available."
+            )
+        set_state(youtube_discovery_diagnostics=discovery_diagnostics, errors=errors[-12:])
         for index, item in enumerate(queue, 1):
             raise_if_cancelled()
-            set_state(status="downloading", message=f"Downloading YouTube source {index}/{len(queue)}: {item.get('title','')[:100]}",
+            source_kind = "short " if index == 1 and short_source_prioritized else ""
+            set_state(status="downloading", message=f"Downloading {source_kind}YouTube source {index}/{len(queue)}: {item.get('title','')[:100]}",
                       found=total_found, downloaded=downloaded, processed=processed, errors=errors[-8:])
             try:
                 video = download_youtube_video(item)
                 raise_if_cancelled()
                 downloaded += 1
-                set_state(status="processing", message=f"SOE is analyzing and editing {index}/{len(queue)}: {item.get('title','')[:100]}",
+                processing_source = f"YouTube source {index}/{len(queue)}: {item.get('title','')[:100]}"
+                set_state(status="processing", message=f"Preparing to edit · {processing_source}",
                           found=total_found, downloaded=downloaded, processed=processed, errors=errors[-8:])
-                ok = process_youtube_item(item, video)
+                ok = run_scanned_edit("YouTube", process_youtube_item, item, video)
                 raise_if_cancelled()
                 if ok:
                     processed += 1
@@ -1463,10 +2217,25 @@ def scan_and_process(*, mutex_acquired: bool = False) -> None:
                         set_state(youtube_upload_status=f"Queued {queued} YouTube edit(s) for automatic upload.")
                 else:
                     detail = read_editor_failure(item, video)
+                    retry = "Source remains eligible for retry."
+                    if ok is ContentRejection.NO_VERIFIED_CORNER_FACECAM:
+                        try:
+                            with SCAN_CONTROL_LOCK:
+                                raise_if_cancelled()
+                                recorded = record_youtube_facecam_rejection(
+                                    YT_CONTENT_COOLDOWN_FILE, str(item["external_id"]),
+                                )
+                            if recorded:
+                                retry = "Automatic source selection will try other candidates for up to 24 hours."
+                        except InterruptedError:
+                            raise
+                        except OSError:
+                            # Read-only/unavailable storage must not block a scan.
+                            pass
                     errors.append(
                         f"YouTube {item.get('external_id')}: "
                         f"{detail or 'editor returned no output and did not write a diagnostic'} "
-                        "Source remains eligible for retry."
+                        f"{retry}"
                     )
             except InterruptedError: raise
             except Exception as exc:
@@ -1497,6 +2266,7 @@ def scan_and_process(*, mutex_acquired: bool = False) -> None:
                 if str(clip.get("id") or "") not in twitch_archive
             ][:MAX_DOWNLOADS_PER_SCAN]
             from soe_clip_factory import process_twitch_clip
+            counted_twitch_ids: set[str] = set()
             for index, clip in enumerate(eligible, 1):
                 raise_if_cancelled()
                 clip_id = str(clip["id"])
@@ -1504,16 +2274,26 @@ def scan_and_process(*, mutex_acquired: bool = False) -> None:
                 broadcaster = re.sub(r"[^A-Za-z0-9_-]+", "_", str(clip.get("broadcaster_name") or "channel"))
                 target = INBOX / f"Twitch_{broadcaster}_{slug}.mp4"
                 try:
-                    if not target.is_file() or target.stat().st_size < 80_000:
+                    reused_twitch_input = target.is_file() and target.stat().st_size >= 80_000
+                    if not reused_twitch_input:
                         target.unlink(missing_ok=True)
                         download_twitch_public_clip(clip, target)
                         downloaded += 1
+                    processing_source = f"Twitch clip {index}/{len(eligible)}: {clip.get('title','')[:100]}"
                     set_state(
                         status="processing",
-                        message=f"Editing public Twitch clip {index}/{len(eligible)}: {clip.get('title','')[:100]}",
+                        message=f"Preparing to edit · {processing_source}",
                         found=total_found, downloaded=downloaded, processed=processed, errors=errors[-8:],
                     )
-                    ok = process_twitch_clip(
+                    raise_if_cancelled()
+                    if clip_id not in counted_twitch_ids:
+                        counted_twitch_ids.add(clip_id)
+                        # This counts only inputs handed to the editor, independently of the verdict.
+                        key = "twitch_reused_inputs" if reused_twitch_input else "twitch_new_inputs"
+                        with LOCK:
+                            STATE[key] = int(STATE.get(key) or 0) + 1
+                    ok = run_scanned_edit(
+                        "Twitch", process_twitch_clip,
                         target,
                         str(clip.get("broadcaster_name") or "Twitch"),
                         clip_id,
@@ -1543,25 +2323,31 @@ def scan_and_process(*, mutex_acquired: bool = False) -> None:
             raise
         except Exception as exc:
             errors.append(f"Twitch public clip source: {str(exc)[:350]}")
-        if total_found == 0 and errors:
+        provider_blocker = discovery_diagnostics.get("provider_blocker")
+        if total_found == 0 and errors and not provider_blocker:
             raise RuntimeError(
                 "No source returned usable clips. First issue: " + errors[0][:420]
             )
-        set_state(status="complete", message=f"Scan complete. Found {total_found} public GTA 6 videos/clips, downloaded {downloaded}, and generated {processed} edited output(s).",
-                  found=total_found, downloaded=downloaded, processed=processed, errors=errors[-12:], cancel_requested=False)
+        final_state = dict(
+            status="complete",
+            message=(f"Scan complete. Found {total_found} public GTA 6 videos/clips, downloaded {downloaded}, "
+                     f"and generated {processed} edited output(s)."
+                     + (f" {_youtube_provider_message(provider_blocker)}" if provider_blocker else "")),
+            cancel_requested=False,
+        )
     except InterruptedError:
-        set_state(status="cancelled", message="Scan cancelled. Completed clips and downloads were kept.",
-                  found=total_found, downloaded=downloaded, processed=processed, errors=errors[-12:], cancel_requested=True)
+        final_state = dict(
+            status="cancelled", message="Scan cancelled. Completed clips and downloads were kept.",
+            cancel_requested=True,
+        )
     except Exception as exc:
         errors.append(str(exc)[:700])
-        set_state(status="error", message=f"SOE scan failed: {exc}", found=total_found,
-                  downloaded=downloaded, processed=processed, errors=errors[-12:])
+        final_state = dict(status="error", message=f"SOE scan failed: {exc}")
     finally:
-        with LOCK: SCAN_RUNNING = False
-        CANCEL_FILE.unlink(missing_ok=True)
-        configure_process_control()
-        SCAN_MUTEX.release()
-        SCAN_FINISHED.set()
+        if short_review_counts:
+            print("[SOE] Short creator review outcomes: " + json.dumps(short_review_counts, sort_keys=True))
+        finish_scan(**final_state, found=total_found, downloaded=downloaded, processed=processed,
+                    errors=errors[-12:], short_review_diagnostics=dict(short_review_counts))
 
 
 def scheduler() -> None:
@@ -1574,7 +2360,7 @@ def scheduler() -> None:
     previous_settings: dict[str, Any] | None = None
     due_at: float | None = None
 
-    while True:
+    while not APP_SHUTTING_DOWN.is_set():
         settings = load_automation_settings(AUTOMATION_SETTINGS_FILE)
         if settings != previous_settings:
             due_at = (
@@ -1766,21 +2552,116 @@ def process_live_capture_clip(
     """Send a speech-confirmed live reaction through SOE's editor and review queue."""
     from soe_clip_factory import process_twitch_clip
 
-    processed = process_twitch_clip(
-        video_path,
-        channel,
-        clip_id,
-        source_url,
-        source_title,
-        source_platform="Twitch",
-        reaction_context=reaction_context or {},
+    def observe_live_process(proc: subprocess.Popen, active: bool) -> None:
+        with PROCESS_LOCK:
+            if active:
+                LIVE_EDIT_PROCESSES[proc.pid] = proc
+            else:
+                LIVE_EDIT_PROCESSES.pop(proc.pid, None)
+
+    # Normal Scan Cancel must not touch a Live Monitor edit; app exit stops both.
+    configure_process_control(
+        cancel_checker=APP_SHUTTING_DOWN.is_set, process_observer=observe_live_process,
     )
+    try:
+        processed = run_edit_with_chime(
+            process_twitch_clip,
+            video_path,
+            channel,
+            clip_id,
+            source_url,
+            source_title,
+            source_platform="Twitch",
+            reaction_context=reaction_context or {},
+        )
+    finally:
+        configure_process_control()
     if not processed:
         raise RuntimeError(f"SOE could not finish editing live moment {clip_id}. Check the clip diagnostics.")
     queued = enqueue_processed_outputs(
         "Twitch", clip_id, source_url, source_title, channel
     )
     return {"processed": True, "queued": queued}
+
+
+def installed_app_dir() -> Path:
+    return Path(sys.executable).resolve().parent if getattr(sys, "frozen", False) else SOURCE_ROOT
+
+
+def can_install_update() -> bool:
+    return os.name == "nt" and bool(getattr(sys, "frozen", False))
+
+
+def begin_confirmed_update(token: str) -> tuple[int, dict[str, Any]]:
+    from soe_app_updates import check_for_update, run_confirmed_installer
+
+    # Coordinate reservations with both Scan and Live Monitor start. Do not
+    # hold either lock while fetching a release or starting the native wizard.
+    with SCAN_CONTROL_LOCK, LIVE_SESSION_LOCK, PROCESS_LOCK, UPDATE_LOCK:
+        if (APP_SHUTTING_DOWN.is_set() or UPDATE_IN_PROGRESS.is_set() or SCAN_MUTEX.locked()
+                or bool(LIVE_EDIT_PROCESSES) or (LIVE_SESSION is not None and
+                    (LIVE_SESSION.is_active() or LIVE_SESSION.is_finishing_clips()))):
+            return 409, {"error": "Finish the scan, Live Monitor, or current update before installing."}
+        if not can_install_update():
+            return 409, {"error": "Open the release page to update this build manually."}
+        ticket = dict(UPDATE_TICKET)
+        if (not ticket or time.monotonic() > ticket["expires"]
+                or not secrets.compare_digest(token.encode(), ticket["token"].encode())):
+            return 409, {"error": "The update confirmation expired. Check for updates again."}
+        UPDATE_TICKET.clear()
+        UPDATE_IN_PROGRESS.set()
+        UPDATE_STATUS.update(state="checking", message="Rechecking the confirmed release…",
+                             downloaded_bytes=0, total_bytes=None)
+
+    def update_worker():
+        def note(state: str, message: str) -> None:
+            with UPDATE_LOCK:
+                UPDATE_STATUS.update(state=state, message=message)
+
+        last_publish = 0.0
+
+        def progress(state: str, downloaded: int, total: int | None) -> None:
+            nonlocal last_publish
+            now = time.monotonic()
+            with UPDATE_LOCK:
+                if (state == "downloading" and UPDATE_STATUS["state"] == state
+                        and downloaded != total and now - last_publish < 0.15):
+                    return
+                last_publish = now
+                messages = {
+                    "preparing": "Preparing the installer download…",
+                    "downloading": "Downloading the installer. Keep SOE open.",
+                    "verifying": "Verifying the installer’s SHA-256 checksum…",
+                }
+                UPDATE_STATUS.update(state=state, message=messages[state],
+                                     downloaded_bytes=downloaded, total_bytes=total)
+
+        def ready_to_launch() -> None:
+            if APP_SHUTTING_DOWN.is_set():
+                raise RuntimeError("SOE closed before launching the update.")
+            note("installer", "Opening Windows Setup. Follow its prompts to finish or cancel.")
+
+        try:
+            root = installed_app_dir()
+            installed, candidate = check_for_update(root)
+            if installed != ticket["installed"] or candidate != ticket["candidate"]:
+                raise RuntimeError("The installed build or available release changed. Check for updates again.")
+            run_confirmed_installer(candidate, root, ROOT / "update_backups",
+                                    before_launch=ready_to_launch, progress=progress)
+            note("done", "The installer confirmed the requested update. Restart SOE if needed.")
+        except Exception as exc:
+            note("error", str(exc)[:320])
+        finally:
+            UPDATE_IN_PROGRESS.clear()
+
+    try:
+        threading.Thread(target=update_worker, daemon=True, name="SOE-confirmed-update").start()
+    except Exception:
+        UPDATE_IN_PROGRESS.clear()
+        with UPDATE_LOCK:
+            UPDATE_STATUS.update(state="error", message="Could not start the update worker.")
+        return 503, {"error": "Could not start the update worker."}
+    return 202, {"ok": True}
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -1804,6 +2685,19 @@ class Handler(BaseHTTPRequestHandler):
         if not isinstance(data, dict):
             raise ValueError("Invalid request.")
         return data
+
+    def cache_request_is_local(self, *, confirm: bool = False) -> bool:
+        local_host = f"127.0.0.1:{PORT}"
+        local_origin = f"http://{local_host}"
+        if (self.headers.get("Host") != local_host
+                or self.headers.get("Origin") not in {None, local_origin}
+                or self.headers.get("Sec-Fetch-Site") in {"cross-site", "same-site"}):
+            return False
+        return not confirm or (
+            self.headers.get("Origin") == local_origin
+            and self.headers.get("X-SOE-Cleanup-Intent") == "confirmed"
+            and self.headers.get_content_type() == "application/json"
+        )
 
     def do_GET(self) -> None:
         parsed = urllib.parse.urlparse(self.path)
@@ -1917,7 +2811,20 @@ class Handler(BaseHTTPRequestHandler):
                         continue
                     if not isinstance(item, dict):
                         continue
+                    review_ready = (not item.get("rights_review_required") or item.get("rights_confirmed") is True) and (not item.get("editorial_review_required") or item.get("approved_for_publish") is True)
+                    upload_post_state = item.get("upload_post") if isinstance(item.get("upload_post"), dict) else {}
+                    if job.name.endswith(".uploaded.json") or upload_post_state.get("status") == "completed":
+                        pipeline_status = "posted"
+                    elif job.name.endswith(".failed.json") or upload_post_state.get("status") == "failed":
+                        pipeline_status = "failed"
+                    elif upload_post_state.get("status") in {"submitting", "submitted", "scheduled", "uncertain"}:
+                        pipeline_status = "posting"
+                    else:
+                        pipeline_status = "ready" if review_ready else "needs review"
                     jobs.append({
+                        "pipeline_status": pipeline_status,
+                        "posted_url": str(item.get("posted_url") or ""),
+                        "autopilot": item.get("autopilot") if isinstance(item.get("autopilot"), dict) else {},
                         "job_id": job.stem, "clip_id": str(item.get("clip_id") or ""),
                         "title": str(item.get("title") or job.stem),
                         "rights_review_required": bool(item.get("rights_review_required")),
@@ -1930,26 +2837,70 @@ class Handler(BaseHTTPRequestHandler):
                     })
             self.send_json(200, {"jobs": jobs, "count": len(jobs)})
             return
-        if parsed.path == "/api/update-settings":
-            settings = load_json(UPDATE_SETTINGS_FILE, {"enabled": True})
-            self.send_json(200, {"enabled": settings.get("enabled") is not False})
+        if parsed.path == "/api/settings/notifications":
+            if not self.cache_request_is_local():
+                self.send_json(403, {"error": "Open notifications in the local SOE app."})
+                return
+            self.send_json(200, {"edit_ready_chime": soe_edit_chime.enabled(NOTIFICATION_SETTINGS)})
+            return
+        if parsed.path == "/api/storage/download-cache":
+            if not self.cache_request_is_local():
+                self.send_json(403, {"error": "Open Storage in the local SOE app."})
+                return
+            from soe_download_cache import automatic_enabled, inventory
+            result = inventory(YT_DOWNLOAD_ROOT, load_youtube_archive())
+            result["auto_cleanup_enabled"] = automatic_enabled(CACHE_CLEANUP_SETTINGS)
+            with LIVE_SESSION_LOCK:
+                if cache_cleanup_busy():
+                    result.update(blocked=True, plan_token=None)
+            self.send_json(200, result)
             return
         if parsed.path == "/api/updates/check":
+            # A hostile Host is not allowed to read an install confirmation ticket.
+            local_origin = f"http://127.0.0.1:{PORT}"
+            if (self.headers.get("Host") != f"127.0.0.1:{PORT}"
+                    or self.headers.get("Origin") not in {None, local_origin}
+                    or self.headers.get("Sec-Fetch-Site") == "cross-site"):
+                self.send_json(403, {"error": "Open Updates in the local SOE app."})
+                return
             try:
-                release = http_json("https://api.github.com/repos/imyako/soe-auto-clip/releases/latest", timeout=20)
-                latest_tag = str(release.get("tag_name") or "")
-                install_root = Path(sys.executable).resolve().parent if getattr(sys, "frozen", False) else SOURCE_ROOT
-                marker = install_root / "SOE-release.txt"
-                current_tag = marker.read_text(encoding="utf-8").strip() if marker.is_file() else "Unknown"
+                from soe_app_updates import PUBLIC, check_for_update
+                installed, candidate = check_for_update(installed_app_dir())
+                token = None
+                with UPDATE_LOCK:
+                    UPDATE_TICKET.clear()
+                    if candidate and can_install_update() and not UPDATE_IN_PROGRESS.is_set():
+                        token = secrets.token_urlsafe(32)
+                        UPDATE_TICKET.update(token=token, expires=time.monotonic() + 300,
+                                             installed=installed, candidate=candidate)
                 self.send_json(200, {
-                    "ok": True, "current_tag": current_tag, "latest_tag": latest_tag,
-                    "version_known": current_tag not in {"", "Unknown"},
-                    "update_available": bool(current_tag not in {"", "Unknown"} and latest_tag and latest_tag != current_tag),
-                    "release_url": str(release.get("html_url") or "https://github.com/imyako/soe-auto-clip/releases/latest"),
-                    "published_at": release.get("published_at"), "name": str(release.get("name") or latest_tag),
+                    "ok": True, "channel": installed.channel,
+                    "current_tag": installed.tag or "Unknown",
+                    "latest_tag": candidate.tag if candidate else None,
+                    "version_known": installed.known,
+                    "update_available": candidate is not None,
+                    "install_token": token,
+                    "release_url": candidate.page if candidate else PUBLIC,
                 })
             except Exception as exc:
                 self.send_json(502, {"error": f"Could not check GitHub Releases: {str(exc)[:260]}"})
+            return
+        if parsed.path == "/api/updates/status":
+            with UPDATE_LOCK:
+                update_status = dict(UPDATE_STATUS)
+            self.send_json(200, update_status)
+            return
+        if parsed.path == "/api/live/tracker":
+            from soe_live_tracker import snapshot_live_tracker
+            from soe_twitch_creator_hints import snapshot_creator_hints
+
+            scope = urllib.parse.parse_qs(parsed.query, keep_blank_values=True).get("scope", ["gta"])[0]
+            if scope not in {"gta", "all"}:
+                self.send_json(400, {"error": "Choose GTA VI or All Twitch for the live tracker."})
+                return
+            result = snapshot_live_tracker(scope)
+            result["auto_found"] = snapshot_creator_hints(REFERENCE_FILE)
+            self.send_json(200, result)
             return
         if parsed.path == "/api/live":
             with LIVE_SESSION_LOCK:
@@ -1971,6 +2922,9 @@ class Handler(BaseHTTPRequestHandler):
                 "interval_hours": settings["interval_hours"],
                 "next_scan_at": next_run,
             })
+            return
+        if parsed.path == "/api/autopilot":
+            self.send_json(200, load_autopilot_settings(AUTOPILOT_SETTINGS_FILE))
             return
         if parsed.path == "/api/upload-post/settings":
             try:
@@ -2023,19 +2977,13 @@ class Handler(BaseHTTPRequestHandler):
                 self.send_json(502, {"error": str(exc)[:500]})
             return
         if parsed.path == "/api/youtube/settings":
-            settings = load_json(REVIEW_DIR / "youtube_settings.json", {"auto_upload": True, "privacy": "private"})
-            privacy = settings.get("privacy")
-            if privacy not in {"private", "unlisted", "public"}:
-                privacy = "private"
-            try:
-                from soe_youtube_uploader import youtube_destination_owner
-                destination = youtube_destination_owner()
-            except Exception:
-                destination = "youtube_api"
+            from soe_youtube_uploader import load_upload_settings, youtube_destination_owner
+            settings = load_upload_settings(REVIEW_DIR / "youtube_settings.json")
             self.send_json(200, {
-                "auto_upload": bool(settings.get("auto_upload", True)),
-                "privacy": privacy,
-                "destination": destination,
+                "auto_upload": settings["auto_upload"],
+                "auto_upload_reconfirmation_required": settings["auto_upload_reconfirmation_required"],
+                "privacy": settings["privacy"],
+                "destination": youtube_destination_owner(),
             })
             return
         if parsed.path == "/api/music/trends":
@@ -2050,6 +2998,18 @@ class Handler(BaseHTTPRequestHandler):
         if parsed.path == "/api/visual-ai/setup":
             state = visual_ai_setup_snapshot()
             self.send_json(200, {"setup": state, "visual_ai": inspect_visual_ai()})
+            return
+        if parsed.path == "/api/model-diagnostics":
+            if not self.cache_request_is_local() or self.headers.get("X-SOE-Diagnostics") != "local":
+                self.send_json(403, {"error": "Run diagnostics in the local SOE setup view."})
+                return
+            from soe_clip_factory import VISUAL_REVIEW_CONTEXT_TOKENS
+            from soe_model_diagnostics import read_model_diagnostics
+            result = read_model_diagnostics(ROOT, local_ollama_address(), DEFAULT_VISUAL_AI_MODEL,
+                                            VISUAL_REVIEW_CONTEXT_TOKENS)
+            self.send_json(200, result) if result is not None else self.send_json(
+                503, {"error": "The local diagnostics check is busy or took too long. Try again in a moment."}
+            )
             return
         if parsed.path == "/api/health":
             tool_paths = {
@@ -2098,6 +3058,24 @@ class Handler(BaseHTTPRequestHandler):
                 mode = "original"
             self.send_json(200, {"volume": volume, "track_count": track_count, "mode": mode})
             return
+        if parsed.path == "/api/review-miss/frame-sheet":
+            if not self.cache_request_is_local():
+                self.send_json(403, {"error": "Review frames are available only in the local SOE app."})
+                return
+            case_id = urllib.parse.parse_qs(parsed.query).get("case", [""])[0]
+            payload = soe_review_miss.image(case_id) if re.fullmatch(r"[a-f0-9]{16}", case_id) else None
+            if payload is None:
+                self.send_json(404, {"error": "This review case is no longer available."})
+                return
+            self.send_response(200)
+            self.send_header("Content-Type", "image/jpeg")
+            self.send_header("Content-Length", str(len(payload)))
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("Cross-Origin-Resource-Policy", "same-origin")
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self.end_headers()
+            self.wfile.write(payload)
+            return
         if parsed.path == "/api/status":
             with LOCK:
                 current = dict(STATE)
@@ -2105,6 +3083,8 @@ class Handler(BaseHTTPRequestHandler):
                 "twitch_source": "public",
                 "twitch_login_required": False,
                 "state": current,
+                "review_miss": soe_review_miss.summary() if self.cache_request_is_local()
+                    and current.get("status") not in {"starting", "cancelling", "cancelled", "error"} else None,
                 "can_cancel": current.get("status") in {"running", "searching", "downloading", "processing", "cancelling"}
             })
             return
@@ -2163,6 +3143,8 @@ class Handler(BaseHTTPRequestHandler):
                             "video_url": f"/media/{urllib.parse.quote(clip_id, safe='')}",
                             "duration": clip_duration,
                             "score": record.get("editorial_potential_score"),
+                            "source_video_start_seconds": record.get("source_video_start_seconds"),
+                            "source_video_end_seconds": record.get("source_video_end_seconds"),
                             "source": record.get("source") or {
                                 "platform": record.get("source_platform", "Local"),
                                 "title": record.get("source_title", "")
@@ -2203,7 +3185,11 @@ class Handler(BaseHTTPRequestHandler):
                 )
                 self.send_json(200, {"ok": True, "setup": visual_ai_setup_snapshot()})
                 return
-            started = queue_visual_ai_setup()
+            allow_download = data.get("confirm_download") is True
+            if allow_download and state.get("status") not in {"model_missing", "downloading"}:
+                self.send_json(409, {"error": "Check installed Visual AI models before requesting a download."})
+                return
+            started = queue_visual_ai_setup(allow_download=allow_download)
             if not started:
                 self.send_json(202, {"ok": True, "setup": visual_ai_setup_snapshot()})
                 return
@@ -2328,21 +3314,75 @@ class Handler(BaseHTTPRequestHandler):
             except Exception as exc:
                 self.send_json(400, {"error": str(exc)[:500]})
             return
-        if path == "/api/update-settings":
-            enabled = data.get("enabled")
-            if not isinstance(enabled, bool):
-                self.send_json(400, {"error": "The automatic update setting must be true or false."})
+        if path == "/api/settings/notifications":
+            if (not self.cache_request_is_local() or self.headers.get("Origin") != f"http://127.0.0.1:{PORT}"
+                    or self.headers.get("X-SOE-Notification-Intent") != "save"
+                    or self.headers.get_content_type() != "application/json"):
+                self.send_json(403, {"error": "Save notification settings only in the local SOE app."})
                 return
-            save_json(UPDATE_SETTINGS_FILE, {"enabled": enabled})
-            self.send_json(200, {
-                "ok": True,
-                "enabled": enabled,
-                "message": (
-                    "Windows automatic updates are enabled."
-                    if enabled else
-                    "Automatic updates are paused. You can install a previous release without SOE immediately upgrading itself."
-                ),
-            })
+            value = data.get("edit_ready_chime")
+            if set(data) != {"edit_ready_chime"} or type(value) is not bool:
+                self.send_json(400, {"error": "Choose whether the edit-ready chime is on or off."})
+                return
+            try:
+                soe_edit_chime.save_enabled(NOTIFICATION_SETTINGS, value)
+            except OSError:
+                self.send_json(500, {"error": "Could not save notification settings."})
+                return
+            self.send_json(200, {"edit_ready_chime": value})
+            return
+        if path == "/api/storage/download-cache/automatic":
+            if not self.cache_request_is_local(confirm=True):
+                self.send_json(403, {"error": "Change automatic cleanup only in the local SOE app."})
+                return
+            enabled = data.get("enabled")
+            if (set(data) != {"confirm", "enabled"} or type(enabled) is not bool
+                    or data.get("confirm") is not enabled):
+                self.send_json(400, {"error": "Explicitly confirm enabling automatic cleanup."})
+                return
+            from soe_download_cache import save_automatic
+            try:
+                with SCAN_CONTROL_LOCK:
+                    save_automatic(CACHE_CLEANUP_SETTINGS, enabled)
+            except OSError:
+                self.send_json(500, {"error": "Could not save automatic cleanup settings."})
+                return
+            self.send_json(200, {"ok": True, "auto_cleanup_enabled": enabled})
+            return
+        if path == "/api/storage/download-cache":
+            if not self.cache_request_is_local(confirm=True):
+                self.send_json(403, {"error": "Confirm cleanup in the local SOE app."})
+                return
+            token = data.get("plan_token")
+            if (set(data) != {"confirm", "plan_token"} or data.get("confirm") is not True
+                    or not isinstance(token, str) or not re.fullmatch(r"[0-9a-f]{64}", token)):
+                self.send_json(400, {"error": "Review and confirm a cleanup plan first."})
+                return
+            from soe_download_cache import clean
+            with SCAN_CONTROL_LOCK, LIVE_SESSION_LOCK:
+                if cache_cleanup_busy():
+                    status, result = 409, {"error": "Wait for SOE to finish scans, live work, and updates before cleanup."}
+                else:
+                    try:
+                        result = clean(YT_DOWNLOAD_ROOT, load_youtube_archive(), token)
+                        status = 200 if result["ok"] else 409
+                    except (OSError, ValueError):
+                        status, result = 409, {"error": "The cleanup plan changed or is unavailable. Review storage again."}
+            self.send_json(status, result)
+            return
+        if path == "/api/updates/install":
+            if (self.headers.get("Host") != f"127.0.0.1:{PORT}" or
+                    self.headers.get("Origin") != f"http://127.0.0.1:{PORT}" or
+                    self.headers.get("X-SOE-Update-Intent") != "confirmed" or
+                    self.headers.get_content_type() != "application/json"):
+                self.send_json(403, {"error": "Confirm the update in the local SOE app."})
+                return
+            if (set(data) != {"token", "confirm"} or data.get("confirm") is not True or
+                    not isinstance(data.get("token"), str) or len(data["token"]) > 100):
+                self.send_json(400, {"error": "Confirm the checked release first."})
+                return
+            status, result = begin_confirmed_update(data["token"])
+            self.send_json(status, result)
             return
         if path == "/api/live/start":
             if data.get("confirm_rights") is not True:
@@ -2354,6 +3394,9 @@ class Handler(BaseHTTPRequestHandler):
                 if buffer_minutes not in {3, 5, 10}:
                     raise ValueError("Choose a 3, 5, or 10 minute rolling buffer.")
                 with LIVE_SESSION_LOCK:
+                    if APP_SHUTTING_DOWN.is_set() or UPDATE_IN_PROGRESS.is_set():
+                        self.send_json(503, {"error": "SOE is closing or installing an update."})
+                        return
                     if LIVE_SESSION is not None and LIVE_SESSION.is_active():
                         self.send_json(409, {"error": "A live stream is already being monitored."})
                         return
@@ -2408,6 +3451,19 @@ class Handler(BaseHTTPRequestHandler):
             )
             self.send_json(200, {"ok": True, **settings})
             return
+        if path == "/api/autopilot":
+            try:
+                settings = save_autopilot_settings(AUTOPILOT_SETTINGS_FILE, data)
+            except ValueError as exc:
+                self.send_json(400, {"error": str(exc)})
+                return
+            set_state(message=(
+                "Autopilot is on. Cleared clips post automatically; others wait for your review."
+                if settings["enabled"] else
+                "Autopilot is off. Every clip waits for your review before posting."
+            ))
+            self.send_json(200, {"ok": True, **settings})
+            return
         if path == "/api/diagnostics/youtube":
             try:
                 results, diagnostics = search_youtube_with_diagnostics(
@@ -2459,7 +3515,6 @@ class Handler(BaseHTTPRequestHandler):
                 if not deleted:
                     self.send_json(404, {"error": "That finished SOE clip was not found."})
                     return
-                set_state(message=f"Deleted SOE export {deleted['deleted'][0]}. The original source was not changed.")
                 self.send_json(200, {"ok": True, **deleted, "message": "Finished export deleted. The original source video was not changed."})
             except Exception as exc:
                 self.send_json(500, {"error": f"Could not delete this export: {str(exc)[:260]}"})
@@ -2503,8 +3558,8 @@ class Handler(BaseHTTPRequestHandler):
             item["approved_for_publish"] = True
             item["rights_confirmed_at"] = datetime.now(timezone.utc).isoformat()
             job.write_text(json.dumps(item, indent=2, ensure_ascii=False), encoding="utf-8")
-            set_state(youtube_upload_status=f"Publishing approved for {str(item.get('title') or clip_id)[:80]}. The private-first uploader will process it when available.")
-            self.send_json(200, {"ok": True, "clip_id": clip_id, "message": "Rights and final editorial approval recorded. The upload queue can now process this clip."})
+            set_state(youtube_upload_status=f"Publishing approved for {str(item.get('title') or clip_id)[:80]}. This clip is ready in the review queue.")
+            self.send_json(200, {"ok": True, "clip_id": clip_id, "message": "Rights and final editorial approval recorded. Automatic YouTube upload only runs if enabled in Publishing settings."})
             return
         if path == "/api/learning/feedback":
             from soe_learning import record_feedback
@@ -2647,16 +3702,42 @@ class Handler(BaseHTTPRequestHandler):
             self.send_json(202, {"ok": True, "message": message})
             return
         if path == "/api/youtube/settings":
-            privacy = str(data.get("privacy") or "private")
-            if privacy not in {"private", "unlisted", "public"}:
+            from soe_youtube_uploader import (
+                AUTO_UPLOAD_CONSENT_KEY, AUTO_UPLOAD_CONSENT_VERSION, auto_upload_opted_in,
+            )
+            path = REVIEW_DIR / "youtube_settings.json"
+            stored = load_json(path, {})
+            if not isinstance(stored, dict):
+                stored = {}
+            privacy = data.get("privacy", stored.get("privacy") or "private")
+            if privacy not in ("private", "unlisted", "public"):
                 self.send_json(400, {"error": "Privacy must be private, unlisted, or public."})
                 return
-            settings = {"auto_upload": bool(data.get("auto_upload", True)), "privacy": privacy}
-            save_json(REVIEW_DIR / "youtube_settings.json", settings)
+            if "auto_upload" in data:
+                enabled = data["auto_upload"]
+                if type(enabled) is not bool:
+                    self.send_json(400, {"error": "Automatic uploads must be explicitly enabled or disabled."})
+                    return
+                if enabled and not auto_upload_opted_in(stored) and data.get("confirm_auto_upload") is not True:
+                    self.send_json(409, {"error": "Confirm that SOE may automatically send approved clips before enabling uploads."})
+                    return
+                stored["auto_upload"] = enabled
+                if enabled:
+                    stored[AUTO_UPLOAD_CONSENT_KEY] = AUTO_UPLOAD_CONSENT_VERSION
+                else:
+                    stored.pop(AUTO_UPLOAD_CONSENT_KEY, None)
+            stored["privacy"] = privacy
+            save_json(path, stored)
+            effective = auto_upload_opted_in(stored)
             set_state(youtube_upload_status=(
-                f"Auto-upload {'enabled' if settings['auto_upload'] else 'paused'}; new uploads will be {privacy}."
+                f"Automatic uploads are {'on for approved clips' if effective else 'off'}; new uploads will be {privacy}."
             ))
-            self.send_json(200, {"ok": True, **settings})
+            self.send_json(200, {
+                "ok": True,
+                "auto_upload": effective,
+                "auto_upload_reconfirmation_required": stored.get("auto_upload") is True and not effective,
+                "privacy": privacy,
+            })
             return
         if path == "/api/music/recommendations":
             from soe_music_trends import get_chart, recommend_songs
@@ -2722,50 +3803,81 @@ class Handler(BaseHTTPRequestHandler):
             except Exception as exc:
                 self.send_json(500, {"error": f"Could not open the music folder: {exc}"})
             return
+        if path == "/api/youtube/edit-exact":
+            if not self.cache_request_is_local() or self.headers.get_content_type() != "application/json":
+                self.send_json(403, {"error": "Start an exact-video edit from the local SOE app."})
+                return
+            try:
+                video_id, canonical_url = parse_direct_youtube_link(data.get("url"))
+                limit = data.get("limit", 3)
+                if type(limit) is not int or not 1 <= limit <= 5:
+                    raise ValueError("Choose a maximum of 1 to 5 clips.")
+                start, end = data.get("start_seconds"), data.get("end_seconds")
+                requested_range = None
+                if start is not None or end is not None:
+                    if (type(start) is not int or type(end) is not int or not 0 <= start < end <= 604_800
+                            or not 5 <= end - start <= DIRECT_SECTION_MAX_SECONDS):
+                        raise ValueError("Enter both timestamps for a range of 5 seconds to 10 minutes.")
+                    requested_range = (start, end)
+            except (AttributeError, ValueError) as exc:
+                self.send_json(400, {"error": str(exc)})
+                return
+            if not reserve_scan():
+                self.send_json(409, {"error": "An edit or scan is already active. Stop it or wait for it to finish."})
+                return
+            try:
+                set_state(direct_source={"video_id": video_id, "limit": limit},
+                          message="Preparing to edit the exact YouTube link…")
+                worker = threading.Thread(
+                    target=edit_exact_youtube_source,
+                    args=({"external_id": video_id, "url": canonical_url}, limit, requested_range),
+                    daemon=True, name="SOE-exact-youtube",
+                )
+                worker.start()
+            except Exception:
+                finish_scan(status="error", message="SOE could not start the exact-video editor.")
+                self.send_json(500, {"error": "SOE could not start the exact-video editor."})
+                return
+            self.send_json(202, {"ok": True, "video_id": video_id, "limit": limit})
+            return
         if path == "/api/scan":
-            if not SCAN_MUTEX.acquire(blocking=False):
+            if not reserve_scan():
                 self.send_json(409, {"ok": False, "message": "A scan is already running."})
                 return
-            CANCEL_FILE.unlink(missing_ok=True)
-            SCAN_FINISHED.clear()
-            set_state(
-                status="starting",
-                message="SOE is preparing your recent GTA VI scan…",
-                found=0, downloaded=0, processed=0, cancel_requested=False,
-            )
             try:
                 worker = threading.Thread(
                     target=scan_and_process,
-                    kwargs={"mutex_acquired": True},
+                    kwargs={"mutex_acquired": True, "manual": True},
                     daemon=True,
                     name="SOE-scan",
                 )
                 worker.start()
             except Exception:
-                SCAN_MUTEX.release()
-                SCAN_FINISHED.set()
+                finish_scan(status="error", message="SOE could not start the scan worker.")
                 raise
             self.send_json(202, {"ok": True, "message": "SOE scan started."})
             return
         if path == "/api/cancel":
-            if not SCAN_MUTEX.locked():
-                CANCEL_FILE.unlink(missing_ok=True)
-                self.send_json(200, {"ok": True, "cancelled": False, "message": "No scan is running. You can start a new scan."})
-                return
-            CANCEL_FILE.parent.mkdir(parents=True, exist_ok=True)
-            CANCEL_FILE.write_text("cancel", encoding="utf-8")
-            with LOCK:
-                STATE["status"] = "cancelling"
-                STATE["message"] = "Stopping the active search, download or render…"
-                STATE["cancel_requested"] = True
-                # Dismiss any stale dashboard toast (including old Google OAuth notices).
-                STATE["notification"] = None
-                STATE["updated_at"] = datetime.now(timezone.utc).isoformat()
-                snapshot = dict(STATE)
-            save_json(STATUS_FILE, snapshot)
-            # Signal the worker and terminate the exact currently-running media
-            # process now. The background worker still handles cleanup and state.
-            stopped_processes = request_stop_active_process()
+            with SCAN_CONTROL_LOCK:
+                if not SCAN_MUTEX.locked():
+                    CANCEL_FILE.unlink(missing_ok=True)
+                    self.send_json(200, {"ok": True, "cancelled": False, "message": "No scan is running. You can start a new scan."})
+                    return
+                CANCEL_FILE.parent.mkdir(parents=True, exist_ok=True)
+                CANCEL_FILE.write_text("cancel", encoding="utf-8")
+                soe_review_miss.clear()
+                with LOCK:
+                    STATE["status"] = "cancelling"
+                    STATE["message"] = "Stopping the active search, download, transcription or render…"
+                    STATE["cancel_requested"] = True
+                    # Dismiss any stale dashboard toast (including old Google OAuth notices).
+                    STATE["notification"] = None
+                    STATE["updated_at"] = datetime.now(timezone.utc).isoformat()
+                    snapshot = dict(STATE)
+                save_json(STATUS_FILE, snapshot)
+                # Signal the worker and terminate the exact currently-running media
+                # process now. The background worker still handles cleanup and state.
+                stopped_processes = request_stop_active_process()
             self.send_json(202, {
                 "ok": True,
                 "cancel_requested": True,
@@ -2779,7 +3891,73 @@ class Handler(BaseHTTPRequestHandler):
         self.send_error(404, "Not found")
 
 
+def cache_cleanup_busy() -> bool:
+    """Check active work while holding LIVE_SESSION_LOCK."""
+    return (
+        SCAN_MUTEX.locked() or APP_SHUTTING_DOWN.is_set() or UPDATE_IN_PROGRESS.is_set()
+        or (LIVE_SESSION is not None and (LIVE_SESSION.is_active() or LIVE_SESSION.is_finishing_clips()))
+    )
+
+
+def automatic_cache_maintenance() -> dict[str, Any] | None:
+    """Return None when busy/disabled and don't touch the cache while off."""
+    from soe_download_cache import AUTO_BATCH, automatic_enabled, clean, inventory
+    with SCAN_CONTROL_LOCK, LIVE_SESSION_LOCK:
+        if cache_cleanup_busy() or not automatic_enabled(CACHE_CLEANUP_SETTINGS):
+            return None
+        archive = load_youtube_archive()
+        plan = inventory(YT_DOWNLOAD_ROOT, archive, limit=AUTO_BATCH)
+        token = plan["plan_token"]
+        if not token:
+            return {"ok": not plan["blocked"], "removed_files": 0, "removed_bytes": 0}
+        try:
+            return clean(YT_DOWNLOAD_ROOT, archive, token, limit=AUTO_BATCH)
+        except (OSError, ValueError):
+            return {"ok": False, "removed_files": 0, "removed_bytes": 0}
+
+
+def automatic_cache_scheduler() -> None:
+    # Never delete at startup. Opted-in devices try once per day, deferring
+    # idle work on busy devices without delaying a scan or live monitor.
+    next_run = time.monotonic()
+    while not APP_SHUTTING_DOWN.wait(timeout=15 * 60):
+        now = time.monotonic()
+        if now < next_run:
+            continue
+        result = automatic_cache_maintenance()
+        if result is not None:
+            next_run = now + 24 * 60 * 60
+            if result["removed_files"] or not result["ok"]:
+                print(f"SOE automatic download cleanup: removed {result['removed_files']} "
+                      f"completed file(s), {result['removed_bytes']} byte(s); "
+                      f"{'complete' if result['ok'] else 'stopped safely'}.")
+
+
+def shutdown_local_activity(scan_timeout: float = 2.0) -> None:
+    """Stop owned work when the desktop window closes; never wait on an edit indefinitely."""
+    APP_SHUTTING_DOWN.set()
+    AUTO_SCAN_WAKE.set()
+    stopped = request_stop_active_process()
+    with PROCESS_LOCK:
+        live_processes = list(LIVE_EDIT_PROCESSES.values())
+    stopped += request_stop_owned_processes(live_processes)
+    if stopped:
+        print(f"SOE closing: stopped {stopped} registered media process(es).")
+    with LIVE_SESSION_LOCK:
+        live_session = LIVE_SESSION
+    if live_session is not None:
+        try:
+            live_session.stop()
+        except Exception as exc:
+            print(f"SOE closing: Live Monitor could not stop cleanly: {exc}")
+    # A scan may be inside a native model call with no child process. Don't
+    # keep the app/installer locked indefinitely; the scan thread is a daemon.
+    if SCAN_MUTEX.locked() and not SCAN_FINISHED.wait(timeout=scan_timeout):
+        print("SOE closing: scan did not acknowledge shutdown in time.")
+
+
 def main() -> None:
+    APP_SHUTTING_DOWN.clear()
     REVIEW_DIR.mkdir(parents=True, exist_ok=True)
     INBOX.mkdir(parents=True, exist_ok=True)
     CLIPS_ROOT.mkdir(parents=True, exist_ok=True)
@@ -2814,6 +3992,10 @@ def main() -> None:
                 health = json.loads(response.read().decode("utf-8"))
             if not health.get("packaged"):
                 raise RuntimeError("The packaged-app smoke test did not run from a frozen executable.")
+            from soe_native_facecam_smoke import verify_native_facecam_runtime
+            print(verify_native_facecam_runtime(require_frozen=True))
+            from soe_transcription_worker import verify_transcription_worker
+            verify_transcription_worker()
             required_tools = ("yt_dlp", "deno", "ffmpeg", "ffprobe")
             tools = health.get("tools") or {}
             failed_tools = [
@@ -2833,10 +4015,19 @@ def main() -> None:
                 raise RuntimeError(f"SOE unexpectedly started work on launch (status={state.get('status')!r}).")
             if state.get("auto_scan_enabled") is not False:
                 raise RuntimeError("SOE must leave scheduled scanning disabled on first launch.")
-            print("SOE packaged startup smoke test passed: dashboard/API healthy, bundled tools runnable, and no scan started.")
+            with urllib.request.urlopen(base_url + "/api/live/tracker", timeout=15) as response:
+                tracker = json.loads(response.read().decode("utf-8"))
+            auto_found = tracker.get("auto_found") or {}
+            if (not isinstance(tracker.get("streams"), list)
+                    or auto_found.get("source") != "recent_public_clip_history"
+                    or auto_found.get("status") not in {"empty", "ready"}
+                    or not isinstance(auto_found.get("creators"), list)):
+                raise RuntimeError("The packaged Live Tracker did not return verified streams and separate creator hints.")
+            print("SOE packaged startup smoke test passed: dashboard/API healthy, Live Tracker available, bundled tools runnable, and no scan started.")
             return
 
         threading.Thread(target=scheduler, daemon=True).start()
+        threading.Thread(target=automatic_cache_scheduler, daemon=True, name="SOE-cache-cleanup").start()
         threading.Thread(target=youtube_upload_worker_main, daemon=True, name="SOE-YouTube-upload").start()
         threading.Thread(target=youtube_analytics_worker_main, daemon=True, name="SOE-YouTube-analytics").start()
         # Render the dashboard inside a native desktop window instead of a browser tab.
@@ -2855,12 +4046,11 @@ def main() -> None:
         print(f"SOE desktop window could not start: {exc}")
         raise
     finally:
-        with LIVE_SESSION_LOCK:
-            live_session = LIVE_SESSION
-        if live_session is not None:
-            live_session.stop()
-        server.shutdown()
-        server.server_close()
+        try:
+            shutdown_local_activity()
+        finally:
+            server.shutdown()
+            server.server_close()
 
 
 if __name__ == "__main__":

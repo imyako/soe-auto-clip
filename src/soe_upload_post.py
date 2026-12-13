@@ -24,6 +24,7 @@ from soe_paths import ROOT
 
 API_BASE = "https://api.upload-post.com/api"
 KEYRING_SERVICE = "YaKo SOE Upload-Post"
+PREVIEW_KEYRING_SERVICE = "YaKo SOE Preview Upload-Post"
 KEYRING_ACCOUNT = "api-key"
 SETTINGS_FILE = ROOT / "review_data" / "upload_post_settings.json"
 QUEUE_DIR = ROOT / "upload_queue"
@@ -62,9 +63,16 @@ def _keyring():
     return keyring
 
 
+def _keyring_service() -> str:
+    # In preview, never fall back to the stable namespace even if no key exists.
+    if os.environ.get("SOE_RUNTIME_CHANNEL") == "preview":
+        return PREVIEW_KEYRING_SERVICE
+    return KEYRING_SERVICE
+
+
 def get_api_key() -> str:
     try:
-        value = _keyring().get_password(KEYRING_SERVICE, KEYRING_ACCOUNT)
+        value = _keyring().get_password(_keyring_service(), KEYRING_ACCOUNT)
     except Exception as exc:
         raise UploadPostError(
             "SOE could not access the operating-system credential vault. Check Keychain or Windows Credential Manager."
@@ -77,8 +85,9 @@ def set_api_key(value: str) -> None:
     if not value or len(value) > 4096:
         raise ValueError("Enter a valid Upload-Post API key.")
     try:
-        _keyring().set_password(KEYRING_SERVICE, KEYRING_ACCOUNT, value)
-        if _keyring().get_password(KEYRING_SERVICE, KEYRING_ACCOUNT) != value:
+        service = _keyring_service()
+        _keyring().set_password(service, KEYRING_ACCOUNT, value)
+        if _keyring().get_password(service, KEYRING_ACCOUNT) != value:
             raise UploadPostError("The API key could not be verified in secure storage.")
     except UploadPostError:
         raise
@@ -90,7 +99,7 @@ def set_api_key(value: str) -> None:
 
 def delete_api_key() -> None:
     try:
-        _keyring().delete_password(KEYRING_SERVICE, KEYRING_ACCOUNT)
+        _keyring().delete_password(_keyring_service(), KEYRING_ACCOUNT)
     except Exception:
         # A missing key and an unavailable vault both leave SOE disconnected.
         pass

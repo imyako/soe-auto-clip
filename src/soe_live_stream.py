@@ -447,6 +447,11 @@ class LiveTwitchSession:
         with self._lock:
             return self._state in {"connecting", "live", "reconnecting", "stopping"}
 
+    def is_finishing_clips(self) -> bool:
+        """A stopped live stream can still have clip jobs in its queue."""
+        with self._lock:
+            return bool(self._active_windows or self._clip_queue.unfinished_tasks)
+
     def stop(self) -> None:
         with self._lock:
             if self._state in {"stopped", "error", "idle"}:
