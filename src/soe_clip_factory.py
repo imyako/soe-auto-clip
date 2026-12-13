@@ -42,6 +42,10 @@ from soe_captions import (
     CAPTION_FONT_SIZE, CAPTION_MARGIN_BOTTOM, CAPTION_MARGIN_LEFT, CAPTION_MARGIN_RIGHT,
     CAPTION_WIDTH_EM, caption_cues, estimated_caption_width_em, write_srt,
 )
+from soe_finishing import (
+    cut_filter, emphasise, fit_moment, plan_finish, punch_scale_filter, remap_words,
+    LOUDNESS_FILTER, FinishPlan,
+)
 from soe_core import (
     _run_tool_command, audio_profile, build_candidate_windows, capture_process_cancel_checker, check_process_cancelled, probe_media,
     report_process_progress, run_ffmpeg_command, scan_media_files, score_candidates, transcription_is_isolated,
@@ -969,6 +973,50 @@ def make_candidates(
     return candidates[:120]
 
 
+def fit_candidates_to_moments(
+    candidates: list[Candidate],
+    words: list[dict[str, Any]],
+    duration: float,
+    audio_profile: dict[str, Any] | None = None,
+) -> list[Candidate]:
+    """Shape each fixed scan window around its reaction before review.
+
+    The scan uses fixed-length windows to find reactions; a finished short
+    opens on the line that sets the reaction up and ends a breath after it.
+    Doing this before visual review means the reviewer judges the real cut.
+    """
+    fitted: list[Candidate] = []
+    for candidate in candidates:
+        check_process_cancelled()
+        markers = reaction_timeline_markers(words, candidate.start, candidate.end)
+        fit = fit_moment(candidate.start, candidate.end, words, markers, duration, audio_profile)
+        if not fit.changed:
+            fitted.append(candidate)
+            continue
+        transcript = " ".join(
+            str(word.get("word") or "").strip()
+            for word in words
+            if float(word.get("end", 0)) > fit.start and float(word.get("start", 0)) < fit.end
+        ).strip() or candidate.transcript
+        fitted.append(replace(
+            candidate,
+            start=fit.start,
+            end=fit.end,
+            transcript=transcript,
+            audio_score=score_audio_window(audio_profile or {}, fit.start, fit.end),
+            reason=f"{candidate.reason}; {fit.note}",
+        ))
+    # Overlapping scan windows often fit to the same moment; keep the best copy.
+    unique: list[Candidate] = []
+    for candidate in sorted(fitted, key=lambda item: item.heuristic_score, reverse=True):
+        if any(abs(candidate.start - kept.start) < 1.0 and abs(candidate.end - kept.end) < 1.0 for kept in unique):
+            continue
+        unique.append(candidate)
+    for number, candidate in enumerate(unique, 1):
+        candidate.index = number
+    return unique
+
+
 def build_candidate_visual_contact_sheet(
     video: Path,
     candidates: list[Candidate],
@@ -1536,7 +1584,10 @@ def ass_escape(text: str) -> str:
     return text.replace("\\", r"\\").replace("{", r"\{").replace("}", r"\}")
 
 
-def write_ass(words: list[dict[str, Any]], clip: Candidate, path: Path) -> None:
+def write_ass(
+    words: list[dict[str, Any]], clip: Candidate, path: Path,
+    emphasis: list[tuple[float, float]] | None = None,
+) -> None:
     header = f"""[Script Info]
 ScriptType: v4.00+
 PlayResX: 1080
@@ -1563,7 +1614,12 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
             end = min(finish, group[index + 1]["start"]) if index + 1 < len(group) else finish
             if ass_time(end) == ass_time(start) or end <= start:
                 continue
-            tokens = [ass_escape(row["word"]) for row in group]
+            tokens = [
+                emphasise(ass_escape(row["word"]))
+                if any(row["start"] < right and row["end"] > left for left, right in emphasis or [])
+                else ass_escape(row["word"])
+                for row in group
+            ]
             tokens[index] = r"{\c&H00D7FF&}" + tokens[index] + r"{\c}"
             lines.append(
                 f"Dialogue: 0,{ass_time(start)},{ass_time(end)},Default,,0,0,0,,"
@@ -1835,6 +1891,7 @@ def build_technical_qa_record(
     ass_path: Path,
     srt_path: Path,
     caption_probe_status: str | None = None,
+    expected_duration: float | None = None,
 ) -> dict[str, Any]:
     """Validate a rendered export and return a portable technical QA record."""
     if not output_path.is_file() or output_path.stat().st_size <= 0:
@@ -1859,7 +1916,7 @@ def build_technical_qa_record(
             f"Rendered clip is not the required 1080x1920 vertical format: {width}x{height}."
         )
 
-    requested_duration = max(0.1, clip.end - clip.start)
+    requested_duration = max(0.1, expected_duration if expected_duration else clip.end - clip.start)
     duration_delta = actual_duration - requested_duration
     duration_tolerance = max(1.25, requested_duration * 0.05)
     if actual_duration <= 0 or abs(duration_delta) > duration_tolerance:
@@ -1994,6 +2051,8 @@ def build_vertical_video_filter(
     burn_captions: bool = True,
     facecam_region: dict[str, Any] | None = None,
     *, creator_layout: str = "inset",
+    video_input: str = "[0:v]",
+    punch_filter: str = "null",
 ) -> str:
     """Build a vertical gameplay edit with a detected streamer-camera inset.
 
@@ -2004,7 +2063,7 @@ def build_vertical_video_filter(
     """
     base = (
         "[base]scale=1080:1920:force_original_aspect_ratio=increase:flags=lanczos,"
-        "crop=1080:1920,setsar=1[game]"
+        "crop=1080:1920,setsar=1," + punch_filter + "[game]"
     )
     if facecam_region:
         x = max(0, int(facecam_region.get("x", 0)))
@@ -2015,12 +2074,12 @@ def build_vertical_video_filter(
             # Fill two distinct panels with independently verified source media.
             # Anchor gameplay to the bottom to keep existing lower captions in view.
             composed = (
-                "[0:v]split=2[base][camraw];"
+                video_input + "split=2[base][camraw];"
                 f"[camraw]crop={width}:{height}:{x}:{y},"
                 "scale=1080:736:force_original_aspect_ratio=increase:flags=lanczos,"
                 "crop=1080:736,setsar=1[cam];"
                 "[base]scale=1080:1184:force_original_aspect_ratio=increase:flags=lanczos,"
-                "crop=1080:1184:(iw-ow)/2:ih-oh,setsar=1[game];"
+                "crop=1080:1184:(iw-ow)/2:ih-oh,setsar=1," + punch_filter + "[game];"
                 "[cam][game]vstack=inputs=2:shortest=1[composed]"
             )
         else:
@@ -2030,14 +2089,14 @@ def build_vertical_video_filter(
                 "drawbox=x=0:y=0:w=iw:h=ih:color=white@0.92:t=5[cam]"
             )
             composed = (
-                "[0:v]split=2[base][camraw];"
+                video_input + "split=2[base][camraw];"
                 + base + ";" + face
                 + ";[game][cam]overlay=x=main_w-overlay_w-32:y=120:shortest=1[composed]"
             )
     else:
         composed = (
-            "[0:v]scale=1080:1920:force_original_aspect_ratio=increase:flags=lanczos,"
-            "crop=1080:1920,setsar=1[composed]"
+            video_input + "scale=1080:1920:force_original_aspect_ratio=increase:flags=lanczos,"
+            "crop=1080:1920,setsar=1," + punch_filter + "[composed]"
         )
     if burn_captions:
         composed += f";[composed]subtitles={ass_name}:original_size=1080x1920[v]"
@@ -2071,7 +2130,20 @@ def export_clip(
     output_path = out_dir / f"SOE_clip_{index:02d}.mp4"
     if source_info is None:
         source_info = read_render_source_info(video)
-    has_caption_cues = bool(caption_cues(words, clip.start, clip.end))
+    # Automatic finishing: drop dead air, push in on the reaction, emphasise it.
+    markers = reaction_timeline_markers(words, clip.start, clip.end)
+    try:
+        plan = plan_finish(video, clip.start, clip.end, words, markers)
+    except InterruptedError:
+        raise
+    except Exception as finish_error:
+        print(f"Automatic finishing unavailable ({str(finish_error)[:160]}); exporting the plain cut.")
+        plan = FinishPlan([(0.0, round(clip.end - clip.start, 3))], None)
+    if plan.has_cuts:
+        print(f"Removed {clip.end - clip.start - plan.length:.1f}s of dead air.")
+    words = remap_words(words, clip.start, plan.pieces)
+    output_clip = replace(clip, end=clip.start + plan.length)
+    has_caption_cues = bool(caption_cues(words, output_clip.start, output_clip.end))
     probe_result = (
         source_has_burned_in_captions(video, clip, out_dir, source_info=source_info)
         if has_caption_cues else None
@@ -2088,18 +2160,12 @@ def export_clip(
     elif has_caption_cues and source_captions is None:
         print("Source captions could not be ruled out. Keeping one optional SRT, without burning a second layer.")
     if burn_captions:
-        write_ass(words, clip, ass_path)
+        write_ass(words, output_clip, ass_path, plan.emphasis)
     srt_path = out_dir / f"clip_{index:02d}.srt"
     if keep_sidecar:
-        write_srt(words, clip.start, clip.end, srt_path)
+        write_srt(words, output_clip.start, output_clip.end, srt_path)
 
     creator_layout = configured_creator_layout() if facecam_region else "inset"
-    filter_complex = build_vertical_video_filter(
-        ass_name, burn_captions=burn_captions, facecam_region=facecam_region, creator_layout=creator_layout,
-    )
-    clip_duration = max(0.1, clip.end - clip.start)
-    music_mode = configured_music_mode()
-    music_volume = configured_music_volume()
     if source_info is not None:
         source_has_audio = source_info.has_audio
     else:
@@ -2109,6 +2175,13 @@ def export_clip(
             raise
         except Exception:
             source_has_audio = False
+    filter_complex = cut_filter(plan.pieces, source_has_audio) + ";" + build_vertical_video_filter(
+        ass_name, burn_captions=burn_captions, facecam_region=facecam_region, creator_layout=creator_layout,
+        video_input="[cv]", punch_filter=punch_scale_filter(plan.peak_output_seconds),
+    )
+    clip_duration = max(0.1, plan.length)
+    music_mode = configured_music_mode()
+    music_volume = configured_music_volume()
     music_track, music_style, music_source = resolve_music_bed(
         clip_duration, out_dir, clip.style_tags, clip.transcript, music_mode
     )
@@ -2125,25 +2198,28 @@ def export_clip(
         )
     fps = source_info.fps if source_info is not None else Fraction(30)
     audio_map = "0:a:0?"
+    if source_has_audio and not music_track:
+        filter_complex += ";[ca]" + LOUDNESS_FILTER + "[aout]"
+        audio_map = "[aout]"
     inputs = ["ffmpeg", "-y", "-ss", f"{clip.start:.3f}", "-i", str(video)]
     if music_track:
         fade_length = min(1.0, clip_duration / 2)
         fade_out_start = max(0.0, clip_duration - fade_length)
         if source_has_audio:
             audio_filter = (
-                "[0:a]volume=0.90,asplit=2[game][game_sc];"
+                "[ca]volume=0.90,asplit=2[game][game_sc];"
                 f"[1:a]volume={music_volume:.3f},afade=t=in:st=0:d=0.8,"
                 f"afade=t=out:st={fade_out_start:.3f}:d={fade_length:.3f}[music];"
                 "[music][game_sc]sidechaincompress=threshold=0.025:ratio=4:"
                 "attack=20:release=320:makeup=1[ducked_music];"
                 "[game][ducked_music]amix=inputs=2:duration=first:dropout_transition=1,"
-                "alimiter=limit=0.95[aout]"
+                + LOUDNESS_FILTER + ",alimiter=limit=0.95[aout]"
             )
         else:
             audio_filter = (
                 f"[1:a]volume={music_volume:.3f},afade=t=in:st=0:d=0.8,"
                 f"afade=t=out:st={fade_out_start:.3f}:d={fade_length:.3f},"
-                "alimiter=limit=0.95[aout]"
+                + LOUDNESS_FILTER + ",alimiter=limit=0.95[aout]"
             )
         filter_complex = filter_complex + ";" + audio_filter
         audio_map = "[aout]"
@@ -2195,6 +2271,7 @@ def export_clip(
         ass_path=ass_path,
         srt_path=srt_path,
         caption_probe_status=caption_probe_status,
+        expected_duration=clip_duration,
     )
     edit_recipe = {
         "version": 2,
@@ -2212,6 +2289,7 @@ def export_clip(
                        else "gameplay_with_facecam_inset" if facecam_region else "gameplay_center_crop"),
         },
         "reaction_context": reaction_context or {},
+        "finishing": plan.recipe(clip.end - clip.start),
         "video_layers": 2 if facecam_region else 1,
         "blurred_background": False,
         "captions": {
@@ -2846,6 +2924,7 @@ def process_video(video: Path, clip_seconds: int = DEFAULT_CLIP_SECONDS,
                 "SOE could not locate likely highlight moments in this source. "
                 "No transcript hook, audio event, or scene-based candidate was strong enough."
             )
+        candidates = fit_candidates_to_moments(candidates, words, duration, audio_profile)
         candidates = finish_candidates_on_sentences(candidates, words, scene_times, audio_profile)
         print(f"Found {len(candidates)} candidate moments. Building visual storyboards...")
         check_process_cancelled()
