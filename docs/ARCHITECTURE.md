@@ -7,6 +7,7 @@
 | `src/soe_twitch_auto_ingest.py` | Local HTTP dashboard backend, source discovery, downloads, processing orchestration, status and output APIs. |
 | `src/soe_clip_factory.py` | Transcription, candidate generation, ranking, clip selection, rendering, output manifests. |
 | `src/soe_finishing.py` | Automatic finishing: fits each window to its reaction moment, removes wordless silent gaps, pushes in once on the peak, emphasises reaction words in captions and normalises loudness to -14 LUFS. |
+| `src/soe_setup.py` | First-launch one-click setup: after the user confirms in SOE, installs Ollama from its official site (signature-checked, no admin), the local vision model sized to the machine's memory and GPU, and the Whisper speech model. |
 | `src/soe_autopilot.py` | Optional Autopilot: approves and sends finished clips from the creator's own footage or cleared channels; everything else waits for review. |
 | `src/soe_ai_text.py` | Local Ollama titles, captions and hashtags, grounded in the transcript and checked before use; falls back to template metadata. |
 | `src/soe_learning.py` | Local GTA creator-review profile and bounded preference adjustments. |

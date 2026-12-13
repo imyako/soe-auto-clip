@@ -2995,6 +2995,10 @@ class Handler(BaseHTTPRequestHandler):
             chart = get_chart(country=country, period=period, force=force)
             self.send_json(200, chart)
             return
+        if parsed.path == "/api/setup":
+            import soe_setup
+            self.send_json(200, soe_setup.plan(sys.modules[__name__]))
+            return
         if parsed.path == "/api/visual-ai/setup":
             state = visual_ai_setup_snapshot()
             self.send_json(200, {"setup": state, "visual_ai": inspect_visual_ai()})
@@ -3035,7 +3039,7 @@ class Handler(BaseHTTPRequestHandler):
                 "core": engine_status(),
                 "first_run_note": (
                     "SOE is self-contained. Deno is bundled for current YouTube challenge solving. "
-                    "The Whisper speech model downloads automatically when the first clip is edited. "
+                    "First launch offers one-click setup of Ollama and the speech and vision models. "
                     "Creator-reaction visual verification requires the local Ollama vision model shown above."
                 ),
             })
@@ -3175,6 +3179,21 @@ class Handler(BaseHTTPRequestHandler):
             self.send_json(400, {"error": str(exc)})
             return
         path = urllib.parse.urlparse(self.path).path
+        if path == "/api/setup":
+            import soe_setup
+            if not self.cache_request_is_local():
+                self.send_json(403, {"error": "Run setup from the SOE window."})
+                return
+            if data.get("dismiss") is True:
+                soe_setup.dismiss()
+                self.send_json(200, {"ok": True})
+                return
+            if data.get("confirm") is not True:
+                self.send_json(400, {"error": "Setup downloads only after you press Set up everything."})
+                return
+            soe_setup.start(sys.modules[__name__])
+            self.send_json(202, {"ok": True, "run": soe_setup.snapshot()})
+            return
         if path == "/api/visual-ai/setup":
             state = visual_ai_setup_snapshot()
             if inspect_visual_ai().get("ready"):
