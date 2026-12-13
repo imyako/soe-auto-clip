@@ -6,6 +6,7 @@
 | --- | --- |
 | `src/soe_twitch_auto_ingest.py` | Local HTTP dashboard backend, source discovery, downloads, processing orchestration, status and output APIs. |
 | `src/soe_clip_factory.py` | Transcription, candidate generation, ranking, clip selection, rendering, output manifests. |
+| `src/soe_finishing.py` | Automatic finishing: fits each window to its reaction moment, removes wordless silent gaps, pushes in once on the peak, emphasises reaction words in captions and normalises loudness to -14 LUFS. |
 | `src/soe_autopilot.py` | Optional Autopilot: approves and sends finished clips from the creator's own footage or cleared channels; everything else waits for review. |
 | `src/soe_ai_text.py` | Local Ollama titles, captions and hashtags, grounded in the transcript and checked before use; falls back to template metadata. |
 | `src/soe_learning.py` | Local GTA creator-review profile and bounded preference adjustments. |
@@ -41,6 +42,7 @@
 4. A bounded number of new sources are downloaded.
 5. The editor analyzes audio, transcript, and scene information to create candidate moments.
 6. Candidate ranking applies the base editorial rubric, creator preferences, and eligible GTA audience-performance adjustments.
+6b. Before visual review, each fixed scan window is fitted to its moment: it opens on the line that sets up the strongest reaction and ends a breath after the reaction lands (8 to 35 seconds).
 7. The editor selects non-overlapping candidates and renders vertical outputs with original instrumental music by default. Local music mode falls back to an original bed when no licensed local files are present.
 8. Rust SOE Core (or the Python FFprobe fallback) validates each finished MP4 and writes render/audio diagnostics.
 9. Finished clips are queued for automatic, authorized upload when the selected music workflow permits it; new uploads default to Private.
