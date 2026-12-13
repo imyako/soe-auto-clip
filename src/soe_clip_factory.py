@@ -22,7 +22,10 @@ from urllib.parse import urlsplit
 
 OLLAMA_URL = os.environ.get("SOE_OLLAMA_URL", "http://localhost:11434/api/generate")
 OLLAMA_MODEL = os.environ.get("SOE_OLLAMA_MODEL", "qwen3.5:9b")
-WHISPER_MODEL = "small"
+WHISPER_MODEL = os.environ.get("SOE_WHISPER_MODEL", "small")
+# On an NVIDIA GPU the much more accurate large-v3-turbo model runs about as
+# fast as "small" does on CPU, so SOE uses it there (needs ~6 GB of VRAM).
+WHISPER_GPU_MODEL = os.environ.get("SOE_WHISPER_GPU_MODEL", "large-v3-turbo")
 # Retain at most one warmed model per editor thread; Scan and Live do not share it.
 _WHISPER_CACHE = threading.local()
 DEFAULT_CLIP_SECONDS = 45
@@ -421,11 +424,12 @@ def score_audio_window(profile: dict[str, Any], start: float, end: float) -> flo
 def _whisper_for_worker(factory, device: str, compute_type: str):
     # Keyed warm reuse adapts OpenShorts' WhisperModel cache. A separate
     # thread-local slot keeps Live Monitor and the scan worker independent.
-    key = (factory, WHISPER_MODEL, device, compute_type)
+    name = WHISPER_GPU_MODEL if device == "cuda" else WHISPER_MODEL
+    key = (factory, name, device, compute_type)
     if getattr(_WHISPER_CACHE, "key", None) == key:
         return _WHISPER_CACHE.model
-    print(f"Loading Faster-Whisper '{WHISPER_MODEL}' ({device} {compute_type}). The first run downloads the model.")
-    model = factory(WHISPER_MODEL, device=device, compute_type=compute_type)
+    print(f"Loading Faster-Whisper '{name}' ({device} {compute_type}). The first run downloads the model.")
+    model = factory(name, device=device, compute_type=compute_type)
     _WHISPER_CACHE.key = key
     _WHISPER_CACHE.model = model
     return model
@@ -1112,6 +1116,20 @@ def visual_candidate_is_acceptable(candidate: Candidate) -> bool:
         and candidate.visual_confidence >= 0.70
         and bool(candidate.visual_reason.strip())
     )
+
+
+SOFTWARE_VIDEO_ENCODER = ("-c:v", "libx264", "-preset", "veryfast", "-crf", "20")
+
+
+def hardware_video_encoder(platform: str | None = None) -> tuple[str, ...]:
+    """Pick the GPU encoder for this OS; x264 remains the fallback on failure.
+
+    Apple Silicon uses VideoToolbox instead of first trying NVIDIA NVENC,
+    which never exists on a Mac and cost a failed render per clip.
+    """
+    if (platform or sys.platform) == "darwin":
+        return ("-c:v", "h264_videotoolbox", "-b:v", "10M", "-maxrate", "14M", "-bufsize", "20M")
+    return ("-c:v", "h264_nvenc", "-preset", "p5", "-cq", "21")
 
 
 def _post_ollama_request(body: bytes, *, retry_timeout: float | None = None) -> dict[str, Any]:
@@ -1832,6 +1850,7 @@ def export_clip(
     # New full-frame vertical treatment: no blurred duplicate and no inset
     # landscape panel. Keep source-burned captions untouched; otherwise burn
     # SOE's timed captions inside the platform-safe area.
+    video_encoder = hardware_video_encoder()
     filter_complex = build_vertical_video_filter(
         ass_name,
         burn_captions=not source_captions,
@@ -1886,7 +1905,7 @@ def export_clip(
             "-t", f"{clip_duration:.3f}",
             "-filter_complex", filter_complex,
             "-map", "[v]", "-map", audio_map,
-            "-c:v", "h264_nvenc", "-preset", "p5", "-cq", "21",
+            *video_encoder,
             "-c:a", "aac", "-b:a", "192k",
             "-movflags", "+faststart", str(output_path)
         ]
@@ -1896,25 +1915,22 @@ def export_clip(
             "-t", f"{clip_duration:.3f}",
             "-filter_complex", filter_complex,
             "-map", "[v]", "-map", "0:a?",
-            "-c:v", "h264_nvenc", "-preset", "p5", "-cq", "21",
+            *video_encoder,
             "-c:a", "aac", "-b:a", "192k",
             "-movflags", "+faststart", str(output_path)
         ]
-    encoder_used = "h264_nvenc"
+    encoder_used = video_encoder[1]
     try:
         run_checked(cmd, cwd=out_dir)
     except subprocess.CalledProcessError as exc:
         # Fallback is useful if NVENC is present in FFmpeg but not usable on this
         # particular driver/runtime. Keep the failure details out of the user's way.
         error = (exc.stderr or "")[-1200:]
-        print("NVENC render failed; retrying this clip with x264...")
+        print(f"{encoder_used} render failed; retrying this clip with x264...")
         if error:
             print(error)
-        fallback = cmd.copy()
-        encoder_index = fallback.index("h264_nvenc")
-        fallback[encoder_index] = "libx264"
-        fallback[fallback.index("p5")] = "veryfast"
-        fallback[fallback.index("21")] = "20"
+        start = cmd.index("-c:v")
+        fallback = cmd[:start] + list(SOFTWARE_VIDEO_ENCODER) + cmd[start + len(video_encoder):]
         run_checked(fallback, cwd=out_dir)
         encoder_used = "libx264"
     # Validate the output after rendering, not just the FFmpeg exit code.

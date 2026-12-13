@@ -287,6 +287,17 @@ def publish_review_complete(item: dict[str, Any]) -> bool:
     return True
 
 
+def _save_posted_url(job: Path, item: dict, url) -> None:
+    """Keep the live link on the job so the Library can show it after upload."""
+    if not isinstance(url, str) or not url:
+        return
+    item["posted_url"] = url
+    try:
+        job.write_text(json.dumps(item, indent=2, ensure_ascii=False), encoding="utf-8")
+    except (OSError, TypeError, ValueError):
+        pass
+
+
 def upload_queue_worker(status_callback=None, connect_event=None) -> None:
     """Continuously upload SOE-created queue jobs after user OAuth authorization."""
     def report(message: str) -> None:
@@ -396,6 +407,7 @@ def upload_queue_worker(status_callback=None, connect_event=None) -> None:
                 privacy = current_settings["privacy"]
                 url = upload_one(service, item, privacy)
                 _record_upload_mapping(item, url)
+                _save_posted_url(job, item, url)
                 job.rename(job.with_suffix(".uploaded.json"))
                 report(f"Uploaded {str(item.get('title') or job.stem)[:80]} ({privacy}): {url}")
             except Exception as exc:
@@ -434,6 +446,7 @@ def main() -> int:
                 item = json.loads(job.read_text(encoding="utf-8"))
                 url = upload_one(service, item, args.privacy)
                 _record_upload_mapping(item, url)
+                _save_posted_url(job, item, url)
                 job.rename(job.with_suffix(".uploaded.json"))
                 print(f"Uploaded: {url}")
             except Exception as exc:

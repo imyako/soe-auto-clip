@@ -1751,7 +1751,8 @@ def enqueue_processed_outputs(platform: str, external_id: str, source_url: str,
                 clip_duration = max(0.0, float(record.get("end", 0)) - float(record.get("start", 0)))
             except (TypeError, ValueError):
                 clip_duration = None
-            from soe_growth import build_publish_package
+            from soe_ai_text import write_clip_copy
+            from soe_growth import apply_ai_copy, build_publish_package
             package = build_publish_package(
                 source_title=original_title,
                 transcript=str(record.get("transcript") or ""),
@@ -1762,6 +1763,11 @@ def enqueue_processed_outputs(platform: str, external_id: str, source_url: str,
                 clip_duration=clip_duration,
                 platform="YouTube",
             )
+            package = apply_ai_copy(package, write_clip_copy(
+                transcript=str(record.get("transcript") or ""),
+                source_title=original_title,
+                style_tags=record.get("style_tags") if isinstance(record.get("style_tags"), list) else [],
+            ))
             caption_file = str(record.get("captions_file") or "")
             if caption_file and not Path(caption_file).is_file():
                 caption_file = ""
@@ -2805,7 +2811,20 @@ class Handler(BaseHTTPRequestHandler):
                         continue
                     if not isinstance(item, dict):
                         continue
+                    review_ready = (not item.get("rights_review_required") or item.get("rights_confirmed") is True) and (not item.get("editorial_review_required") or item.get("approved_for_publish") is True)
+                    upload_post_state = item.get("upload_post") if isinstance(item.get("upload_post"), dict) else {}
+                    if job.name.endswith(".uploaded.json") or upload_post_state.get("status") == "completed":
+                        pipeline_status = "posted"
+                    elif job.name.endswith(".failed.json") or upload_post_state.get("status") == "failed":
+                        pipeline_status = "failed"
+                    elif upload_post_state.get("status") in {"submitting", "submitted", "scheduled", "uncertain"}:
+                        pipeline_status = "posting"
+                    else:
+                        pipeline_status = "ready" if review_ready else "needs review"
                     jobs.append({
+                        "pipeline_status": pipeline_status,
+                        "posted_url": str(item.get("posted_url") or ""),
+                        "autopilot": item.get("autopilot") if isinstance(item.get("autopilot"), dict) else {},
                         "job_id": job.stem, "clip_id": str(item.get("clip_id") or ""),
                         "title": str(item.get("title") or job.stem),
                         "rights_review_required": bool(item.get("rights_review_required")),
