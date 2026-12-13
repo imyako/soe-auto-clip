@@ -46,5 +46,18 @@ class EncoderTests(unittest.TestCase):
         self.assertEqual(hardware_video_encoder("win32")[1], "h264_nvenc")
 
 
+
+
+class VideoToolboxEncodeArgsTests(unittest.TestCase):
+    def test_videotoolbox_uses_bitrate_not_nvenc_or_x264_flags(self) -> None:
+        from fractions import Fraction
+        from soe_clip_factory import social_encode_args
+        args = social_encode_args(Fraction(30), "h264_videotoolbox")
+        self.assertIn("h264_videotoolbox", args)
+        self.assertIn("-b:v", args)
+        self.assertNotIn("-cq", args)
+        self.assertNotIn("-crf", args)
+
+
 if __name__ == "__main__":
     unittest.main()

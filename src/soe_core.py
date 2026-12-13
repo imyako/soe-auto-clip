@@ -319,7 +319,9 @@ def probe_media(path: str | Path) -> dict[str, Any]:
                 [str(executable), "probe-media", str(media_path)], timeout=30
             )
             details = json.loads(result.stdout)
-            if isinstance(details, dict) and isinstance(details.get("streams"), list):
+            # Older local engine binaries lack the extended export QA fields.
+            if (isinstance(details, dict) and isinstance(details.get("streams"), list)
+                    and isinstance(details.get("format"), dict) and details["format"].get("format_name")):
                 return details
         except InterruptedError:
             raise
@@ -330,7 +332,7 @@ def probe_media(path: str | Path) -> dict[str, Any]:
         result = _run_tool_command(
             [
                 "ffprobe", "-v", "error", "-show_entries",
-                "format=duration:stream=codec_type,codec_name,width,height,sample_rate,channels",
+                "format=duration,format_name:stream=codec_type,codec_name,width,height,sample_rate,channels,profile,pix_fmt,sample_aspect_ratio,field_order,r_frame_rate,avg_frame_rate,bit_rate",
                 "-of", "json", str(media_path),
             ],
             timeout=30,
