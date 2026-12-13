@@ -26,3 +26,14 @@ inbox/
 upload_queue/
 *.part
 *.ytdl
+
+# Local desktop packaging and Rust build outputs.
+/build/
+/dist/
+/SOE.spec
+/SOE-Updater.spec
+/rust/soe-core/target/
+
+# Operating-system folder metadata.
+.DS_Store
+Thumbs.db

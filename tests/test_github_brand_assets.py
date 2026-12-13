@@ -17,6 +17,7 @@ class GitHubBrandAssetsTests(unittest.TestCase):
             "soe-studio-preview.svg",
             "soe-workflow.svg",
             "soe-features.svg",
+            "soe-github-banner.svg",
         ):
             with self.subTest(name=name):
                 root = ET.parse(ASSETS / name).getroot()
@@ -25,12 +26,11 @@ class GitHubBrandAssetsTests(unittest.TestCase):
 
     def test_readme_uses_only_static_assets(self) -> None:
         readme = (ROOT / "README.md").read_text(encoding="utf-8")
-        self.assertIn("# SOE — Stream Optimization Engine", readme)
-        self.assertIn("assets/soe-mark.svg", readme)
+        self.assertIn("# SOE: Stream Optimization Engine", readme)
+        self.assertIn("assets/soe-github-banner.svg", readme)
         self.assertIn("https://github.com/imyako/soe-auto-clip/releases/latest", readme)
-        self.assertIn("docs/PREVIEW_BUILD.md", readme)
+        self.assertIn("[Browse Preview builds](https://github.com/imyako/soe-auto-clip/releases?q=soe-preview-&expanded=true)", readme)
         self.assertNotIn("img.shields.io", readme)
-        self.assertIn("assets/soe-studio-preview.svg", readme)
         self.assertNotIn(".gif", readme.lower())
         self.assertNotIn("animated", readme.lower())
 

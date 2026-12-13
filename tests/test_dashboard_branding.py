@@ -28,7 +28,7 @@ class DashboardBrandingTests(unittest.TestCase):
         self.assertNotIn("BY YAKO", html)
         self.assertIn("A YaKo product", html)
         readme = (ROOT / "README.md").read_text(encoding="utf-8")
-        self.assertIn("**A YaKo product**", readme)
+        self.assertIn("**A YaKo product.**", readme)
         self.assertNotIn("Made by YaKo", readme)
         self.assertNotIn("SOE by YaKo", readme)
         self.assertGreater(html.index('id="soe-graphite-overrides"'), html.index('id="soe-static-brand-system"'))
@@ -56,7 +56,7 @@ class DashboardBrandingTests(unittest.TestCase):
     def test_readme_uses_only_existing_static_brand_assets(self) -> None:
         readme = (ROOT / "README.md").read_text(encoding="utf-8")
         referenced = re.findall(r'src="(assets/[^"]+\.svg)"', readme)
-        self.assertEqual(referenced, ["assets/soe-mark.svg", "assets/soe-studio-preview.svg"])
+        self.assertEqual(referenced, ["assets/soe-github-banner.svg"])
         for relative in referenced:
             asset = ROOT / relative
             self.assertTrue(asset.is_file(), f"Missing README artwork: {relative}")

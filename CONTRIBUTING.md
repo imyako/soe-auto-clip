@@ -2,6 +2,23 @@
 
 Thanks for helping build SOE. Keep changes focused, testable, and easy to review.
 
+## Where changes belong
+
+| Path | Keep here |
+| --- | --- |
+| [`src/`](src/) | Desktop launcher, discovery, editing, review, and publishing code. |
+| [`assets/`](assets/) | Dashboard UI and static artwork. [`soe-mark.svg`](assets/soe-mark.svg) is the logo source used to generate app icons. |
+| [`rust/soe-core/`](rust/soe-core/) | Rust media helper and its Cargo manifest. |
+| [`scripts/`](scripts/) and [`installer/`](installer/) | Icon generation, package smoke checks, and the Windows installer recipe. |
+| [`docs/`](docs/) and [`skills/`](skills/) | User and development guides, architecture and branding notes, and editorial playbooks. |
+| [`tests/`](tests/) | Regression tests close to the behavior they verify. |
+| [`.github/`](.github/) | CI, release workflow definitions, and issue and PR templates. |
+
+Keep the root for entry-point documents and project configuration. Commit the
+editable source or build recipe, not generated icons, installers, logs, or
+local media. Put finished downloadable installers in GitHub Releases. Verify
+packaging references and both platform builds before moving a bundled file.
+
 ## Branch and pull-request workflow
 
 1. Start from the latest `main`.
@@ -18,7 +35,7 @@ Thanks for helping build SOE. Keep changes focused, testable, and easy to review
 - Do not push feature work or bug fixes directly to `main`; every bug fix goes through a PR.
 - Do not rewrite or force-push the shared `main` history.
 - Keep one PR focused on one user-visible outcome.
-- Release builds must not delete older releases or tags. Older installers are rollback artifacts.
+- Preserve stable releases and source tags as rollback targets. After a replacement Preview passes startup checks and both installer downloads are verified, retire only the superseded public Preview release entries. Do not delete their tags, alter Latest, or change an installed app or its data.
 - Do not publish a release until the relevant CI and packaging jobs pass.
 
 ## Quality bar
