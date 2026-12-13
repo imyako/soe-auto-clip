@@ -26,6 +26,7 @@ from soe_automation import (
 )
 
 from soe_paths import CLIPS_ROOT, ROOT, SOURCE_ROOT, TOOLS_ROOT
+from soe_autopilot import apply_autopilot, load_autopilot_settings, save_autopilot_settings
 from soe_core import configure_process_control, engine_status, scan_media_files
 from soe_live_stream import LiveStreamError, LiveTwitchSession, normalize_twitch_channel
 REVIEW_DIR = ROOT / "review_data"
@@ -63,6 +64,7 @@ YOUTUBE_CONNECT_REQUEST = threading.Event()
 YOUTUBE_CLIENT_FILE = ROOT / "youtube_client_secret.json"
 YOUTUBE_TOKEN_FILE = REVIEW_DIR / "youtube_token.json"
 AUTOMATION_SETTINGS_FILE = REVIEW_DIR / "automation_settings.json"
+AUTOPILOT_SETTINGS_FILE = REVIEW_DIR / "autopilot_settings.json"
 UPDATE_SETTINGS_FILE = REVIEW_DIR / "update_settings.json"
 AUTO_SCAN_WAKE = threading.Event()
 LIVE_SESSION: LiveTwitchSession | None = None
@@ -1274,6 +1276,8 @@ def enqueue_processed_outputs(platform: str, external_id: str, source_url: str,
         return 0
     UPLOAD_QUEUE_DIR.mkdir(parents=True, exist_ok=True)
     queued = 0
+    autopilot_settings = load_autopilot_settings(AUTOPILOT_SETTINGS_FILE)
+    autopilot_jobs: list[Path] = []
     for manifest in clips_root.rglob("selected_clips.json"):
         try:
             records = json.loads(manifest.read_text(encoding="utf-8"))
@@ -1344,13 +1348,47 @@ def enqueue_processed_outputs(platform: str, external_id: str, source_url: str,
                 "approved_for_publish": False,
                 "_attempts": 0
             }
+            if apply_autopilot(payload, autopilot_settings):
+                autopilot_jobs.append(job)
             temp = job.with_suffix(".tmp")
             temp.write_text(json.dumps(payload, indent=2, ensure_ascii=False), encoding="utf-8")
             temp.replace(job)
             queued += 1
     if queued:
-        set_state(youtube_upload_status=f"Queued {queued} finished clip(s) for YouTube auto-upload.")
+        held = queued - len(autopilot_jobs)
+        message = f"Queued {queued} finished clip(s) for publishing."
+        if autopilot_jobs:
+            message += f" Autopilot cleared {len(autopilot_jobs)} to post"
+            message += f"; {held} wait for your review." if held else "."
+        set_state(youtube_upload_status=message)
+    if autopilot_jobs:
+        send_autopilot_jobs_to_upload_post(autopilot_jobs)
     return queued
+
+
+def send_autopilot_jobs_to_upload_post(jobs: list[Path]) -> int:
+    """Hand Autopilot-cleared clips to Upload-Post when it is the connected publisher.
+
+    When Upload-Post is not set up, the native YouTube worker picks the cleared
+    jobs up on its own, so nothing is sent twice.
+    """
+    try:
+        from soe_upload_post import get_api_key, load_settings, start_queue_item
+        settings = load_settings()
+        if not (settings["enabled"] and settings["profile"] and get_api_key()):
+            return 0
+    except Exception:
+        return 0
+    started = 0
+    for job in jobs:
+        try:
+            if start_queue_item(job):
+                started += 1
+        except Exception as exc:
+            set_state(youtube_upload_status=f"Autopilot could not send a clip to Upload-Post: {str(exc)[:200]}")
+    if started:
+        set_state(youtube_upload_status=f"Autopilot sent {started} clip(s) to your Upload-Post platforms.")
+    return started
 
 
 def youtube_analytics_worker_main() -> None:
@@ -1972,6 +2010,9 @@ class Handler(BaseHTTPRequestHandler):
                 "next_scan_at": next_run,
             })
             return
+        if parsed.path == "/api/autopilot":
+            self.send_json(200, load_autopilot_settings(AUTOPILOT_SETTINGS_FILE))
+            return
         if parsed.path == "/api/upload-post/settings":
             try:
                 from soe_upload_post import load_settings
@@ -2406,6 +2447,19 @@ class Handler(BaseHTTPRequestHandler):
                     "Automatic scouting paused. You can still start a scan manually."
                 ),
             )
+            self.send_json(200, {"ok": True, **settings})
+            return
+        if path == "/api/autopilot":
+            try:
+                settings = save_autopilot_settings(AUTOPILOT_SETTINGS_FILE, data)
+            except ValueError as exc:
+                self.send_json(400, {"error": str(exc)})
+                return
+            set_state(message=(
+                "Autopilot is on. Cleared clips post automatically; others wait for your review."
+                if settings["enabled"] else
+                "Autopilot is off. Every clip waits for your review before posting."
+            ))
             self.send_json(200, {"ok": True, **settings})
             return
         if path == "/api/diagnostics/youtube":
