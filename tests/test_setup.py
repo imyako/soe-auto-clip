@@ -67,9 +67,15 @@ class DownloadSafetyTests(unittest.TestCase):
 class FakeIngest:
     DEFAULT_VISUAL_AI_MODEL = "qwen3.5:9b"
 
-    def __init__(self, installed=False, ready=False):
+    def __init__(self, installed=False, ready=False, models=None):
         self.installed, self.ready, self.pulled = installed, ready, []
+        self.models = list(models if models is not None else (["qwen3.5:9b"] if ready else []))
         self.state = {}
+
+    def ollama_api_tags(self, timeout=2.0):
+        if not self.installed:
+            raise OSError("not running")
+        return {"models": [{"name": name} for name in self.models]}
 
     def inspect_visual_ai(self, timeout=2.0):
         return {"ready": self.ready, "server_ready": self.installed}
@@ -124,6 +130,24 @@ class RunSetupTests(unittest.TestCase):
             soe_setup.run_setup(ingest)
         install.assert_not_called()
         self.assertEqual(ingest.pulled, [("qwen3.5:9b", True)])
+
+    def test_reuses_any_model_already_downloaded(self):
+        ingest = FakeIngest(installed=True, models=["llama3:8b", "qwen3.5:4b"])
+        with mock.patch.object(soe_setup, "machine_profile", return_value={"memory_gb": 32, "nvidia_gb": 12}), \
+                mock.patch.object(soe_setup, "install_ollama") as install:
+            soe_setup.run_setup(ingest)
+            result = soe_setup.plan(ingest)
+        install.assert_not_called()
+        self.assertEqual(ingest.pulled, [("qwen3.5:4b", True)])  # verify only; already installed
+        self.assertEqual(soe_setup.load_choice()["vision"], "qwen3.5:4b")
+        self.assertTrue(result["steps"][1]["ready"])
+
+    def test_skips_speech_model_already_downloaded(self):
+        ingest = FakeIngest(installed=True, ready=True)
+        with mock.patch.object(soe_setup, "speech_model_ready", return_value=True):
+            soe_setup.run_setup(ingest)
+            self.assertFalse(soe_setup.plan(ingest)["needed"])
+        soe_setup.fetch_speech_model.assert_not_called()
 
     def test_failed_install_reports_error(self):
         ingest = FakeIngest(installed=False)

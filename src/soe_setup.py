@@ -258,6 +258,21 @@ def fetch_speech_model(name: str) -> None:
 
 # --------------------------------------------------------------------------- status and run
 
+def installed_vision_model(ingest: Any) -> str | None:
+    """A SOE vision model already pulled into a running Ollama, best first."""
+    try:
+        names = {str(item.get("name") or item.get("model") or "").strip().casefold()
+                 for item in ingest.ollama_api_tags(timeout=1.5).get("models") or [] if isinstance(item, dict)}
+    except Exception:
+        return None
+    current = str(ingest.DEFAULT_VISUAL_AI_MODEL)
+    for name in (current, VISION_LARGE, VISION_SMALL):
+        if name.casefold() in names:
+            return name
+    return None
+
+
+
 def _set(**updates: Any) -> None:
     with STATE_LOCK:
         STATE.update(updates)
@@ -273,14 +288,14 @@ def plan(ingest: Any) -> dict[str, Any]:
     profile = machine_profile()
     models = choose_models(profile)
     visual = ingest.inspect_visual_ai(timeout=1.5)
-    if visual.get("ready"):
-        models["vision"] = ingest.DEFAULT_VISUAL_AI_MODEL  # keep a model that already works
+    existing = installed_vision_model(ingest) if visual.get("server_ready") else None
+    if existing:
+        models["vision"] = existing  # reuse a model that is already downloaded
     ollama_installed = bool(visual.get("server_ready") or ingest.ollama_binary_path())
     speech = [SPEECH_CPU] + ([models["speech"]] if models["speech"] != SPEECH_CPU else [])
     steps = [
         {"id": "ollama", "label": "Local AI engine (Ollama)", "ready": ollama_installed},
-        {"id": "vision", "label": f"Vision model {models['vision']}",
-         "ready": bool(visual.get("ready"))},
+        {"id": "vision", "label": f"Vision model {models['vision']}", "ready": bool(existing)},
         {"id": "speech", "label": "Speech model (" + ", ".join(speech) + ")",
          "ready": all(speech_model_ready(name) for name in speech)},
     ]
@@ -304,10 +319,6 @@ def dismiss() -> None:
 def run_setup(ingest: Any) -> None:
     try:
         models = choose_models(machine_profile())
-        if ingest.inspect_visual_ai(timeout=1.5).get("ready"):
-            models["vision"] = ingest.DEFAULT_VISUAL_AI_MODEL  # keep a model that already works
-        save_choice(models)
-        activate_vision_model(models["vision"], ingest)
 
         if not (ingest.inspect_visual_ai(timeout=1.5).get("server_ready") or ingest.ollama_binary_path()):
             _set(step="ollama", progress=0, message="Downloading Ollama from ollama.com…")
@@ -319,6 +330,15 @@ def run_setup(ingest: Any) -> None:
             if not ingest.ollama_binary_path():
                 raise RuntimeError("Ollama installed but SOE could not find it yet. Restart SOE and run setup again.")
 
+        # Start the installed Ollama (downloads nothing), then reuse any model it already has.
+        _set(step="vision", progress=0, message="Checking the models Ollama already has…")
+        if not ingest.inspect_visual_ai(timeout=1.5).get("server_ready"):
+            ingest.run_visual_ai_setup(allow_download=False)
+        existing = installed_vision_model(ingest)
+        if existing:
+            models["vision"] = existing
+        save_choice(models)
+        activate_vision_model(models["vision"], ingest)
         _set(step="vision", progress=0, message=f"Getting the {models['vision']} vision model ready…")
         ingest.set_visual_ai_setup_state(model=models["vision"])
         ingest.run_visual_ai_setup(allow_download=True)
