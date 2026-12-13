@@ -87,13 +87,22 @@ class DeadAirTests(unittest.TestCase):
     def test_protected_reaction_is_never_cut(self):
         words = words_from([(0.5, "hello there friend"), (5.0, "back again now")])
         pieces = finishing.keep_segments(0.0, 8.0, words, [(1.4, 4.9)], protect=[(3.0, 4.0)])
-        self.assertEqual(pieces, [(0.0, 8.0)])
+        self.assertTrue(any(left <= 3.0 and right >= 4.0 for left, right in pieces), pieces)
+
+    def test_pause_touching_a_reaction_is_shortened_not_kept(self):
+        words = words_from([(0.5, "a b"), (6.0, "no way")])
+        pieces = finishing.keep_segments(0.0, 12.0, words, [(1.2, 6.0)], protect=[(5.5, 8.0)])
+        self.assertEqual(len(pieces), 2)
+        self.assertLessEqual(pieces[1][0], 5.5)
+        self.assertGreater(12.0 - finishing.output_length(pieces), 2.5)
 
     def test_cut_budget_caps_removed_time(self):
         words = words_from([(0.5, "a b"), (9.5, "c d")])
         pieces = finishing.keep_segments(0.0, 11.0, words, [(1.2, 9.4)])
         removed = 11.0 - finishing.output_length(pieces)
-        self.assertLessEqual(removed, 11.0 * finishing.MAX_CUT_SHARE + 1e-6)
+        # The pause is longer than the budget, so it is trimmed to the budget, not skipped.
+        self.assertAlmostEqual(removed, 11.0 * finishing.MAX_CUT_SHARE, places=3)
+        self.assertEqual(pieces[0][0], 0.0)
 
     def test_remap_drops_cut_words_and_shifts_later_ones(self):
         pieces = [(0.0, 2.0), (4.0, 6.0)]

@@ -245,17 +245,28 @@ def keep_segments(
                 continue
             # Never trim the very start or end: those were set on purpose.
             left, right = max(left, 0.3), min(right, length - 0.3)
-            if any(left < p_end and right > p_start for p_start, p_end in protect or []):
-                continue
+            # Shrink the cut away from a protected range rather than dropping
+            # it: the pause just before a reaction is usually the dead air.
+            for p_start, p_end in protect or []:
+                if left < p_end and right > p_start:
+                    if p_start - left >= right - p_end:
+                        right = min(right, p_start)
+                    else:
+                        left = max(left, p_end)
             if right - left >= 0.3:
                 cuts.append((left, right))
     cuts.sort()
     budget = length * MAX_CUT_SHARE
     chosen = []
     for left, right in sorted(cuts, key=lambda item: item[1] - item[0], reverse=True):
-        if right - left <= budget:
-            chosen.append((left, right))
-            budget -= right - left
+        if budget < 0.3:
+            break
+        # A pause longer than the budget is trimmed, not skipped: it is the
+        # dead air that most needs cutting. Keep its start, so the line before
+        # it still lands, and cut the rest up to the next words.
+        left = max(left, right - budget)
+        chosen.append((left, right))
+        budget -= right - left
     chosen.sort()
     pieces = []
     cursor = 0.0
