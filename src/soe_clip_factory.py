@@ -2715,7 +2715,7 @@ def process_twitch_clip(
     except NoVerifiedReaction as exc:
         write_processing_error(out_dir, video.name, exc)
         print(str(exc))
-        return ContentRejection.NO_VERIFIED_REACTION if output_dir is not None else False
+        return ContentRejection.NO_VERIFIED_REACTION
     except Exception as exc:
         write_processing_error(out_dir, video.name, exc)
         print(f"Could not polish {source_platform} clip {clip_id}: {type(exc).__name__}: {exc}")
@@ -3106,7 +3106,7 @@ def process_video(video: Path, clip_seconds: int = DEFAULT_CLIP_SECONDS,
     except NoVerifiedReaction as exc:
         write_processing_error(out_dir, video.name, exc)
         print(str(exc))
-        return ContentRejection.NO_VERIFIED_REACTION if output_dir is not None else False
+        return ContentRejection.NO_VERIFIED_REACTION
     except FileNotFoundError as exc:
         write_processing_error(out_dir, video.name, exc)
         print(f"Required program not found: {exc}")

@@ -56,6 +56,12 @@ YT_ARCHIVE_FILE = REVIEW_DIR / "youtube_download_archive.json"
 YT_CONTENT_COOLDOWN_FILE = REVIEW_DIR / "youtube_facecam_retry.json"
 CACHE_CLEANUP_SETTINGS = REVIEW_DIR / "download_cache_cleanup.json"
 TWITCH_CLIP_ARCHIVE_FILE = REVIEW_DIR / "twitch_public_clip_archive.json"
+# Clips whose review finished with a definite "no" are not picked again, so the
+# next scan moves on to clips nobody has reviewed. Bump the schema when the
+# review itself changes, so every clip gets one fresh look under the new rules.
+TWITCH_REVIEWED_FILE = REVIEW_DIR / "twitch_reviewed_clips.json"
+TWITCH_REVIEW_SCHEMA = "twitch-review-v1"
+TWITCH_REVIEWED_LIMIT = 3000
 YT_DISCOVERY_QUERIES = [
     "GTA 6 streamer reactions facecam",
     "GTA 6 streamer reacts live funny moments",
@@ -607,6 +613,12 @@ def parse_youtube_upload_date(value: Any) -> datetime | None:
 
 YOUTUBE_VIDEO_ID = re.compile(r"[A-Za-z0-9_-]{11}")
 YT_DURATION_CHECK_LIMIT = 6
+# Without a connected YouTube account SOE searches through yt-dlp. yt-dlp waits
+# between its requests so SOE never sends YouTube a burst, and after YouTube asks
+# for a check, scheduled scans leave YouTube alone for a day.
+YT_SECONDS_BETWEEN_REQUESTS = 3
+YT_ACCESS_PAUSE = timedelta(hours=24)
+YT_ACCESS_PAUSED_UNTIL: datetime | None = None
 YT_DURATION_FALLBACK_QUERIES = ("GTA 6 streamer reaction short", "GTA VI trailer reaction facecam clip")
 YT_ENTRY_COUNTERS = (
     "entries_seen", "invalid_id", "duration_filtered", "duration_unknown", "too_short",
@@ -713,6 +725,22 @@ def search_youtube_with_diagnostics(
     """Search YouTube without suppressing extractor errors and explain empty results."""
     if sort_by not in {"relevance", "date"}:
         raise ValueError("YouTube search sort must be relevance or date.")
+    from soe_youtube_api_search import YouTubeApiQuotaExhausted, official_search_entries
+    try:
+        api_entries = official_search_entries(
+            query, max_results=YT_RESULTS_PER_QUERY,
+            days=7 if sort_by == "date" else MAX_YOUTUBE_AGE_DAYS,
+        )
+    except YouTubeApiQuotaExhausted:
+        return [], {**dict.fromkeys(YT_ENTRY_COUNTERS, 0), "duration_candidates": [],
+                    "provider_blocker": "api_quota", "source": "youtube_data_api",
+                    "warning": _youtube_provider_message("api_quota")}
+    if api_entries is not None:
+        found, counters, duration_candidates = _eligible_youtube_metadata(api_entries, query)
+        if sort_by == "date":
+            found.sort(key=lambda item: str(item.get("published_at") or ""), reverse=True)
+        return found, {**counters, "warning": None, "duration_candidates": duration_candidates,
+                       "provider_blocker": None, "source": "youtube_data_api"}
     if sort_by == "date":
         # Use yt-dlp's supported YouTube search-URL extractor with YouTube's
         # current "Upload date: This week" filter. YouTube removed the old
@@ -733,9 +761,10 @@ def search_youtube_with_diagnostics(
         "--ignore-config", "--skip-download", "--dump-single-json", "--ignore-no-formats-error",
         "--quiet", "--no-progress",
         "--extractor-args", "youtube:approximate_date;skip=hls,dash",
+        "--sleep-requests", str(YT_SECONDS_BETWEEN_REQUESTS),
         "--socket-timeout", "12", *playlist_options, search_url
     ]
-    result = run_cancellable(command, timeout=35)
+    result = run_cancellable(command, timeout=35 + YT_RESULTS_PER_QUERY * (YT_SECONDS_BETWEEN_REQUESTS + 4))
     raw = (result.stdout or "").strip()
     provider_blocker = _youtube_provider_blocker(result.stderr or "")
     if not raw and result.returncode != 0 and not provider_blocker:
@@ -875,9 +904,26 @@ def _youtube_provider_blocker(message: str) -> str | None:
 
 
 def _youtube_provider_message(reason: str) -> str:
+    if reason == "api_quota":
+        return ("Your connected YouTube account used today's free search allowance. "
+                "SOE will search YouTube again tomorrow.")
     if reason == "rate_limited":
-        return "YouTube rate-limited discovery. SOE stopped YouTube requests for this scan."
-    return "YouTube requested an access or sign-in check. SOE stopped YouTube requests for this scan."
+        return "YouTube rate-limited discovery. SOE stopped YouTube requests and scheduled scans will skip YouTube for 24 hours."
+    return ("YouTube requested an access or sign-in check. SOE stopped YouTube requests and "
+            "scheduled scans will skip YouTube for 24 hours.")
+
+
+def youtube_access_paused_until(now: datetime | None = None) -> datetime | None:
+    now = now or datetime.now(timezone.utc)
+    until = YT_ACCESS_PAUSED_UNTIL
+    return until if until is not None and now < until else None
+
+
+def pause_youtube_access(reason: str) -> None:
+    """Remember YouTube's check so scheduled scans don't ask again straight away."""
+    global YT_ACCESS_PAUSED_UNTIL
+    if reason in {"access_verification", "rate_limited"}:
+        YT_ACCESS_PAUSED_UNTIL = datetime.now(timezone.utc) + YT_ACCESS_PAUSE
 
 
 def _resolve_youtube_duration_metadata(video_ids: list[str]) -> list[dict[str, Any]]:
@@ -1246,7 +1292,6 @@ def discover_youtube_videos() -> list[dict[str, Any]]:
         "provider_blocker": None,
     }
     duration_candidates: dict[str, str] = {}
-
     def search(query: str, sort_by: str, index: int, count: int):
         raise_if_cancelled()
         set_state(
@@ -1687,6 +1732,31 @@ def save_twitch_clip_archive(ids: set[str]) -> None:
     save_json(TWITCH_CLIP_ARCHIVE_FILE, sorted(ids))
 
 
+def load_twitch_reviewed_clips() -> list[str]:
+    data = load_json(TWITCH_REVIEWED_FILE, {})
+    if not isinstance(data, dict) or data.get("schema") != TWITCH_REVIEW_SCHEMA:
+        return []
+    ids = data.get("ids")
+    return [str(item) for item in ids] if isinstance(ids, list) else []
+
+
+def save_twitch_reviewed_clips(ids: list[str]) -> None:
+    save_json(TWITCH_REVIEWED_FILE, {"schema": TWITCH_REVIEW_SCHEMA, "ids": ids[-TWITCH_REVIEWED_LIMIT:]})
+
+
+# A review that never ran is not a verdict: the clip stays eligible next scan.
+UNFINISHED_SHORT_REVIEWS = {
+    ShortReviewOutcome.BUDGET_EXHAUSTED, ShortReviewOutcome.LOCAL_ENDPOINT_REQUIRED,
+    ShortReviewOutcome.MODEL_UNAVAILABLE, ShortReviewOutcome.CAMERA_UNAVAILABLE,
+    ShortReviewOutcome.CANCELLED,
+}
+
+
+def twitch_review_was_definite(outcome: Any, short_review: ShortReviewOutcome | None) -> bool:
+    """Only a completed content verdict counts; errors and skipped reviews retry."""
+    return isinstance(outcome, ContentRejection) and short_review not in UNFINISHED_SHORT_REVIEWS
+
+
 def configured_shorts_music_mode() -> str:
     preferences = load_json(REVIEW_DIR / "preferences.json", {})
     mode = str(preferences.get("music_mode", "original"))
@@ -2104,10 +2174,12 @@ def scan_and_process(*, mutex_acquired: bool = False, manual: bool = False) -> N
     downloaded = processed = total_found = 0
     processing_source = ""
     short_review_counts: dict[str, int] = {}
+    last_short_review: list[ShortReviewOutcome | None] = [None]
 
     def count_short_review(outcome: ShortReviewOutcome) -> None:
         key = outcome.value
         short_review_counts[key] = short_review_counts.get(key, 0) + 1
+        last_short_review[0] = outcome
 
     final_state: dict[str, Any] = {"status": "error", "message": "SOE scan stopped unexpectedly."}
     try:
@@ -2135,8 +2207,22 @@ def scan_and_process(*, mutex_acquired: bool = False, manual: bool = False) -> N
             )
             return
         set_state(status="running", message="SOE is scouting YouTube for GTA 6 clips and highlights…")
+        # A scan you start yourself always gets one try; scheduled scans wait out the pause.
+        paused_until = None if manual else youtube_access_paused_until()
         try:
-            youtube_videos = discover_youtube_videos()
+            if paused_until is not None:
+                youtube_videos = []
+                set_state(youtube_discovery_diagnostics={"provider_blocker": "paused"})
+                errors.append(
+                    "YouTube asked SOE for an access check earlier, so scheduled scans leave YouTube alone until "
+                    f"{paused_until.astimezone().strftime('%a %H:%M')}. Twitch clips are still scanned."
+                )
+            else:
+                youtube_videos = discover_youtube_videos()
+                with LOCK:
+                    blocker = (STATE.get("youtube_discovery_diagnostics") or {}).get("provider_blocker")
+                if blocker:
+                    pause_youtube_access(blocker)
         except InterruptedError:
             raise
         except Exception as exc:
@@ -2241,6 +2327,11 @@ def scan_and_process(*, mutex_acquired: bool = False, manual: bool = False) -> N
             except Exception as exc:
                 errors.append(f"YouTube {item.get('external_id')}: {str(exc)[:350]}")
                 print(f"[SOE] Skipping failed YouTube source {item.get('external_id')}: {exc}")
+                blocker = _youtube_provider_blocker(str(exc))
+                if blocker:
+                    pause_youtube_access(blocker)
+                    errors.append(_youtube_provider_message(blocker))
+                    break
         raise_if_cancelled()
         # Twitch is a public clip source. Discover the GTA VI public category feed
         # and download each clip URL through yt-dlp; no Twitch account sign-in,
@@ -2261,10 +2352,17 @@ def scan_and_process(*, mutex_acquired: bool = False, manual: bool = False) -> N
             except Exception as exc:
                 print(f"[SOE learning] Twitch scan observation skipped: {str(exc)[:180]}")
             total_found += len(twitch_clips)
-            eligible = [
-                clip for clip in twitch_clips
-                if str(clip.get("id") or "") not in twitch_archive
-            ][:MAX_DOWNLOADS_PER_SCAN]
+            twitch_reviewed = load_twitch_reviewed_clips()
+            reviewed_ids = set(twitch_reviewed)
+            unexported = [clip for clip in twitch_clips if str(clip.get("id") or "") not in twitch_archive]
+            unreviewed = [clip for clip in unexported if str(clip.get("id") or "") not in reviewed_ids]
+            eligible = unreviewed[:MAX_DOWNLOADS_PER_SCAN]
+            set_state(twitch_previously_reviewed=len(unexported) - len(unreviewed))
+            if unexported and not unreviewed:
+                errors.append(
+                    f"All {len(unexported)} Twitch clip(s) found were already reviewed and turned down. "
+                    "SOE will pick up new clips on the next scan."
+                )
             from soe_clip_factory import process_twitch_clip
             counted_twitch_ids: set[str] = set()
             for index, clip in enumerate(eligible, 1):
@@ -2292,6 +2390,7 @@ def scan_and_process(*, mutex_acquired: bool = False, manual: bool = False) -> N
                         key = "twitch_reused_inputs" if reused_twitch_input else "twitch_new_inputs"
                         with LOCK:
                             STATE[key] = int(STATE.get(key) or 0) + 1
+                    last_short_review[0] = None
                     ok = run_scanned_edit(
                         "Twitch", process_twitch_clip,
                         target,
@@ -2313,8 +2412,14 @@ def scan_and_process(*, mutex_acquired: bool = False, manual: bool = False) -> N
                         save_twitch_clip_archive(twitch_archive)
                         if queued:
                             set_state(youtube_upload_status=f"Queued {queued} Twitch edit(s) for automatic YouTube upload.")
+                    elif twitch_review_was_definite(ok, last_short_review[0]):
+                        if clip_id not in reviewed_ids:
+                            reviewed_ids.add(clip_id)
+                            twitch_reviewed.append(clip_id)
+                            save_twitch_reviewed_clips(twitch_reviewed)
+                        errors.append(f"Twitch {clip_id}: reviewed and turned down; the next scan moves on.")
                     else:
-                        errors.append(f"Twitch {clip_id}: editor did not create an output.")
+                        errors.append(f"Twitch {clip_id}: editor did not create an output; it stays eligible for retry.")
                 except InterruptedError:
                     raise
                 except Exception as exc:
