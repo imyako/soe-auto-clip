@@ -2732,6 +2732,9 @@ class Handler(BaseHTTPRequestHandler):
         if parsed.path.startswith("/media/"):
             clip_id = urllib.parse.unquote(parsed.path[len("/media/"):]).strip("/")
             clip = find_output_clip(clip_id)
+            if not clip and clip_id.startswith("itt-"):
+                from soe_in_this_town import project as in_this_town
+                clip = in_this_town.find_video(clip_id)
             if not clip:
                 self.send_error(404, "Edited video not found.")
                 return
@@ -2925,6 +2928,10 @@ class Handler(BaseHTTPRequestHandler):
             return
         if parsed.path == "/api/autopilot":
             self.send_json(200, load_autopilot_settings(AUTOPILOT_SETTINGS_FILE))
+            return
+        if parsed.path == "/api/in-this-town" or parsed.path.startswith("/api/in-this-town/"):
+            from soe_in_this_town import project as in_this_town
+            self.send_json(*in_this_town.handle_get(parsed.path))
             return
         if parsed.path == "/api/upload-post/settings":
             try:
@@ -3469,6 +3476,13 @@ class Handler(BaseHTTPRequestHandler):
                 ),
             )
             self.send_json(200, {"ok": True, **settings})
+            return
+        if path.startswith("/api/in-this-town/"):
+            if not self.cache_request_is_local():
+                self.send_json(403, {"error": "Use In This Town from the SOE window."})
+                return
+            from soe_in_this_town import project as in_this_town
+            self.send_json(*in_this_town.handle_post(path, data))
             return
         if path == "/api/autopilot":
             try:

@@ -39,6 +39,18 @@ Settings at the top of the file:
 The town model carries the attributes `SOETown`, `Style`, `Seed` and `Parts`,
 so a recording step can tell which town it is in.
 
+## In This Town videos in SOE
+
+You don't need to paste this file yourself for a video. SOE's **In This Town**
+page writes one Studio script per video that includes this builder, a bedroom
+set, the narrator and townspeople, and a `SOE_Director` LocalScript timed to the
+narration. Paste that script into the Command Bar, press **Record** in SOE, then
+**Play** in Studio. The director shows a magenta slate, which SOE uses to find
+the game view and the first frame, then plays each shot.
+
+The script turns off `Workspace.StreamingEnabled` and `Players.CharacterAutoLoads`
+in that place, so use a spare place for recording.
+
 ## Tests
 
 `tests/` runs the builder against a small stand-in for the Roblox API (Lua 5.1

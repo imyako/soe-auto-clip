@@ -5,6 +5,8 @@ yt-dlp[default]>=2026.12.6
 # Faster-Whisper 1.2.1 audio decode still uses the PyAV metadata_errors API removed in 19.
 av==18.1.1
 faster-whisper==1.2.1
+# In This Town narration: Kokoro runs offline; its model downloads only when the creator asks.
+kokoro-onnx>=0.6.1,<0.7
 numpy>=2.4.6
 pywebview>=6.2.1
 rapidocr-onnxruntime>=1.4.4

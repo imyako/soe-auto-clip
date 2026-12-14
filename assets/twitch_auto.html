@@ -891,6 +891,7 @@ body[data-workspace-view="dashboard"] .hero p{font-size:12px;line-height:1.4;mar
 .lib-meta a,.lib-meta button{color:#c9a9ff;font-size:11px;font-weight:750;background:none;border:0;padding:0;text-decoration:none;cursor:pointer}
 .library-empty{grid-column:1/-1;display:grid;gap:4px;place-items:center;padding:48px 16px;border:1px dashed #33264a;border-radius:16px;color:var(--muted);text-align:center}.library-empty strong{color:var(--text)}
 .check-row{display:flex;align-items:center;gap:8px;font-size:13px;margin:10px 0}
+#townPanel .town-step{border-top:1px solid #2a3c52;padding:12px 0}#townPanel h3{font-size:13px;margin:0 0 8px}#townPanel input,#townPanel select,#townPanel textarea{width:100%;padding:9px 11px;border-radius:10px;margin:4px 0 8px;font:13px Inter,Segoe UI,Arial,sans-serif;box-sizing:border-box}#townPanel textarea{resize:vertical}#townPanel video{width:min(100%,320px);aspect-ratio:9/16;border-radius:12px;background:#000;display:block;margin-bottom:8px}#townPanel .town-howto{padding-left:18px;line-height:1.6}
 #autopilotPanel textarea{width:100%;background:#0b0912;border:1px solid #342843;color:var(--text);padding:12px;border-radius:10px;margin:8px 0;font:13px Inter,Segoe UI,Arial,sans-serif;resize:vertical}
 @media(max-width:1100px){.pipeline{grid-template-columns:repeat(2,minmax(0,1fr))}.pipe-autopilot{grid-column:1/-1}.pipe-step::after{display:none}}
 </style>
@@ -994,6 +995,7 @@ body[data-workspace-view="dashboard"] .hero p{font-size:12px;line-height:1.4;mar
    <div class="nav-label nav-group">CREATE</div>
    <button type="button" class="nav-item" data-view-button="library"><span class="nav-icon">▦</span><span>Library</span></button>
    <button type="button" class="nav-item" data-view-button="studio"><span class="nav-icon">▣</span><span>Editor Studio</span></button>
+   <button type="button" class="nav-item" data-view-button="town"><span class="nav-icon">⌂</span><span>In This Town</span></button>
    <button type="button" class="nav-item" data-view-button="discover"><span class="nav-icon">⌕</span><span>Discover</span></button>
    <button type="button" class="nav-item" data-view-button="live"><span class="nav-icon">◉</span><span>Live Monitor</span></button>
    <button type="button" class="nav-item" data-view-button="audio"><span class="nav-icon">♫</span><span>Audio &amp; Music</span></button>
@@ -1058,6 +1060,7 @@ body[data-workspace-view="dashboard"] .hero p{font-size:12px;line-height:1.4;mar
      <button type="button" onclick="openClipsFolder()"><svg viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.3"><path d="M2 4h5l1.4 2H14v6.5H2z"/></svg><span>Open clips</span></button>
      <button type="button" onclick="setActiveView('live')"><svg viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.3"><circle cx="8" cy="8" r="2"/><path d="M4.3 4.3a5.2 5.2 0 0 0 0 7.4m7.4-7.4a5.2 5.2 0 0 1 0 7.4"/></svg><span>Live Monitor</span></button>
      <button type="button" onclick="setActiveView('publish')"><svg viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.3"><path d="M4 12 12 4m-5 0h5v5"/></svg><span>Publishing</span></button>
+     <button type="button" id="homeInThisTown" onclick="setActiveView('town')"><svg viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.3"><path d="M2 14V7l4-3 4 3v7M10 14V9h4v5M1 14h14M5 14v-3h2v3"/></svg><span>In This Town</span></button>
     </div>
    </div>
   </section>
@@ -1088,6 +1091,38 @@ body[data-workspace-view="dashboard"] .hero p{font-size:12px;line-height:1.4;mar
  <textarea id="autopilotCreators" rows="3" placeholder="YourChannel"></textarea>
  <div class="actionrow"><button class="primary" type="button" onclick="saveAutopilot()">Save Autopilot</button></div>
  <div class="small" id="autopilotInfo">Posting uses your YouTube sign-in or your Upload-Post key, both set in Publishing. New YouTube uploads keep your privacy setting.</div>
+</section>
+<section class="panel wide" id="townPanel" data-view="town" aria-labelledby="townTitle">
+ <div class="library-head"><div><h2 id="townTitle">In This Town</h2><p class="muted">One strange rule, one town, one narrator. SOE writes the story with your local AI, voices it, times one-word captions with Whisper, and records the shots from Roblox Studio on this computer. Separate from GTA clipping.</p></div><span class="pipe-chip" id="townStage">—</span></div>
+ <div class="town-step"><h3>1. Story</h3>
+  <label class="muted" for="townIdea">Idea for the rule (optional)</label>
+  <input id="townIdea" maxlength="200" placeholder="e.g. sleeping inside is deadly">
+  <label class="muted" for="townStyle">Town</label>
+  <select id="townStyle"><option value="">Let the AI choose</option><option value="suburb">Suburb</option><option value="downtown">Downtown</option><option value="farm">Farm</option><option value="beach">Beach</option></select>
+  <div class="actionrow"><button class="primary" type="button" id="townWrite" onclick="townPost('story',{idea:el('townIdea').value,style:el('townStyle').value})">Write a story</button></div>
+  <div id="townStory" hidden>
+   <label class="muted" for="townTitleInput">Title</label><input id="townTitleInput" maxlength="80">
+   <p class="small" id="townRule"></p>
+   <label class="muted" for="townLines">Narration, one line per shot</label>
+   <textarea id="townLines" rows="9"></textarea>
+   <div class="small" id="townShots"></div>
+   <div class="actionrow"><button type="button" onclick="townSaveStory()">Save edits</button></div>
+  </div>
+ </div>
+ <div class="town-step"><h3>2. Voice and captions</h3>
+  <div class="small" id="townVoiceInfo">Checking voices…</div>
+  <select id="townVoice" hidden></select>
+  <div class="actionrow"><button class="primary" type="button" id="townVoiceButton" onclick="townPost('voice',{voice:el('townVoice').value})">Make voice and Studio script</button><button type="button" id="townKokoro" hidden onclick="townPost('voice-model',{confirm:true})">Download the Kokoro voice</button></div>
+ </div>
+ <div class="town-step"><h3>3. Roblox Studio</h3>
+  <ol class="small town-howto"><li>Open Roblox Studio with a Baseplate place. Close the Explorer and Properties panels, or use full screen, so the game view is as big as it can be.</li><li>Copy the script, paste it into <b>View &gt; Command Bar</b> and press Enter. It builds the town, the cast and the shots.</li><li>Press <b>Record</b> here, switch to Studio within 45 seconds and press <b>Play</b>. SOE stops by itself after the last shot.</li></ol>
+  <div class="actionrow"><button type="button" id="townCopy" onclick="townCopyScript()">Copy Studio script</button><button class="primary" type="button" id="townRecord" onclick="townPost('record',{})">Record</button><button type="button" id="townStop" onclick="townPost('record/stop',{})">Stop</button><button type="button" id="townRender" onclick="townPost('render',{})">Render again</button></div>
+ </div>
+ <div class="town-step"><h3>4. Video</h3>
+  <video id="townVideo" controls playsinline hidden></video>
+  <div class="actionrow"><button type="button" onclick="townPost('open',{})">Open folder</button></div>
+ </div>
+ <div class="status" id="townStatus" role="status">Loading…</div>
 </section>
 <section class="panel wide" id="liveMonitorPanel" data-view="live">
  <section class="tracker" aria-labelledby="trackerTitle">
@@ -1538,6 +1573,7 @@ let validatedOAuthJson="";
 const VIEW_META={
  dashboard:["CREATOR WORKSPACE","Stream Optimization Engine","Find recent reactions. Edit, review, and publish your Shorts."],
  library:["CREATE / LIBRARY","Library","Every clip SOE made, with its caption, status and live link."],
+ town:["CREATE / IN THIS TOWN","In This Town","Narrated Roblox Shorts built on one strange town rule. Story, voice and captions stay on this computer."],
  studio:["SOE WORKSPACE / 01","Editor Studio","Review your finished edits, inspect the AI decisions, and choose what stays in your library."],
  discover:["SOE WORKSPACE / 02","Discover","Find new GTA VI moments across YouTube and connected Twitch sources. Scanning stays manual unless you enable a schedule."],
  live:["SOE WORKSPACE / 07","Live Monitor","Find public Twitch streams, then monitor a channel you have permission to record."],
@@ -1567,6 +1603,7 @@ function setActiveView(view){
  if(selected==="library")loadLibrary();
  if(selected==="dashboard")loadHome();
  if(selected==="publish")loadAutopilot();
+ if(selected==="town")loadTown();
  if(selected==="settings"){loadDownloadCache();resumeUpdateProgress();void loadEditReadyChime();}
 }
 let libraryClips=[];let libraryFilter="all";
@@ -1629,6 +1666,48 @@ async function saveAutopilot(){
   el("autopilotInfo").textContent=d.enabled?"Autopilot is on. Cleared clips post as soon as they're finished.":"Autopilot is off. Every clip waits for your review.";
   loadAutopilot();
  }catch(e){el("autopilotInfo").textContent=e.message}
+}
+let townTimer=null;let townLast=null;
+const TOWN_STAGE={story:"Story written",voiced:"Ready to record",recorded:"Recorded",done:"Video ready"};
+async function loadTown(){
+ try{const d=await fetch("/api/in-this-town",{cache:"no-store"}).then(r=>r.json());renderTown(d)}
+ catch(e){el("townStatus").textContent="Could not load In This Town: "+e.message}
+}
+function renderTown(d){
+ townLast=d;const p=d.project;const job=d.job||{};const busy=job.state==="running";
+ el("townStage").textContent=p?(TOWN_STAGE[p.stage]||p.stage):"No story yet";
+ el("townStory").hidden=!(p&&p.story);
+ if(p&&p.story&&document.activeElement!==el("townLines")&&document.activeElement!==el("townTitleInput")){
+  el("townTitleInput").value=p.story.title;el("townLines").value=p.story.beats.map(b=>b.line).join("\n");
+  el("townRule").textContent="Rule: "+p.story.rule+" · Town: "+p.story.town_style;
+  el("townShots").textContent="Shots: "+p.story.beats.map((b,i)=>(i+1)+" "+b.shot+(b.time==="night"?" (night)":"")).join(" · ");
+ }
+ const v=d.voice||{};const sel=el("townVoice");
+ if(v.kokoro_ready){sel.hidden=false;if(!sel.options.length)sel.innerHTML=Object.entries(v.voices).map(([k,n])=>'<option value="'+esc(k)+'">'+esc(n)+'</option>').join("");if(p&&p.voice&&v.voices[p.voice])sel.value=p.voice}
+ el("townVoiceInfo").textContent=v.kokoro_ready?"Voice: Kokoro, running on this computer.":"Voice: your computer's built-in voice. For a more natural narrator, download the free Kokoro voice ("+v.download_mb+" MB, runs offline).";
+ el("townKokoro").hidden=!!v.kokoro_ready;
+ const stage=p?p.stage:"";const voiced=["voiced","recorded","done"].includes(stage);
+ el("townWrite").disabled=busy;el("townVoiceButton").disabled=busy||!p;el("townKokoro").disabled=busy;
+ el("townCopy").disabled=!voiced;el("townRecord").disabled=busy||!voiced||!d.can_record;
+ el("townStop").disabled=!(busy&&job.step==="record");el("townRender").disabled=busy||!["recorded","done"].includes(stage);
+ const vid=el("townVideo");if(p&&p.video_url){const src=p.video_url+"?t="+encodeURIComponent(p.stage);if(vid.getAttribute("src")!==src)vid.setAttribute("src",src);vid.hidden=false}else{vid.hidden=true}
+ el("townStatus").textContent=job.state==="idle"?(p?"":"Write a story to start."):(job.message||"")+(busy&&job.progress?" ("+job.progress+"%)":"");
+ clearTimeout(townTimer);if(busy)townTimer=setTimeout(loadTown,1000);
+}
+async function townPost(action,body){
+ try{
+  const r=await fetch("/api/in-this-town/"+action,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body||{})});
+  const d=await r.json();if(!r.ok)throw new Error(d.error||"Something went wrong");
+  if(d.job)renderTown(d);else loadTown();
+ }catch(e){el("townStatus").textContent=e.message}
+}
+async function townSaveStory(){await townPost("story/save",{lines:el("townLines").value,title:el("townTitleInput").value})}
+async function townCopyScript(){
+ try{
+  const r=await fetch("/api/in-this-town/script",{cache:"no-store"});const d=await r.json();if(!r.ok)throw new Error(d.error);
+  try{await navigator.clipboard.writeText(d.script)}catch(_){const t=document.createElement("textarea");t.value=d.script;document.body.appendChild(t);t.select();document.execCommand("copy");t.remove()}
+  el("townStatus").textContent="Studio script copied. Paste it into View > Command Bar in Studio and press Enter.";
+ }catch(e){el("townStatus").textContent="Could not copy the script: "+e.message}
 }
 function initWorkspaceNavigation(){
  document.querySelectorAll("#libraryFilters button").forEach(b=>b.addEventListener("click",()=>{libraryFilter=b.dataset.filter;renderLibrary()}));
