@@ -57,6 +57,7 @@ class OfficialApiTests(unittest.TestCase):
         result = SimpleNamespace(stdout='{"entries": []}', stderr="", returncode=0)
         with (
             patch.object(api, "connected_service", return_value=None),
+            patch.object(app, "youtube_runtime_args", return_value=[]),
             patch.object(app, "run_cancellable", return_value=result) as ytdlp,
         ):
             app.search_youtube_with_diagnostics("GTA 6 reaction", sort_by="date")
