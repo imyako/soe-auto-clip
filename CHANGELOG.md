@@ -15,6 +15,7 @@ Notable user-facing changes are recorded here. Dates use UTC.
 ## Unreleased
 
 ### Added
+- In This Town mode (its own Home button and menu item, separate from GTA clipping): the local AI writes a one-rule town story, Kokoro or the computer's voice narrates it, Whisper times one-word yellow and white captions, and SOE records the shots from a Roblox Studio playtest and renders a 1080x1920 Short.
 - Optional Upload-Post multi-platform publishing adapter in the SOE publishing review flow.
 - Upload-Post API keys are stored through the platform credential vault; request IDs and Idempotency-Keys are checkpointed before video upload, with explicit status reconciliation for uncertain results.
 - Live Twitch monitor now transcribes short rolling speech windows locally and combines strong reaction phrases with audio-energy and public-chat spikes when selecting highlight moments.
