@@ -8,7 +8,7 @@ faster-whisper==1.2.1
 numpy>=2.4.6
 pywebview>=6.2.1
 rapidocr-onnxruntime>=1.4.4
-keyring>=25.6.0
+keyring>=25.7.0
 # RapidOCR requires opencv-python. Install only that provider; the wheel
 # namespace overlaps other variants, and OpenCV 5 moved Haar to contrib.
 opencv-python==4.13.0.92
